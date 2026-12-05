@@ -194,7 +194,7 @@ const dataset = [
 </MaidrMuiCharts>
 ```
 
-A `Date` on the x axis is announced in ISO form (`2024-01-31`) unless the axis has a `valueFormatter`.
+An axis whose positions are `Date`s is announced as dates ("1/31/2024"), in the zone MUI draws them in: the reader's own, or UTC on a `scaleType: 'utc'` axis. The time of day is added when two of them are less than a day apart ("1/31/2024, 9:00 AM"). This holds for a line, area or step chart's x axis, a bar chart's band axis and a scatter chart's points. An axis with a `valueFormatter` is announced through it, as the chart prints its ticks. A heatmap's `Date` labels are still spelled in ISO form.
 
 #### Step Chart
 

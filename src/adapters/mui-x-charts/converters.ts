@@ -1,4 +1,6 @@
 import type {
+  AxisConfig,
+  AxisFormat,
   BarPoint,
   FlowPoint,
   GaugePoint,
@@ -31,6 +33,7 @@ import {
 } from '@adapters/shared/percentileBandOption';
 import { isAngle, pieGeometry } from '@adapters/shared/pieGeometry';
 import { drawsPrCurves } from '@adapters/shared/prCurveAxes';
+import { readTimesOfDay } from '@adapters/shared/timeOfDay';
 import { Orientation, TraceType } from '@type/grammar';
 import { Children, cloneElement, isValidElement } from 'react';
 import {
@@ -408,8 +411,17 @@ function formatDate(date: Date): string {
  * The axis' own `valueFormatter` is preferred, since it is what the chart
  * prints on its ticks; numbers otherwise stay numbers so a numeric x axis
  * keeps sounding as one.
+ *
+ * A `Date` with no formatter is handed over as its instant where the layer's
+ * axis carries a date format (see {@link dateFormatOf}), which writes it in
+ * the zone the chart draws it in. Elsewhere it is spelled in ISO form.
+ *
+ * @param value - The position
+ * @param axis - The axis it is on
+ * @param asInstant - Whether the layer's axis carries a date format
+ * @returns The text or number to announce
  */
-function formatAxisValue(value: unknown, axis: MuiAxisConfig | undefined): string | number {
+function formatAxisValue(value: unknown, axis: MuiAxisConfig | undefined, asInstant = false): string | number {
   if (axis?.valueFormatter) {
     try {
       const text = (axis.valueFormatter as (v: unknown, c: unknown) => unknown)(value, { location: 'tick' });
@@ -421,10 +433,38 @@ function formatAxisValue(value: unknown, axis: MuiAxisConfig | undefined): strin
     }
   }
   if (value instanceof Date)
-    return formatDate(value);
+    return asInstant && !Number.isNaN(value.getTime()) ? value.getTime() : formatDate(value);
   if (typeof value === 'number')
     return value;
   return value === null || value === undefined ? '' : String(value);
+}
+
+/**
+ * The format of an axis whose positions are `Date`s, or `undefined` for any
+ * other axis.
+ *
+ * MUI draws a `Date` in the reader's own time zone, on a `time` scale and on
+ * a band or point scale alike, and in UTC on a `utc` scale. The dates were
+ * announced in ISO form, which is UTC: a chart of local midnights read
+ * "2024-01-15T06:00:00.000Z" in Chicago and "2024-01-14T15:00:00.000Z" in
+ * Seoul for the day its axis labels Jan 15. A date format writes the
+ * instant in the zone it is drawn in.
+ *
+ * An axis with its own `valueFormatter` is announced through that, as the
+ * chart prints it, and gets no format.
+ *
+ * @param axis - The axis
+ * @param values - The positions on it
+ * @returns The format, when every position is a `Date`
+ */
+function dateFormatOf(axis: MuiAxisConfig | undefined, values: readonly unknown[] | undefined): AxisFormat | undefined {
+  if (axis?.valueFormatter || !values || values.length === 0)
+    return undefined;
+  if (!values.every(value => value instanceof Date && !Number.isNaN(value.getTime())))
+    return undefined;
+  return axis?.scaleType === 'utc'
+    ? { type: 'date', dateOptions: { timeZone: 'UTC' } }
+    : { type: 'date' };
 }
 
 /** The label of an axis, if the chart set one. */
@@ -432,8 +472,35 @@ function axisLabel(axis: MuiAxisConfig | undefined): string | undefined {
   return typeof axis?.label === 'string' && axis.label !== '' ? axis.label : undefined;
 }
 
-/** The `axes` of a layer, from the chart's first x and y axis. */
-function layerAxes(props: MuiChartProps): MaidrLayer['axes'] {
+/**
+ * The `axes` of a layer, from the chart's first x and y axis: each one's
+ * label, and a date format where its positions are `Date`s.
+ *
+ * @param props - The chart's props
+ * @param positions - Each axis's positions, where they are not the axis's own `data`
+ * @param positions.x - The x positions
+ * @param positions.y - The y positions
+ * @returns The axes
+ */
+function layerAxes(
+  props: MuiChartProps,
+  positions?: { x?: readonly unknown[]; y?: readonly unknown[] },
+): MaidrLayer['axes'] {
+  const axisOf = (axis: MuiAxisConfig | undefined, own?: readonly unknown[]): AxisConfig | undefined => {
+    const label = axisLabel(axis);
+    const format = dateFormatOf(axis, own ?? axisValues(axis, props.dataset));
+    return label || format ? { ...(label ? { label } : {}), ...(format ? { format } : {}) } : undefined;
+  };
+  const x = axisOf(props.xAxis?.[0], positions?.x);
+  const y = axisOf(props.yAxis?.[0], positions?.y);
+  return {
+    ...(x ? { x } : {}),
+    ...(y ? { y } : {}),
+  };
+}
+
+/** The `axes` of a layer whose positions are announced as text: labels alone. */
+function labelAxes(props: MuiChartProps): MaidrLayer['axes'] {
   const x = axisLabel(props.xAxis?.[0]);
   const y = axisLabel(props.yAxis?.[0]);
   return {
@@ -573,8 +640,9 @@ function convertBar(props: MuiChartProps, scope: string): MuiConvertedChart {
   const rawCategories = axisValues(bandAxis, props.dataset);
   const count = rawCategories?.length ?? Math.max(0, ...entries.map(entry => entry.values.length));
   // Without band data MUI numbers the categories from 0, and so does its axis.
+  const dated = dateFormatOf(bandAxis, rawCategories) !== undefined;
   const categories = Array.from({ length: count }, (_, i) =>
-    rawCategories ? formatAxisValue(rawCategories[i], bandAxis) : i);
+    rawCategories ? formatAxisValue(rawCategories[i], bandAxis, dated) : i);
 
   const orientation = horizontal ? { orientation: Orientation.HORIZONTAL } : {};
   const axes = layerAxes(props);
@@ -706,6 +774,7 @@ function convertLine(
     values: lineSeriesValues(series, props.dataset),
   }));
   const rawX = axisValues(xAxis, props.dataset);
+  const dated = dateFormatOf(xAxis, rawX) !== undefined;
   const axes = layerAxes(props);
   const fans = fanLayers(all, rawX, xAxis, axes, scope, percentileBands);
   const entries = all.filter(entry => !fans.absorbed.has(entry));
@@ -722,7 +791,7 @@ function convertLine(
     return Array.from({ length }, (_, i) => {
       const value = entry.values[i];
       return {
-        x: rawX ? formatAxisValue(rawX[i], xAxis) : i,
+        x: rawX ? formatAxisValue(rawX[i], xAxis, dated) : i,
         // A stack adds a missing value in as nothing; a lone line has a gap.
         y: stacked ? (value ?? 0) : value,
         ...group,
@@ -836,7 +905,8 @@ function fanLayers(
     }
     absorbed.add(median);
     const length = rawX ? Math.min(rawX.length, median.values.length) : median.values.length;
-    const xs = Array.from({ length }, (_, i) => (rawX ? formatAxisValue(rawX[i], xAxis) : i));
+    const dated = dateFormatOf(xAxis, rawX) !== undefined;
+    const xs = Array.from({ length }, (_, i) => (rawX ? formatAxisValue(rawX[i], xAxis, dated) : i));
     const medians = xs.map((x, i) => ({ x, value: median.values[i] }));
 
     const selectors: string[] = [];
@@ -910,7 +980,9 @@ function scatterRawPoints(series: MuiSeriesConfig, dataset: MuiChartProps['datas
  * point announced has a marker to outline.
  */
 function convertScatter(props: MuiChartProps, scope: string): MuiConvertedChart {
-  const axes = layerAxes(props);
+  // A scatter's positions are its points', not its axes' `data`.
+  const drawn = seriesList(props).flatMap(series => scatterRawPoints(series, props.dataset));
+  const axes = layerAxes(props, { x: drawn.map(point => point.x), y: drawn.map(point => point.y) });
   const xMin = axisBound(props.xAxis?.[0]?.min);
   const xMax = axisBound(props.xAxis?.[0]?.max);
   const yMin = axisBound(props.yAxis?.[0]?.min);
@@ -1216,7 +1288,7 @@ function convertHeatmap(props: MuiChartProps, scope: string): MuiConvertedChart 
     layers: [{
       id: '0',
       type: TraceType.HEATMAP,
-      axes: layerAxes(props),
+      axes: labelAxes(props),
       // The grammar's selector grid runs bottom row first.
       selectors: [...cells].reverse(),
       data,
@@ -1423,5 +1495,7 @@ export function convertMuiChartsToMaidr(
   const subplot: MaidrSubplot = { layers: converted.layers };
   if (converted.legend)
     subplot.legend = converted.legend;
-  return { id, title, subtitle, caption, subplots: [[subplot]] };
+  // Hourly dates are told apart by their time of day, which a bare date
+  // format does not write.
+  return { id, title, subtitle, caption, subplots: readTimesOfDay([[subplot]]) };
 }
