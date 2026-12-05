@@ -658,13 +658,23 @@ function isCandlestickValue(v: ChartJsDataValue): v is { x: number | string; o: 
  * format as a `YYYY-MM-DD` date; otherwise pass through.
  *
  * The date is the one in the reader's own time zone, because that is the zone
- * Chart.js's date adapters draw a time scale in. `toISOString()` gave the UTC
- * date instead: a candle built at local midnight, as Luxon's `fromISO` builds
- * one, was announced a day early east of UTC.
+ * Chart.js's date adapters draw a time scale in unless they are told another.
+ * `toISOString()` gave the UTC date instead: a candle built at local midnight,
+ * as Luxon's `fromISO` builds one, was announced a day early east of UTC.
+ *
+ * @param value - The candle's x
+ * @param timeZone - The zone the scale's date adapter is told, when it is told one
+ * @returns The date, or the value as text when it is not an instant
  */
-function formatCandlestickValue(value: unknown): string {
+function formatCandlestickValue(value: unknown, timeZone?: string): string {
   if (typeof value === 'number' && Number.isFinite(value) && value > 1e11) {
     const date = new Date(value);
+    if (timeZone !== undefined) {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+        .formatToParts(date);
+      const part = (type: string): string => parts.find(p => p.type === type)?.value ?? '';
+      return `${part('year')}-${part('month')}-${part('day')}`;
+    }
     const month = String(date.getMonth() + 1).padStart(2, '0');
     const day = String(date.getDate()).padStart(2, '0');
     return `${date.getFullYear()}-${month}-${day}`;
@@ -2551,15 +2561,29 @@ function extractLineLayers(
   // categorical case is unaffected: a label, where there is one, still names
   // the position.
   const continuousX = categoryAxis(chart) === 'x' && !isCategoryScale(chart, 'x');
+  // A time scale parses its coordinates to epoch milliseconds, and one
+  // announced raw says nothing a reader can place -- so the axis names the
+  // rendering, as a Gantt's interval axis does.
+  const timeFormat = continuousX && isTimeScale(chart, 'x') ? timeScaleFormat(chart, 'x') : undefined;
+  // A date adapter told a zone reads a date written without one in that
+  // zone ("2024-01-15T09:00" is nine in the morning there), and the date
+  // format would read the same text in the reader's. So on such a scale a
+  // point is named by the instant Chart.js parsed it to, which is where it
+  // is drawn.
+  const zoned = timeFormat?.dateOptions?.timeZone !== undefined;
   const linePoints = (dataset: ChartJsDataset, dsIdx: number): LinePoint[] => {
     const points: LinePoint[] = [];
+    const parsed = zoned ? chart.getDatasetMeta(dsIdx)?._parsed ?? [] : [];
     for (const i of drawnCategoryPositions(chart, dataset.data.length)) {
       const value = dataset.data[i];
       const num = toFiniteNumber(value);
       if (num === null)
         continue;
+      const instant = parsed[i]?.x;
       points.push({
-        x: labels[i] ?? (continuousX && isPointValue(value) ? value.x : i),
+        x: typeof instant === 'number' && Number.isFinite(instant)
+          ? instant
+          : labels[i] ?? (continuousX && isPointValue(value) ? value.x : i),
         y: num,
         z: dataset.label ?? `Line ${dsIdx + 1}`,
       });
@@ -2592,10 +2616,7 @@ function extractLineLayers(
   const axes = {
     x: {
       label: getAxisLabel(chart, 'x', pluginOptions),
-      // A time scale parses its coordinates to epoch milliseconds, and one
-      // announced raw says nothing a reader can place -- so the axis names
-      // the rendering, as a Gantt's interval axis does.
-      ...(continuousX && isTimeScale(chart, 'x') ? { format: timeScaleFormat(chart, 'x') } : {}),
+      ...(timeFormat ? { format: timeFormat } : {}),
     },
     y: { label: getAxisLabel(chart, 'y', pluginOptions) },
   };
@@ -3657,12 +3678,13 @@ function extractCandlestickLayers(
   pluginOptions?: MaidrPluginOptions,
 ): MaidrLayer[] {
   const candlestickData: CandlestickPoint[] = [];
+  const timeZone = timeScaleZone(chart, 'x');
 
   for (const dataset of chart.data.datasets) {
     for (const point of dataset.data) {
       if (isCandlestickValue(point)) {
         candlestickData.push({
-          value: formatCandlestickValue(point.x),
+          value: formatCandlestickValue(point.x, timeZone),
           open: point.o,
           high: point.h,
           low: point.l,

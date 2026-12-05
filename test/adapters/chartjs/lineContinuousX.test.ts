@@ -131,6 +131,7 @@ describe('chart.js line charts on a continuous x scale', () => {
       expect(formatIn({ name: 'Europe/Berlin' })?.x?.format?.dateOptions).toEqual({ timeZone: 'Europe/Berlin' });
       expect(formatIn('UTC+3')?.x?.format?.dateOptions).toEqual({ timeZone: '+03:00' });
       expect(formatIn('utc-5:30')?.x?.format?.dateOptions).toEqual({ timeZone: '-05:30' });
+      expect(formatIn({ name: 'UTC+3' })?.x?.format?.dateOptions).toEqual({ timeZone: '+03:00' });
     });
 
     it('names no zone for the reader\'s own, or for none', () => {
@@ -157,6 +158,40 @@ describe('chart.js line charts on a continuous x scale', () => {
 
       expect([midnights[0], midnights[0] + 3_600_000].map(FormatUtil.resolveFormat(format)))
         .toEqual(['1/15/2024, 12:00 AM', '1/15/2024, 1:00 AM']);
+    });
+
+    /** Hourly readings whose labels name no zone, as Chart.js parsed them in UTC. */
+    function hourly(zone: string | undefined): MaidrLayer {
+      const labels = ['2024-01-15T09:00:00', '2024-01-15T10:00:00'];
+      const chart = lineChart(
+        [{ label: 'S', data: [1, 2] }],
+        { scales: { x: { type: 'time', ...(zone ? { adapters: { date: { zone } } } : {}) } } },
+        labels,
+      );
+      const parsed = [{ x: Date.UTC(2024, 0, 15, 9), y: 1 }, { x: Date.UTC(2024, 0, 15, 10), y: 2 }];
+      chart.getDatasetMeta = () => ({ data: [], type: 'line', _parsed: parsed });
+      return layersOf(chart)[0];
+    }
+
+    it('names a point by the instant the adapter parsed its label to', () => {
+      // Luxon reads "2024-01-15T09:00:00" as nine in the morning in the zone
+      // it is told, and draws it there. Read as the reader's own nine and
+      // then written in UTC, it was announced as 4:00 PM in Denver.
+      const layer = hourly('UTC');
+      const read = FormatUtil.resolveFormat(layer.axes?.x?.format);
+
+      expect((layer.data as LinePoint[][])[0].map(point => read(point.x)))
+        .toEqual(['1/15/2024, 9:00 AM', '1/15/2024, 10:00 AM']);
+    });
+
+    it('keeps naming a point by its label on a scale told no zone', () => {
+      const layer = hourly(undefined);
+      const read = FormatUtil.resolveFormat(layer.axes?.x?.format);
+
+      expect((layer.data as LinePoint[][])[0].map(point => point.x))
+        .toEqual(['2024-01-15T09:00:00', '2024-01-15T10:00:00']);
+      expect((layer.data as LinePoint[][])[0].map(point => read(point.x)))
+        .toEqual(['1/15/2024, 9:00 AM', '1/15/2024, 10:00 AM']);
     });
   });
 
