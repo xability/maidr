@@ -7,6 +7,7 @@ import type {
   DotPadVendorSdk,
 } from '@type/dotPad';
 import { afterAll, afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import sdkManifest from '../../src/service/dotPadSdk.json';
 
 /**
  * Why this file exists.
@@ -990,18 +991,13 @@ describe('dotPadSession', () => {
       expect(session.canTranslate).toBe(true);
     });
 
-    it('should point the SDK at a liblouis build', async () => {
-      const vendor = createVendor();
-
-      await connectSession(vendor);
-
-      expect(vendor.translation.assetBaseUrl).toContain('lib/');
-    });
-
-    it('should point an SDK 3.0.4 braille engine at its files', async () => {
-      const vendor = createVendor();
-      // 3.0.4 replaced LiblouisManager.setAssetBaseUrl with this; without the
-      // call its engine refuses every translation and the line falls back.
+    /**
+     * Swaps the fake's LiblouisManager for the DotBrailleModule SDK 3.0.4
+     * replaced it with.
+     * @param vendor - The fake to change
+     * @returns What the SDK was last pointed at, read after connecting
+     */
+    function asEngineSdk(vendor: Vendor): () => string | null {
       let engineAssets: string | null = null;
       delete (vendor.module as { LiblouisManager?: unknown }).LiblouisManager;
       Object.assign(vendor.module, {
@@ -1011,10 +1007,58 @@ describe('dotPadSession', () => {
           },
         },
       });
+      return () => engineAssets;
+    }
+
+    describe('with a host-served SDK URL', () => {
+      beforeEach(() => {
+        pageScope().MAIDR_DOTPAD_SDK_URL = 'https://host.example/dotpad/DotPadSDK-3.0.5.js';
+      });
+
+      afterEach(() => {
+        delete pageScope().MAIDR_DOTPAD_SDK_URL;
+      });
+
+      it('should point an SDK 3.0.4 engine at the lib/ beside the module', async () => {
+        const vendor = createVendor();
+        const engineAssets = asEngineSdk(vendor);
+
+        await connectSession(vendor);
+
+        // 3.0.4 has no default of its own, so leaving it unset would refuse
+        // every translation on a page that serves its own copy.
+        expect(engineAssets()).toBe('https://host.example/dotpad/lib/');
+      });
+
+      it('should leave an older SDK on its own default', async () => {
+        const vendor = createVendor();
+
+        await connectSession(vendor);
+
+        expect(vendor.translation.assetBaseUrl).toBeNull();
+      });
+    });
+
+    it('should point an older SDK at the pinned mirror\'s liblouis build', async () => {
+      const vendor = createVendor();
+
+      await connectSession(vendor);
+
+      // The pinned release's own lib/ holds the engine that replaced liblouis,
+      // which an SDK with LiblouisManager cannot load.
+      expect(vendor.translation.assetBaseUrl)
+        .toBe(new URL('../3.0.3/lib/', sdkManifest.baseUrl).href);
+    });
+
+    it('should point an SDK 3.0.4 braille engine at the pinned release\'s files', async () => {
+      const vendor = createVendor();
+      // 3.0.4 replaced LiblouisManager.setAssetBaseUrl with this; without the
+      // call its engine refuses every translation and the line falls back.
+      const engineAssets = asEngineSdk(vendor);
 
       const { session } = await connectSession(vendor);
 
-      expect(engineAssets).toContain('lib/');
+      expect(engineAssets()).toBe(`${sdkManifest.baseUrl}${sdkManifest.assetDir}`);
       expect(session.canTranslate).toBe(true);
     });
 

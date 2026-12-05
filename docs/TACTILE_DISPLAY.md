@@ -643,7 +643,10 @@ engine. From SDK 3.0.4 that is Dot Inc.'s engine (`ttb-engine`), which carries
 liblouis inside it; MAIDR points it at its files with
 `DotBrailleModule.setEngineAssetBaseUrl`, and at an older SDK's liblouis build
 with `LiblouisManager.setAssetBaseUrl`. Without that call 3.0.4's engine
-refuses every translation. On twenty cells the contractions are not a nicety — they are most of
+refuses every translation, so a page that sets only `MAIDR_DOTPAD_SDK_URL`
+gets the `lib/` beside that module. An older SDK the page exposes as a global
+is pointed at the mirror's 3.0.3 liblouis build, since the pinned release's
+`lib/` no longer carries one. On twenty cells the contractions are not a nicety — they are most of
 the difference between a value fitting and having to be panned for.
 
 The engine and its tables are fetched alongside the SDK rather than bundled;

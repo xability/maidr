@@ -123,6 +123,24 @@ const VENDOR_MODULE_URL = `${VENDOR_BASE_URL}${sdkManifest.module}`;
 const VENDOR_ASSET_BASE_URL = `${VENDOR_BASE_URL}${sdkManifest.assetDir}`;
 
 /**
+ * The liblouis build of SDK 3.0.3, the last release with `LiblouisManager`,
+ * from the same mirror commit. The pinned release's own `lib/` holds the
+ * engine that replaced it, so an older SDK a page exposes as a global is
+ * pointed here instead, as it was before the pin moved.
+ */
+const LEGACY_ASSET_BASE_URL = new URL('../3.0.3/lib/', VENDOR_BASE_URL).href;
+
+/**
+ * The `lib/` directory beside a module URL, resolved against the page.
+ * @param moduleUrl - Where the SDK module is served from
+ * @returns The engine directory beside it
+ */
+function besideModule(moduleUrl: string): string {
+  const base = typeof window === 'undefined' ? undefined : window.location?.href;
+  return new URL('lib/', new URL(moduleUrl, base)).href;
+}
+
+/**
  * Language table the braille text line is translated with.
  *
  * Contracted braille is what a fluent reader actually reads, and on a
@@ -502,13 +520,20 @@ class DotPadSession implements TactileDisplayDriver {
       // nothing rather than the CDN: the reason to serve your own copy is
       // usually a policy that would refuse the CDN anyway, and pointing
       // liblouis at it would fail at the one moment there is no fallback left.
-      const assets = this.configuredAssetBaseUrl
-        ?? (this.configuredModuleUrl === null ? VENDOR_ASSET_BASE_URL : null);
-      if (assets !== null) {
-        // 3.0.4 renamed the call; a host may still serve an older build.
-        if (vendor.DotBrailleModule !== undefined) {
-          vendor.DotBrailleModule.setEngineAssetBaseUrl(assets);
-        } else {
+      const explicit = this.configuredAssetBaseUrl;
+      const moduleUrl = this.configuredModuleUrl;
+      if (vendor.DotBrailleModule !== undefined) {
+        // 3.0.4 and later have no default and refuse every translation until
+        // told. A host serving its own copy gets the `lib/` beside it, which
+        // is where the vendor and `npm run vendor:dotpad` put the engine.
+        vendor.DotBrailleModule.setEngineAssetBaseUrl(
+          explicit
+          ?? (moduleUrl === null ? VENDOR_ASSET_BASE_URL : besideModule(moduleUrl)),
+        );
+      } else {
+        // An older build falls back to `./lib/` beside the page on its own.
+        const assets = explicit ?? (moduleUrl === null ? LEGACY_ASSET_BASE_URL : null);
+        if (assets !== null) {
           vendor.LiblouisManager?.setAssetBaseUrl(assets);
         }
       }
