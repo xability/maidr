@@ -92,8 +92,10 @@ on one.
 A date the code reads in the reader's own zone reads differently in UTC than
 west of Greenwich, where midnight UTC is the evening before. CI used to run in
 UTC alone, so a test that passed only there went unnoticed until someone ran
-it in Chicago. CI now runs `npm test` with `TZ=America/Denver`: a zone west of
-Greenwich, with daylight saving time, that no test names.
+it in Chicago. CI now runs `npm test` twice. Once with `TZ=America/Denver`: a
+zone west of Greenwich, with daylight saving time, that no test names. And
+once with `TZ=Asia/Kolkata`: east of Greenwich, where midnight UTC is the same
+morning, and half an hour off the hour.
 
 - Build a fixture the code reads in the reader's zone from local fields, such
   as `new Date(2024, 0, 1).getTime()`, not from `Date.UTC`.
@@ -101,7 +103,8 @@ Greenwich, with daylight saving time, that no test names.
   `timeZone`, or an amCharts root's `timezone`. A test cannot move itself to
   another zone: setting `process.env.TZ` inside one changes neither `Date` nor
   `Intl`, since `jest` gives each test file its own copy of `process.env`.
-- `TZ=America/Denver npm test` runs the suite as CI does.
+- `TZ=America/Denver npm test` and `TZ=Asia/Kolkata npm test` run the suite
+  as CI does.
 
 ## Component tests
 
