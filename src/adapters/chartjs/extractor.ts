@@ -20,6 +20,7 @@
 
 import type { FieldRef, MaidrTraceDeclaration, ManhattanDeclaration, PercentileBandDeclaration, PrCurveDeclaration, ScatterDeclaration, VolcanoDeclaration } from '../../type/declaration';
 import type {
+  AxisFormat,
   BarPoint,
   BoxPoint,
   CandlestickPoint,
@@ -1600,6 +1601,53 @@ function isTimeScale(chart: ChartJsChart, axisId: string): boolean {
   return type === 'time' || type === 'timeseries';
 }
 
+/** The names Luxon gives the reader's own zone. */
+const READERS_ZONE = new Set(['local', 'system', 'default']);
+
+/**
+ * The time zone a time scale is drawn in, when its date adapter is told one:
+ * `adapters.date.zone`, which is the Luxon adapter's option. The other
+ * adapters draw in the reader's own zone.
+ *
+ * @param chart - The chart
+ * @param axisId - The time scale
+ * @returns A zone a date can be written in, or `undefined` for the reader's
+ */
+function timeScaleZone(chart: ChartJsChart, axisId: string): string | undefined {
+  const option = chart.options.scales?.[axisId]?.adapters?.date?.zone;
+  // Luxon takes a name or one of its own `Zone` objects, which carry theirs.
+  const name = typeof option === 'object' && option !== null ? (option as { name?: unknown }).name : option;
+  if (typeof name !== 'string' || READERS_ZONE.has(name.toLowerCase())) {
+    return undefined;
+  }
+  // Luxon writes a fixed offset as "UTC+3" or "UTC-5:30"; `Intl` as "+03:00".
+  const offset = /^utc([+-])(\d{1,2})(?::(\d{2}))?$/i.exec(name);
+  const zone = offset ? `${offset[1]}${offset[2].padStart(2, '0')}:${offset[3] ?? '00'}` : name;
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone;
+  } catch {
+    warn(
+      `the time scale "${axisId}" is drawn in the zone "${name}", which this browser cannot write a date in; `
+      + 'its dates are announced in the reader\'s own zone.',
+    );
+    return undefined;
+  }
+}
+
+/**
+ * The format a time scale's instants are announced in: a date, in the zone
+ * the scale draws them in. Read in the reader's own zone, a chart drawn in
+ * UTC announced each midnight as the day before anywhere west of Greenwich.
+ *
+ * @param chart - The chart
+ * @param axisId - The time scale
+ * @returns The format
+ */
+function timeScaleFormat(chart: ChartJsChart, axisId: string): AxisFormat {
+  const timeZone = timeScaleZone(chart, axisId);
+  return timeZone === undefined ? { type: 'date' } : { type: 'date', dateOptions: { timeZone } };
+}
+
 function extractGanttLayer(
   chart: ChartJsChart,
   pluginOptions?: MaidrPluginOptions,
@@ -1658,7 +1706,7 @@ function extractGanttLayer(
   // carries a date format that renders both ends of the span.
   const intervalAxis = {
     label: getAxisLabel(chart, valueAxis, pluginOptions),
-    ...(isTimeScale(chart, valueAxis) ? { format: { type: 'date' as const } } : {}),
+    ...(isTimeScale(chart, valueAxis) ? { format: timeScaleFormat(chart, valueAxis) } : {}),
   };
   const laneAxis = { label: getAxisLabel(chart, isHorizontal ? 'y' : 'x', pluginOptions) };
 
@@ -2547,7 +2595,7 @@ function extractLineLayers(
       // A time scale parses its coordinates to epoch milliseconds, and one
       // announced raw says nothing a reader can place -- so the axis names
       // the rendering, as a Gantt's interval axis does.
-      ...(continuousX && isTimeScale(chart, 'x') ? { format: { type: 'date' as const } } : {}),
+      ...(continuousX && isTimeScale(chart, 'x') ? { format: timeScaleFormat(chart, 'x') } : {}),
     },
     y: { label: getAxisLabel(chart, 'y', pluginOptions) },
   };

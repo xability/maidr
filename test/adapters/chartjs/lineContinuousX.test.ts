@@ -105,6 +105,61 @@ describe('chart.js line charts on a continuous x scale', () => {
       .toEqual(['1/15/2024, 9:00 AM', '1/15/2024, 10:00 AM']);
   });
 
+  describe('a time scale whose date adapter is told a zone', () => {
+    /** Midnights UTC, which Luxon's adapter draws as Jan 15 and 16 in UTC. */
+    const midnights = [Date.UTC(2024, 0, 15), Date.UTC(2024, 0, 16)];
+
+    function formatIn(zone: unknown): ReturnType<typeof layersOf>[number]['axes'] {
+      const chart = lineChart(
+        [{ label: 'S', data: midnights.map((x, i) => ({ x, y: i })) }],
+        { scales: { x: { type: 'time', adapters: { date: { zone } } } } },
+      );
+      return layersOf(chart)[0].axes;
+    }
+
+    it('announces the dates in that zone', () => {
+      // Read in the reader's own zone, each midnight UTC was the day before
+      // anywhere west of Greenwich.
+      const format = formatIn('UTC')?.x?.format;
+
+      expect(format).toEqual({ type: 'date', dateOptions: { timeZone: 'UTC' } });
+      expect(midnights.map(FormatUtil.resolveFormat(format))).toEqual(['1/15/2024', '1/16/2024']);
+    });
+
+    it('reads a named zone, a Luxon Zone object and a fixed offset', () => {
+      expect(formatIn('Asia/Seoul')?.x?.format?.dateOptions).toEqual({ timeZone: 'Asia/Seoul' });
+      expect(formatIn({ name: 'Europe/Berlin' })?.x?.format?.dateOptions).toEqual({ timeZone: 'Europe/Berlin' });
+      expect(formatIn('UTC+3')?.x?.format?.dateOptions).toEqual({ timeZone: '+03:00' });
+      expect(formatIn('utc-5:30')?.x?.format?.dateOptions).toEqual({ timeZone: '-05:30' });
+    });
+
+    it('names no zone for the reader\'s own, or for none', () => {
+      expect(formatIn('local')?.x?.format).toEqual({ type: 'date' });
+      expect(formatIn('system')?.x?.format).toEqual({ type: 'date' });
+      expect(formatIn(undefined)?.x?.format).toEqual({ type: 'date' });
+    });
+
+    it('warns about a zone a date cannot be written in', () => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      expect(formatIn('Mars/Olympus')?.x?.format).toEqual({ type: 'date' });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('Mars/Olympus'));
+      warn.mockRestore();
+    });
+
+    it('keeps the zone when the time of day is read too', () => {
+      const chart = lineChart(
+        [{ label: 'S', data: [{ x: midnights[0], y: 1 }, { x: midnights[0] + 3_600_000, y: 2 }] }],
+        { scales: { x: { type: 'time', adapters: { date: { zone: 'UTC' } } } } },
+      );
+
+      const format = layersOf(chart)[0].axes?.x?.format;
+
+      expect([midnights[0], midnights[0] + 3_600_000].map(FormatUtil.resolveFormat(format)))
+        .toEqual(['1/15/2024, 12:00 AM', '1/15/2024, 1:00 AM']);
+    });
+  });
+
   it('reads a stepped series on a linear scale the same way', () => {
     const chart = lineChart(
       [{ label: 'S', data: [{ x: 10, y: 1 }, { x: 20, y: 2 }], stepped: 'after' }],

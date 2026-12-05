@@ -269,6 +269,12 @@ export interface ChartJsScale {
   labels?: (string | number)[];
   /** Time-scale options; `unit` names what one step of the axis measures. */
   time?: { unit?: string };
+  /**
+   * Options handed to the scale's date adapter. `zone` is the Luxon
+   * adapter's: the time zone the axis is drawn in, as a name or a Luxon
+   * `Zone`.
+   */
+  adapters?: { date?: { zone?: unknown } };
   /** Which axis this scale belongs to; defaults from the scale id's first letter. */
   axis?: 'x' | 'y';
   /**
