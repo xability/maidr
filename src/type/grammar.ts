@@ -819,6 +819,11 @@ export interface GanttData {
    * or `weeks`, or one of them in the singular, in any case -- is read in the
    * reader's language, as MAIDR's own words are, and in the singular for a
    * length of one: "1 day", "3 Tage". Any other word is read as written.
+   *
+   * `milliseconds` (or `ms`) is what a chart on a time scale counts in, and
+   * nobody counts a task in them: a length is then read in the unit of time
+   * it lasts at least one of, "3 hours" or "2 days", and each length of the
+   * table carries its own.
    */
   unit?: string;
   /**

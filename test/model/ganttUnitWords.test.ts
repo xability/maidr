@@ -104,3 +104,58 @@ describe('a gantt\'s unit of time', () => {
     expect(header).toBe('Länge (bits)');
   });
 });
+
+describe('a gantt counted in milliseconds', () => {
+  const HOUR = 3_600_000;
+  /** A three-hour meeting, a ninety-minute one and a three-day build. */
+  const DAY: GanttPoint[][] = [[
+    { x: 'Standup', start: 0, end: 3 * HOUR },
+    { x: 'Review', start: 4 * HOUR, end: 5.5 * HOUR },
+    { x: 'Build', start: 0, end: 72 * HOUR },
+  ]];
+
+  function timed(unit: string): GanttTrace {
+    return new GanttTrace({
+      id: 'day',
+      type: TraceType.GANTT,
+      axes: { x: { label: 'Task' }, y: { label: 'Time', format: { type: 'date' } } },
+      data: { points: DAY, unit },
+    });
+  }
+
+  function lengths(trace: GanttTrace): unknown[] {
+    return DAY[0].map((_point, col) => {
+      trace.moveToIndex(0, col);
+      const state = trace.state;
+      return state.empty ? undefined : state.text.z?.value;
+    });
+  }
+
+  test.each(['milliseconds', 'millisecond', 'ms', 'Milliseconds'])('reads a length in the unit it lasts, for "%s"', (unit) => {
+    // A time scale counts in milliseconds, and "Length is 10,800,000
+    // milliseconds" is what a three-hour meeting was announced as.
+    expect(lengths(timed(unit))).toEqual(['3 hours', '1.5 hours', '3 days']);
+  });
+
+  test('says the shortest and the longest the same way, and each length of the table', () => {
+    const { stats, dataTable } = timed('milliseconds').description;
+
+    expect(stats.find(stat => stat.label === t('model.statShortest'))?.value).toBe('1.5 hours');
+    expect(stats.find(stat => stat.label === t('model.statLongest'))?.value).toBe('3 days');
+    // No unit in the header: each cell names its own.
+    expect(dataTable.headers[dataTable.headers.length - 1]).toBe(t('model.asideLength'));
+    expect(dataTable.rows.map(row => row[row.length - 1])).toEqual(['3 hours', '1.5 hours', '3 days']);
+  });
+
+  test('reads in the reader\'s language', () => {
+    setLocale('de');
+
+    const [meeting, , build] = lengths(timed('milliseconds'));
+
+    expect([meeting, build]).toEqual(['3 Stunden', '3 Tage']);
+  });
+
+  test('leaves a unit it does not know as written', () => {
+    expect(lengths(timed('sprints'))[0]).toBe(t('model.ganttLengthWithUnit', { value: '10,800,000', unit: 'sprints' }));
+  });
+});
