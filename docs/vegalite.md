@@ -169,7 +169,7 @@ A channel of `type: 'temporal'`, or one with a `timeUnit`, is announced in dates
 - Without a time unit a value reads as a date ("1/15/2024"), with the time of day when two values are less than a day apart ("1/15/2024, 9:00 AM").
 - A time unit names the fields it keeps: `yearmonth` reads "Jan 2024", `yearmonthdate` "Jan 15, 2024", `month` "January", `day` "Monday", `hours` "9 AM". A unit with a part there is no date field for (a quarter, a week) reads as the whole date.
 - The date is written in the zone the axis is drawn in: the reader's own, or UTC on a `scale: { type: 'utc' }` or under a `utc…` time unit. Vega-Lite reads a date written without a time (`"2024-01-15"`) as midnight UTC and draws it in the reader's zone, so west of Greenwich it is drawn, and announced, on the evening before. Write the time as well (`"2024-01-15T00:00:00"`) or use a `utc` scale to keep the day.
-- An aggregate grouped by a time unit (`x: yearmonth(date)`, `y: mean(price)`) is read from the unit's own column.
+- A channel with a time unit is read from the unit's own column, where the mark is drawn: `x: month(date)` with `y: mean(price)` reads a point for each month, a box plot by month has a box for each month, named as the month, and `x: month(date)` with `color: year(date)` reads a line for each year, named as the year ("2012").
 - A gantt whose bars run between two times reads each as a date and its length as a span of time ("1/1/2024 through 1/5/2024, Length is 4 days").
 - A ridgeline whose rows are a temporal field names each ridge by its date, or by the fields of the row's time unit ("July").
 
