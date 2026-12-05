@@ -10,7 +10,7 @@
  */
 
 import type { AxisConfig, MaidrLayer, MaidrSubplot } from '../../type/grammar';
-import { TraceType } from '../../type/grammar';
+import { Orientation, TraceType } from '../../type/grammar';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -22,22 +22,53 @@ const HOUR_MS = 60 * MINUTE_MS;
  */
 const DAY_STEP_MS = 23 * HOUR_MS;
 
-/** The keys a layer's data holds an axis's own values under. */
-const AXIS_KEYS: Readonly<Record<'x' | 'y', readonly string[]>> = {
-  x: ['x', 'xMin', 'xMax'],
-  y: ['y', 'yMin', 'yMax'],
-};
-
 /** A gantt keeps its instants in each interval's two ends, on either axis. */
 const GANTT_KEYS: readonly string[] = ['start', 'end'];
 
+/** A box keeps its value axis's instants in its statistics and outliers. */
+const BOX_KEYS: readonly string[] = ['lowerOutliers', 'min', 'q1', 'q2', 'q3', 'max', 'upperOutliers'];
+
 /**
- * Collects the finite numbers a layer's data holds under the given keys,
- * however deeply the points are nested.
+ * The keys a layer's data holds one axis's announced values under.
+ *
+ * @param layer - The layer
+ * @param axis - Which axis
+ * @returns The keys, none when the layer keeps no instants on that axis
+ */
+function keysOf(layer: MaidrLayer, axis: 'x' | 'y'): readonly string[] {
+  switch (layer.type) {
+    case TraceType.GANTT:
+      return GANTT_KEYS;
+    // A bin is announced by its two edges. Its `x` is the midpoint between
+    // them, which is noon on a daily bin and would make the chart an hourly one.
+    case TraceType.HISTOGRAM:
+      return [`${axis}Min`, `${axis}Max`];
+    case TraceType.BOX:
+      return (layer.orientation === Orientation.HORIZONTAL ? 'x' : 'y') === axis ? BOX_KEYS : [];
+    default:
+      return [axis];
+  }
+}
+
+/**
+ * An axis value as the instant a `date` format reads it as: a number is epoch
+ * milliseconds, and a string is parsed as the format parses it.
+ *
+ * @param value - The value
+ * @returns The instant, or `null` when the value is not one
+ */
+function instantOf(value: unknown): number | null {
+  const time = typeof value === 'string' ? Date.parse(value) : value;
+  return typeof time === 'number' && Number.isFinite(time) ? time : null;
+}
+
+/**
+ * Collects the instants a layer's data holds under the given keys, however
+ * deeply the points are nested.
  *
  * @param data - The layer's data, or any part of it
  * @param keys - The keys to read
- * @param found - Where the numbers are gathered
+ * @param found - Where the instants are gathered
  */
 function collect(data: unknown, keys: readonly string[], found: Set<number>): void {
   if (Array.isArray(data)) {
@@ -55,8 +86,9 @@ function collect(data: unknown, keys: readonly string[], found: Set<number>): vo
       continue;
     }
     for (const entry of Array.isArray(value) ? value : [value]) {
-      if (typeof entry === 'number' && Number.isFinite(entry)) {
-        found.add(entry);
+      const time = instantOf(entry);
+      if (time !== null) {
+        found.add(time);
       }
     }
   }
@@ -67,6 +99,9 @@ function collect(data: unknown, keys: readonly string[], found: Set<number>): vo
  * day already does: the hour and minute where two instants are less than a
  * day apart, the second where they are less than a minute apart, and the
  * millisecond where they are less than a second apart.
+ *
+ * The closest pair decides for the whole axis, on purpose: one format reads
+ * every point of the axis, and it has to tell that pair apart.
  *
  * @param times - The instants on the axis, in epoch milliseconds
  * @returns The fields to add to the axis's `dateOptions`
@@ -115,7 +150,7 @@ function withTimeOfDay(axis: AxisConfig | undefined, layer: MaidrLayer, key: 'x'
   }
 
   const times = new Set<number>();
-  collect(layer.data, layer.type === TraceType.GANTT ? GANTT_KEYS : AXIS_KEYS[key], times);
+  collect(layer.data, keysOf(layer, key), times);
   const fields = timeOfDayOptions(times);
   if (fields === undefined) {
     return axis;
@@ -131,15 +166,16 @@ function withTimeOfDay(axis: AxisConfig | undefined, layer: MaidrLayer, key: 'x'
  * @returns The same subplots, with those axes' formats naming the time of day
  */
 export function readTimesOfDay(subplots: MaidrSubplot[][]): MaidrSubplot[][] {
-  return subplots.map(row => row.map(subplot => ({
-    ...subplot,
-    layers: subplot.layers.map((layer) => {
+  return subplots.map(row => row.map((subplot) => {
+    const layers = subplot.layers.map((layer) => {
       const x = withTimeOfDay(layer.axes?.x, layer, 'x');
       const y = withTimeOfDay(layer.axes?.y, layer, 'y');
       if (x === layer.axes?.x && y === layer.axes?.y) {
         return layer;
       }
       return { ...layer, axes: { ...layer.axes, ...(x ? { x } : {}), ...(y ? { y } : {}) } };
-    }),
-  })));
+    });
+    // A subplot none of whose layers changed is handed back as it came.
+    return layers.every((layer, index) => layer === subplot.layers[index]) ? subplot : { ...subplot, layers };
+  }));
 }

@@ -90,6 +90,21 @@ describe('chart.js line charts on a continuous x scale', () => {
       .toEqual(['1/15/2024, 9:00 AM', '1/15/2024, 10:00 AM']);
   });
 
+  it('reads the time of day off labels written as date strings', () => {
+    // A label, where there is one, names the point, and a time scale's
+    // labels are often ISO strings. The date format parses them.
+    const chart = lineChart(
+      [{ label: 'S', data: [5, 7] }],
+      { scales: { x: { type: 'time' } } },
+      ['2024-01-15T09:00:00', '2024-01-15T10:00:00'],
+    );
+
+    const format = layersOf(chart)[0].axes?.x?.format;
+
+    expect(['2024-01-15T09:00:00', '2024-01-15T10:00:00'].map(FormatUtil.resolveFormat(format)))
+      .toEqual(['1/15/2024, 9:00 AM', '1/15/2024, 10:00 AM']);
+  });
+
   it('reads a stepped series on a linear scale the same way', () => {
     const chart = lineChart(
       [{ label: 'S', data: [{ x: 10, y: 1 }, { x: 20, y: 2 }], stepped: 'after' }],

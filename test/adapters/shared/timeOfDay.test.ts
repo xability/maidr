@@ -1,7 +1,7 @@
 import type { AxisFormat, MaidrLayer, MaidrSubplot } from '@type/grammar';
 import { readTimesOfDay, timeOfDayOptions } from '@adapters/shared/timeOfDay';
 import { describe, expect, it } from '@jest/globals';
-import { TraceType } from '@type/grammar';
+import { Orientation, TraceType } from '@type/grammar';
 
 /**
  * A date axis reads the time of day when its points need it to be told apart.
@@ -141,17 +141,85 @@ describe('a date axis whose points are less than a day apart', () => {
     expect(formatOf(layer, 'y')?.dateOptions).toMatchObject({ hour: 'numeric' });
   });
 
-  it('reads a histogram\'s bin edges', () => {
-    const layer: MaidrLayer = {
+  it('reads a histogram from its bin edges, not from the midpoint between them', () => {
+    // A bin is announced by its edges. A daily bin's midpoint is noon, and
+    // counting it made a histogram of days read as one of half days.
+    const bins = (width: number): MaidrLayer => ({
       id: '0',
       type: TraceType.HISTOGRAM,
       axes: { x: { label: 'Time', format: DATE }, y: { label: 'Count' } },
-      data: [
-        { x: MIDNIGHT + HOUR, y: 3, xMin: MIDNIGHT, xMax: MIDNIGHT + 2 * HOUR, yMin: 0, yMax: 3 },
-      ],
+      data: [0, 1].map(bin => ({
+        x: MIDNIGHT + (bin + 0.5) * width,
+        y: 3,
+        xMin: MIDNIGHT + bin * width,
+        xMax: MIDNIGHT + (bin + 1) * width,
+        yMin: 0,
+        yMax: 3,
+      })),
+    });
+
+    expect(formatOf(bins(DAY))).toBe(DATE);
+    expect(formatOf(bins(2 * HOUR))?.dateOptions).toMatchObject({ hour: 'numeric' });
+  });
+
+  it('reads a sideways histogram\'s bins on y', () => {
+    const layer: MaidrLayer = {
+      id: '0',
+      type: TraceType.HISTOGRAM,
+      orientation: Orientation.HORIZONTAL,
+      axes: { x: { label: 'Count' }, y: { label: 'Time', format: DATE } },
+      data: [{ x: 3, y: MIDNIGHT + HOUR, xMin: 0, xMax: 3, yMin: MIDNIGHT, yMax: MIDNIGHT + 2 * HOUR }],
     };
 
+    expect(formatOf(layer, 'y')?.dateOptions).toMatchObject({ hour: 'numeric' });
+  });
+
+  it('reads a box\'s statistics and outliers on its value axis', () => {
+    // Quartiles a few hours apart on one day were all announced as that day.
+    const box = (orientation?: Orientation): MaidrLayer => ({
+      id: '0',
+      type: TraceType.BOX,
+      ...(orientation ? { orientation } : {}),
+      axes: { x: { label: 'Seen', format: DATE }, y: { label: 'Seen', format: DATE } },
+      data: [{
+        z: 'A',
+        lowerOutliers: [],
+        min: MIDNIGHT + 8 * HOUR,
+        q1: MIDNIGHT + 9 * HOUR,
+        q2: MIDNIGHT + 10 * HOUR,
+        q3: MIDNIGHT + 12 * HOUR,
+        max: MIDNIGHT + 15 * HOUR,
+        upperOutliers: [MIDNIGHT + 15 * HOUR + 30_000],
+      }],
+    });
+
+    expect(formatOf(box(), 'y')?.dateOptions).toMatchObject({ hour: 'numeric', second: '2-digit' });
+    expect(formatOf(box(), 'x')).toBe(DATE);
+    expect(formatOf(box(Orientation.HORIZONTAL), 'x')?.dateOptions).toMatchObject({ hour: 'numeric' });
+    expect(formatOf(box(Orientation.HORIZONTAL), 'y')).toBe(DATE);
+  });
+
+  it('reads instants written as date strings, as the format itself does', () => {
+    // Chart.js names a point by its label when it has one, and a time
+    // scale's labels are often ISO strings.
+    const layer: MaidrLayer = {
+      id: '0',
+      type: TraceType.LINE,
+      axes: { x: { label: 'Time', format: DATE }, y: { label: 'Load' } },
+      data: [[{ x: '2024-01-15T09:00:00Z', y: 1 }, { x: '2024-01-15T10:00:00Z', y: 2 }]],
+    };
+    const named: MaidrLayer = { ...layer, data: [[{ x: 'Monday', y: 1 }, { x: 'Tuesday', y: 2 }]] };
+    const days: MaidrLayer = { ...layer, data: [[{ x: '2024-01-15', y: 1 }, { x: '2024-01-16', y: 2 }]] };
+
     expect(formatOf(layer)?.dateOptions).toMatchObject({ hour: 'numeric' });
+    expect(formatOf(named)).toBe(DATE);
+    expect(formatOf(days)).toBe(DATE);
+  });
+
+  it('hands back a subplot none of whose layers changed', () => {
+    const subplots = figure(lineOver([MIDNIGHT, MIDNIGHT + DAY]));
+
+    expect(readTimesOfDay(subplots)[0][0]).toBe(subplots[0][0]);
   });
 
   it('reads a gantt\'s interval ends, on whichever axis carries them', () => {
