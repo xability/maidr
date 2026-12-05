@@ -78,6 +78,10 @@ Unlike config-driven adapters, you do not pass `data`/`chartType` props to `<Mai
 
 > Box and candlestick are composite shapes (rects + lines) with no semantic classes, so the adapter classifies their parts by geometry. If a future Victory version changes that layout, highlighting degrades gracefully — audio, text, and braille are unaffected.
 
+### Dates
+
+A chart whose positions are `Date`s (a time series on `scale={{ x: 'time' }}`) is announced in dates, in the reader's own time zone, which is where Victory draws them: "1/15/2024", or "1/15/2024, 9:00 AM" when two points are less than a day apart. This holds for line, area and scatter charts, and for the category axis of a bar chart.
+
 ## Data Examples by Chart Type
 
 ### Bar Chart

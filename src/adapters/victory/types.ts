@@ -145,7 +145,16 @@ export type VictoryLayerData
      * wedges run, in the grammar's terms, empty at the defaults.
      */
     | { kind: 'polarArea'; points: LinePoint[][]; dial: Pick<MaidrLayer, 'startAngle' | 'direction'> }
-    | { kind: 'scatter'; points: ScatterPoint[] }
+    | {
+      kind: 'scatter';
+      points: ScatterPoint[];
+      /**
+       * Which of the points' coordinates the data gave as `Date`s. A
+       * scatter's coordinates are numbers, so a `Date` is carried as its
+       * instant and this says the axis is one of dates.
+       */
+      dated?: { x: boolean; y: boolean };
+    }
     /**
      * A `VictoryScatter` whose x values name categories — a Cleveland dot
      * plot. One magnitude per category is what a reader navigates, so the

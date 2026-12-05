@@ -780,7 +780,9 @@ describe('victory stacked bar', () => {
     const data = layers[0].data as SegmentedPoint[][];
     const grid = layers[0].selectors as (string | null)[][];
 
-    expect(data.map(row => row.map(point => point.x))).toEqual([at, at]);
+    // A time is carried as its instant, under a date format on the axis.
+    const placed = at.map(value => (value instanceof Date ? value.getTime() : value));
+    expect(data.map(row => row.map(point => point.x))).toEqual([placed, placed]);
     expect(data.map(row => row.map(point => point.y))).toEqual([[2400, Number.NaN, 2200], [Number.NaN, 2700, 1700]]);
     expect(grid.map(row => row.map(cell => cell !== null))).toEqual([[true, false, true], [false, true, true]]);
     // B's second stands on the axis between A's first and its own third,
