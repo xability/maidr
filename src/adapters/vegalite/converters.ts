@@ -18,6 +18,8 @@
 
 import type { ChoroplethDeclaration, MaidrTraceDeclaration, PercentileBandDeclaration, PrCurveDeclaration } from '@type/declaration';
 import type {
+  AxisConfig,
+  AxisFormat,
   BarPoint,
   BoxPoint,
   ChoroplethPoint,
@@ -55,6 +57,7 @@ import type {
   VegaView,
 } from './types';
 import { toSegmentedShares } from '@adapters/shared/normalize';
+import { readTimesOfDay } from '@adapters/shared/timeOfDay';
 import { readDeclarationSlot, resolveFieldRef, warnUnresolvedRef } from '@adapters/shared/traceDeclaration';
 import { Orientation, TraceType } from '@type/grammar';
 import {
@@ -1044,9 +1047,10 @@ function buildMaidr(
 ): Maidr {
   for (const row of subplots) {
     for (const subplot of row)
-      subplot.layers = subplot.layers.flatMap(readColourGroups);
+      subplot.layers = subplot.layers.flatMap(readColourGroups).map(readTemporalAxes);
   }
-  const maidr: Maidr = { id, title, subplots };
+  // Instants less than a day apart are told apart by their time of day.
+  const maidr: Maidr = { id, title, subplots: readTimesOfDay(subplots) };
   if (subtitle)
     maidr.subtitle = subtitle;
   if (caption)
@@ -1935,9 +1939,311 @@ function getAxisLabel(channel?: VegaLiteChannelDef): string {
   return channel.field ?? '';
 }
 
-/** Build an AxisConfig from an encoding channel. */
-function getAxisConfig(channel?: VegaLiteChannelDef): { label: string } {
-  return { label: getAxisLabel(channel) };
+/**
+ * Build an AxisConfig from an encoding channel: its label, and a date format
+ * when the channel is a temporal one (see {@link temporalFormat}).
+ */
+function getAxisConfig(channel?: VegaLiteChannelDef): { label: string; format?: AxisFormat } {
+  const format = temporalFormat(channel);
+  return { label: getAxisLabel(channel), ...(format ? { format } : {}) };
+}
+
+/** The parts a Vega-Lite time unit is spelled from, longest first. */
+const TIME_UNIT_PARTS = [
+  'milliseconds',
+  'dayofyear',
+  'quarter',
+  'minutes',
+  'seconds',
+  'month',
+  'hours',
+  'year',
+  'week',
+  'date',
+  'day',
+] as const;
+
+/** The `Intl` field each part of a time unit is written with. */
+const TIME_UNIT_FIELDS: Partial<Record<typeof TIME_UNIT_PARTS[number], Intl.DateTimeFormatOptions>> = {
+  year: { year: 'numeric' },
+  month: { month: 'short' },
+  date: { day: 'numeric' },
+  day: { weekday: 'long' },
+  hours: { hour: 'numeric' },
+  minutes: { minute: '2-digit' },
+  seconds: { second: '2-digit' },
+  milliseconds: { fractionalSecondDigits: 3 },
+};
+
+/**
+ * The date fields a time unit keeps, or `undefined` for a unit with a part
+ * `Intl` has no field for (a quarter, a week, a day of the year) or none.
+ *
+ * `yearmonth` keeps the year and the month, `hoursminutes` the hour and the
+ * minute. A month on its own is written in full ("January"), as a weekday is.
+ *
+ * @param unit - The unit, without its `utc` prefix
+ * @returns The fields to write a value of it with
+ */
+function timeUnitFields(unit: string): Intl.DateTimeFormatOptions | undefined {
+  const fields: Intl.DateTimeFormatOptions = {};
+  let rest = unit;
+  while (rest.length > 0) {
+    const part = TIME_UNIT_PARTS.find(candidate => rest.startsWith(candidate));
+    const field = part === undefined ? undefined : TIME_UNIT_FIELDS[part];
+    if (part === undefined || field === undefined)
+      return undefined;
+    Object.assign(fields, field);
+    rest = rest.slice(part.length);
+  }
+  if (unit === 'month')
+    fields.month = 'long';
+  return Object.keys(fields).length > 0 ? fields : undefined;
+}
+
+/**
+ * The format a temporal channel's values are announced in.
+ *
+ * Vega-Lite carries a temporal field as epoch milliseconds, and the adapter
+ * handed them over as they are: every point of a time series was announced
+ * as a number ("When is 1,705,276,800,000"). A date format writes the
+ * instant in the zone the axis is drawn in: the reader's own, or UTC on a
+ * `utc` scale or under a `utc…` time unit.
+ *
+ * A time unit names the fields it keeps -- `yearmonth` reads "Jan 2024",
+ * `month` "January", `hours` "9 AM" -- and written from the instant itself
+ * they are the ones the truncated value has. Without one the format is a
+ * bare date, and the time of day is added when two instants are less than a
+ * day apart.
+ *
+ * @param channel - The channel
+ * @returns The format, or `undefined` for a channel that is not temporal
+ */
+function temporalFormat(channel?: VegaLiteChannelDef): AxisFormat | undefined {
+  if (channel === undefined || (channel.type !== 'temporal' && channel.timeUnit == null))
+    return undefined;
+  const declared = channel.timeUnit;
+  const named = typeof declared === 'string'
+    ? declared
+    : typeof declared?.unit === 'string' ? declared.unit : undefined;
+  const unit = named?.replace(/^utc/, '').replace(/^binned/, '');
+  const utc = channel.scale?.type === 'utc'
+    || named?.startsWith('utc') === true
+    || (typeof declared === 'object' && declared !== null && declared.utc === true);
+  const fields = unit === undefined ? undefined : timeUnitFields(unit);
+  const dateOptions: Intl.DateTimeFormatOptions = { ...fields, ...(utc ? { timeZone: 'UTC' } : {}) };
+  return Object.keys(dateOptions).length > 0 ? { type: 'date', dateOptions } : { type: 'date' };
+}
+
+/**
+ * The column Vega-Lite writes a channel's time unit to: `yearmonth_date` for
+ * `timeUnit: 'yearmonth'` on the field `date`, with the unit's `utc` prefix
+ * and, for a unit given as an object, its `maxbins` and `step`.
+ *
+ * @param channel - The channel
+ * @returns The column, or `undefined` for a channel with no time unit or field
+ */
+function timeUnitColumn(channel?: VegaLiteChannelDef): string | undefined {
+  const declared = channel?.timeUnit;
+  const field = channel?.field;
+  if (declared == null || typeof field !== 'string')
+    return undefined;
+  if (typeof declared === 'string')
+    return `${declared}_${field}`;
+  if (typeof declared.unit !== 'string')
+    return undefined;
+  const unit = declared.utc === true && !declared.unit.startsWith('utc') ? `utc${declared.unit}` : declared.unit;
+  const maxbins = typeof declared.maxbins === 'number' ? `_maxbins_${declared.maxbins}` : '';
+  const step = typeof declared.step === 'number' ? `_step_${declared.step}` : '';
+  return `${unit}${maxbins}${step}_${field}`;
+}
+
+/**
+ * A layer's rows, each carrying its time unit's value under the field the
+ * channel names.
+ *
+ * An aggregate grouped by a time unit (`x: yearmonth(date), y: mean(price)`,
+ * the ordinary monthly series) keeps the unit's column and drops the field,
+ * so the readers, which look the position up by its field, found nothing: a
+ * bar was announced with no position and a line with every point at 0.
+ *
+ * Rows that still carry the field are handed back as they came.
+ *
+ * @param rows - The layer's resolved rows
+ * @param encoding - The layer's encoding
+ * @returns The rows to read
+ */
+function withTimeUnitColumns(
+  rows: Record<string, unknown>[],
+  encoding: VegaLiteEncoding,
+): Record<string, unknown>[] {
+  const aliases = [encoding.x, encoding.y]
+    .map((channel): [string, string] | undefined => {
+      const column = timeUnitColumn(channel);
+      return column === undefined || channel?.field === undefined ? undefined : [channel.field, column];
+    })
+    .filter((alias): alias is [string, string] => alias !== undefined);
+  if (aliases.length === 0)
+    return rows;
+  const missing = (row: Record<string, unknown>): [string, string][] =>
+    aliases.filter(([field, column]) => row[field] == null && row[column] != null);
+  if (!rows.some(row => missing(row).length > 0))
+    return rows;
+  return rows.map((row) => {
+    const absent = missing(row);
+    return absent.length === 0
+      ? row
+      // The unit's value is a `Date` in an aggregated row; the readers take a
+      // position as a number or as text, so it is carried as its instant.
+      : { ...row, ...Object.fromEntries(absent.map(([field, column]) => [field, instantOf(row[column]) ?? row[column]])) };
+  });
+}
+
+/** A value Vega has parsed as a time, as epoch milliseconds, or `null`. */
+function parsedInstant(value: unknown): number | null {
+  if (value instanceof Date)
+    return Number.isNaN(value.getTime()) ? null : value.getTime();
+  if (typeof value === 'number')
+    return Number.isFinite(value) ? value : null;
+  return null;
+}
+
+/** A position on a temporal axis as epoch milliseconds, or `null`. */
+function instantOf(value: unknown): number | null {
+  // A category is carried as text; an instant among them is its digits.
+  // Text the spec's author wrote never gets here as digits: see
+  // {@link holdsWrittenTimes}.
+  if (typeof value === 'string' && /^-?\d+$/.test(value))
+    return Number(value);
+  return parsedInstant(value);
+}
+
+/**
+ * Whether a layer's rows hold text where a temporal channel reads its
+ * position.
+ *
+ * A compiled view hands a temporal field over parsed, as a number. A spec
+ * converted on its own hands over what its author wrote, and a year written
+ * as text ("2024") is all digits, which is also how a converter writes an
+ * instant it carries as a category: the year was announced as two seconds
+ * past the start of 1970. Such a layer's times are read as they are written.
+ *
+ * @param rows - The layer's rows
+ * @param encoding - The layer's encoding
+ * @returns Whether a temporal position is still text
+ */
+function holdsWrittenTimes(rows: Record<string, unknown>[], encoding: VegaLiteEncoding): boolean {
+  return [encoding.x, encoding.y].some((channel) => {
+    const field = channel?.field;
+    return typeof field === 'string'
+      && temporalFormat(channel) !== undefined
+      && rows.some(row => typeof row[field] === 'string');
+  });
+}
+
+/** An axis without its date format. */
+function withoutDateFormat<T extends { format?: AxisFormat } | undefined>(axis: T): T {
+  if (axis?.format?.type !== 'date')
+    return axis;
+  const { format: _unread, ...rest } = axis;
+  return rest as T;
+}
+
+/**
+ * A layer whose temporal axes hold instants: the positions under each such
+ * axis as numbers, which is what a date format reads.
+ *
+ * The format travels with the axis from {@link getAxisConfig}, through every
+ * swap a layer type makes. Here it is kept only where it can be honoured: on
+ * `x` and `y`, of a layer whose positions under that key are all instants. A
+ * layer that holds anything else there, or nothing, reads as it did.
+ *
+ * @param layer - A converted layer
+ * @returns The layer to emit
+ */
+function readTemporalAxes(layer: MaidrLayer): MaidrLayer {
+  const axes = layer.axes;
+  if (axes === undefined)
+    return layer;
+  const kept: Record<string, AxisConfig | undefined> = { ...axes };
+  let data: unknown = layer.data;
+  let changed = false;
+  for (const [key, axis] of Object.entries(axes) as [string, AxisConfig | undefined][]) {
+    if (axis?.format?.type !== 'date')
+      continue;
+    const read = key === 'x' || key === 'y' ? withInstantsUnder(data, instantKeys(layer, key)) : undefined;
+    changed = true;
+    if (read === undefined || layer.type === TraceType.HISTOGRAM) {
+      kept[key] = withoutDateFormat(axis);
+      continue;
+    }
+    data = read;
+    // A gantt's intervals are then lengths of time, counted in milliseconds,
+    // which is how the trace is told to read them as days and hours and not
+    // as a number ("Length is 345,600,000").
+    if (layer.type === TraceType.GANTT)
+      data = { unit: 'ms', ...(data as object) };
+  }
+  return changed ? { ...layer, axes: kept as MaidrLayer['axes'], data: data as MaidrLayer['data'] } : layer;
+}
+
+/**
+ * The keys a layer's data holds one axis's positions under.
+ *
+ * A gantt keeps its times in each interval's two ends, on the axis its bars
+ * run along, and names its lanes under `x` whichever way it is drawn: read
+ * under `x`, a lane called "1" was taken for an instant and one called
+ * "Design" took the date format off the times.
+ *
+ * @param layer - The layer
+ * @param axis - Which axis
+ * @returns The keys, none when the layer keeps no positions on that axis
+ */
+function instantKeys(layer: MaidrLayer, axis: 'x' | 'y'): readonly string[] {
+  if (layer.type !== TraceType.GANTT)
+    return [axis];
+  const timeAxis = layer.orientation === Orientation.HORIZONTAL ? 'x' : 'y';
+  return axis === timeAxis ? ['start', 'end'] : [];
+}
+
+/**
+ * A layer's data with every position under the given keys as its instant, in
+ * new objects, or `undefined` when a position is not one or there is none.
+ *
+ * A position is a point's own field, or one entry of a list of labels (a
+ * heatmap's `x` and `y`).
+ *
+ * @param data - The layer's data
+ * @param keys - The keys
+ * @returns The data to emit, or `undefined`
+ */
+function withInstantsUnder(data: unknown, keys: readonly string[]): unknown {
+  let found = 0;
+  let unread = false;
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node))
+      return node.map(walk);
+    if (node === null || typeof node !== 'object' || node instanceof Date)
+      return node;
+    const holder = node as Record<string, unknown>;
+    const held = keys.filter(key => key in holder);
+    if (held.length === 0)
+      return Object.fromEntries(Object.entries(holder).map(([name, value]) => [name, Array.isArray(value) ? walk(value) : value]));
+    const read = { ...holder };
+    for (const key of held) {
+      const value = holder[key];
+      const instants = (Array.isArray(value) ? value : [value]).map(instantOf);
+      found += instants.length;
+      if (instants.includes(null)) {
+        unread = true;
+        return holder;
+      }
+      read[key] = Array.isArray(value) ? instants : instants[0];
+    }
+    return read;
+  };
+  const read = walk(data);
+  return found === 0 || unread ? undefined : read;
 }
 
 /**
@@ -4999,7 +5305,7 @@ function convertLayerSpec(
   const panelFilters = drawnScatter ? place.cellFilters : undefined;
   const panelRows = view && panelFilters ? resolveSceneMarkData(view, place.view, panelFilters, place.cellGroup) : undefined;
   const drawnPanelRows = panelRows && rowsCarryFields(panelRows, columnsReadAsIs(encoding)) ? panelRows : undefined;
-  const rows = drawnPanelRows ?? rowsOverride ?? resolveData(
+  const rows = withTimeUnitColumns(drawnPanelRows ?? rowsOverride ?? resolveData(
     spec,
     index,
     view,
@@ -5009,7 +5315,7 @@ function convertLayerSpec(
     // table does where its columns are asked for, so rows of another shape
     // fall through to the guessing rather than being read as zeros.
     sceneUnits && { units: sceneUnits, requiredFields: requiredFields ?? columnsReadAsIs(encoding) },
-  );
+  ), encoding);
 
   let data: MaidrLayer['data'];
   let selectors: MaidrLayer['selectors'];
@@ -5349,6 +5655,11 @@ function convertLayerSpec(
     const label = colorFieldLabel(encoding);
     if (label)
       axes.z = { label };
+  }
+
+  if (holdsWrittenTimes(rows, encoding)) {
+    axes.x = withoutDateFormat(axes.x);
+    axes.y = withoutDateFormat(axes.y);
   }
 
   const layer: MaidrLayer = {
@@ -5850,6 +6161,14 @@ function convertRidgelineLayer(
   // default facet sort lays out; see `resolveFacetCellKeys` for why the
   // `row_domain` dataset is the wrong answer here.
   const names = facetNames(spec, descriptor);
+  // A ridge for each month or day is named as that date, written with the
+  // fields its time unit keeps, and not as the instant Vega carries it as.
+  const rowDates = temporalFormat(descriptor.rowChannel);
+  const written = rowDates === undefined ? undefined : new Intl.DateTimeFormat('en-US', rowDates.dateOptions);
+  const ridgeName = (key: string, value: unknown): string => {
+    const instant = parsedInstant(value);
+    return written === undefined || instant === null ? key : written.format(instant);
+  };
   const drawn = (resolveFacetCellKeys(view, groupField, names.cellGroup)
     ?? resolveDomainKeys(groupField, rows, view))
     .map((key, cell) => ({
@@ -5857,7 +6176,7 @@ function convertRidgelineLayer(
       points: rows
         .filter(row => String(row[groupField]) === key)
         .map((row): ViolinKdePoint => ({
-          x: key,
+          x: ridgeName(key, row[groupField]),
           y: Number(row[density.valueColumn] ?? 0),
           density: Number(row[density.densityColumn] ?? 0),
         })),
@@ -5890,10 +6209,13 @@ function convertRidgelineLayer(
     // `RidgelineTrace` reads `x` as the value axis and `z` as the name of
     // the dimension the groups vary along; the density is announced
     // against the latter.
+    // The row channel names the ridges and places nothing along `y`, where
+    // the points carry the density: a date format there would be read over
+    // the density, so the ridges are named in dates above instead.
     axes: {
       x: getAxisConfig(valueChannel),
-      y: getAxisConfig(descriptor.rowChannel),
-      z: getAxisConfig(descriptor.rowChannel),
+      y: withoutDateFormat(getAxisConfig(descriptor.rowChannel)),
+      z: withoutDateFormat(getAxisConfig(descriptor.rowChannel)),
     },
     data: groups.map(group => group.points),
   };
