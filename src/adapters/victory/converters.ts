@@ -1944,23 +1944,40 @@ function withDateAxes(layer: MaidrLayer, info: VictoryLayerInfo): MaidrLayer {
     : PLACED_ON_CATEGORY_AXIS.has(layer.type)
       ? [layer.orientation === Orientation.HORIZONTAL ? 'y' : 'x']
       : [];
-  let axes = layer.axes;
+  let { axes, data } = layer;
   for (const key of keys) {
     const holders: Record<string, unknown>[] = [];
-    collectHolders(layer.data, key, holders);
+    collectHolders(data, key, holders);
     const dated = info.data.kind === 'scatter'
       ? info.data.dated?.[key] === true
       : holders.length > 0 && holders.every(holder => isInstant(holder[key]));
     if (!dated)
       continue;
-    for (const holder of holders) {
-      const value = holder[key];
-      if (isInstant(value))
-        holder[key] = value.getTime();
-    }
+    // New points rather than the ones the Victory component's reading holds:
+    // read a second time, those would otherwise already be numbers, and an
+    // axis of numbers gets no date format.
+    data = withInstantsUnder(data, key) as MaidrLayer['data'];
     axes = { ...axes, [key]: { ...axes?.[key], format: { type: 'date' } } };
   }
-  return axes === layer.axes ? layer : { ...layer, axes };
+  return axes === layer.axes ? layer : { ...layer, axes, data };
+}
+
+/**
+ * A layer's data with every `Date` under a key as its instant, in new
+ * objects: what was passed in is left as it was.
+ *
+ * @param data - The layer's data, or any part of it
+ * @param key - The key
+ * @returns The same shape, with the instants
+ */
+function withInstantsUnder(data: unknown, key: string): unknown {
+  if (Array.isArray(data))
+    return data.map(item => withInstantsUnder(item, key));
+  if (data === null || typeof data !== 'object' || data instanceof Date)
+    return data;
+  const holder = data as Record<string, unknown>;
+  const value = holder[key];
+  return isInstant(value) ? { ...holder, [key]: value.getTime() } : holder;
 }
 
 /**

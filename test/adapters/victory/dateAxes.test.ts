@@ -84,6 +84,18 @@ describe('victory charts over dates', () => {
     expect(xs).toEqual(HOURS.map(hour => hour.getTime()));
   });
 
+  it('reads the same component twice the same way', () => {
+    // The points it was handed are left as they were, so a second reading
+    // still finds dates.
+    const [info] = extractVictoryLayers(createElement(VictoryChart, {}, createElement(VictoryLine, { data: series(DAYS) })));
+
+    const first = toMaidrLayer(info);
+    const second = toMaidrLayer(info);
+
+    expect(read(second, 'x')).toEqual(read(first, 'x'));
+    expect(second.axes?.x?.format).toEqual({ type: 'date' });
+  });
+
   it('leaves numbers, names and a mix with dates as they were', () => {
     const numbers = layerOf(createElement(VictoryLine, { data: series([1, 2, 3]) }));
     const mixed = layerOf(createElement(VictoryLine, { data: series([DAYS[0], 'later']) }));
