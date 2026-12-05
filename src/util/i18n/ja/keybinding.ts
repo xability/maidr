@@ -72,6 +72,7 @@ export const keybinding = {
   'keybinding.toggleMonitorMode': 'モニターモードを切り替え (ライブチャート)',
   'keybinding.toggleReviewMode': 'レビューモードを切り替え',
   'keybinding.toggleSonificationMode': '音声化モードを切り替え',
+  'keybinding.toggleTactileConnection': '触覚ディスプレイを接続または切断',
   'keybinding.toggleTextMode': 'テキストモードを切り替え',
   'keybinding.turnOffReferenceComparison': '基準線比較をオフにする',
   'keybinding.zoomInTactileDisplay': '触覚ディスプレイを拡大',

@@ -228,6 +228,7 @@ describe('the tactile display group', () => {
       'keyboard',
       'keyboard',
       'keyboard',
+      'keyboard',
       'dotPad',
       'dotPad',
       'dotPad',
@@ -247,6 +248,11 @@ describe('the tactile display group', () => {
       section: 'tactile',
       device: 'monarch',
     });
+    expect(tactile).toContainEqual(expect.objectContaining({
+      description: 'Connect or Disconnect Tactile Display',
+      key: expect.stringMatching(/^(ctrl|command) \+ D$/),
+      section: 'tactile',
+    }));
   });
 
   it.each(HELP_SCOPES)('$scope lists the displays\' keys exactly where it lists the keyboard\'s tactile keys', ({ scope }) => {

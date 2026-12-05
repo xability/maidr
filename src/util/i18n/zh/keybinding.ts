@@ -72,6 +72,7 @@ export const keybinding = {
   'keybinding.toggleMonitorMode': '切换监视模式（实时图表）',
   'keybinding.toggleReviewMode': '切换查看模式',
   'keybinding.toggleSonificationMode': '切换声音化模式',
+  'keybinding.toggleTactileConnection': '连接或断开触觉显示器',
   'keybinding.toggleTextMode': '切换文本模式',
   'keybinding.turnOffReferenceComparison': '关闭参考线比较',
   'keybinding.zoomInTactileDisplay': '放大触觉显示器',

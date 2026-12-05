@@ -71,6 +71,7 @@ export const keybinding = {
   'keybinding.toggleMonitorMode': 'Toggle Monitor Mode (Live Charts)',
   'keybinding.toggleReviewMode': 'Toggle Review Mode',
   'keybinding.toggleSonificationMode': 'Toggle Sonification Mode',
+  'keybinding.toggleTactileConnection': 'Connect or Disconnect Tactile Display',
   'keybinding.toggleTextMode': 'Toggle Text Mode',
   'keybinding.turnOffReferenceComparison': 'Turn Off Reference Comparison',
   'keybinding.zoomInTactileDisplay': 'Zoom In Tactile Display',

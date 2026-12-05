@@ -30,6 +30,15 @@ happened and which way you are connected, and the buttons retry if a picker is
 dismissed or a connection fails. Choosing another device disconnects the one in
 use: MAIDR draws on one display at a time.
 
+### From the chart
+
+Once a device is chosen in Settings, **Control + D** (**Command + D** on a Mac)
+on the chart connects it without opening Settings: it opens the same picker,
+over Bluetooth for a Dot Pad where the browser has it and over USB where it
+does not, and announces what happened. With no device chosen it looks for a
+Dot Pad. With a display connected, the same key asks whether to disconnect it;
+**Disconnect** has focus, so Enter disconnects and Escape keeps it.
+
 ### Several charts on one page
 
 A notebook puts every chart in its own frame, and a connected device belongs to
@@ -42,7 +51,8 @@ The connection follows you from chart to chart until you disconnect it. When a
 chart in another frame opens its braille panel, the frame holding the device
 lets it go and the new chart takes it up, whether you connected in the first
 chart yourself or it took the device up silently. Charts in the same frame
-simply share it. It ends only when you press **Disconnect** in Settings.
+simply share it. It ends only when you press **Disconnect** in Settings, or confirm Control +
+D on the chart.
 
 Taking the device up again needs the browser to hand back a device the page was
 granted. Chrome does that for a Dot Pad on USB, and for a Monarch however it is
@@ -81,8 +91,8 @@ own:
   MAIDR greys out whichever button cannot work rather than letting you press it
   and fail.
 - **A click.** The browser only opens its picker while a user gesture is in
-  progress, which is why connecting is a button in Settings and cannot happen
-  automatically on load.
+  progress, which is why connecting is a button in Settings or a key on the
+  chart, and cannot happen automatically on load.
 
 Where any of these is missing, MAIDR says so in the status line and the rest of
 the chart works exactly as before.

@@ -18,6 +18,7 @@ import ObjectList from './component/ObjectList';
 import Review from './component/Review';
 import RotorDial from './component/RotorDial';
 import Settings from './component/Settings';
+import TactileDisconnect from './component/TactileDisconnect';
 import Text from './component/Text';
 import Tooltip from './component/Tooltip';
 import { GoToExtrema } from './components/GoToExtrema';
@@ -72,6 +73,9 @@ const App: FC<AppProps> = ({ plot, announcer }) => {
 
       case 'SETTINGS':
         return <Settings />;
+
+      case 'TACTILE_DISCONNECT':
+        return <TactileDisconnect />;
 
       default:
         return null;

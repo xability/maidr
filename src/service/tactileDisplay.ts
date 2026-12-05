@@ -2,7 +2,7 @@ import type { DotPadGeometry, DotPadKey, DotPadState, DotPadTransport } from '@t
 import type { Event } from '@type/event';
 import type { TactileDisplayDriver } from '@type/tactileDisplay';
 import { Emitter } from '@type/event';
-import { tactilePresetFor } from '@util/tactilePreset';
+import { DEFAULT_TACTILE_TRANSPORTS, tactilePresetFor } from '@util/tactilePreset';
 import { dotPadSession } from './dotPadSession';
 import { monarchSession } from './monarchSession';
 import { loadStoredGeneralSettings } from './settings';
@@ -157,6 +157,38 @@ export class TactileDisplay {
     const driver = this.driverFor(transport);
     this.switchTo(driver);
     return driver.connect(transport);
+  }
+
+  /**
+   * Fetches what connecting to the display the reader chose in Settings would
+   * otherwise wait on, and nothing when they chose none: most readers have no
+   * display, and the SDK is no reason to make them download anything.
+   */
+  public preloadSaved(): Promise<void> {
+    const deviceId = TactileDisplay.savedDeviceId();
+    return tactilePresetFor(deviceId) === undefined
+      ? Promise.resolve()
+      : this.preload(deviceId);
+  }
+
+  /**
+   * Opens the device picker for the display the reader chose in Settings, or
+   * for a DotPad when they chose none, over the first of its transports this
+   * browser can reach.
+   *
+   * Bluetooth comes before USB for a DotPad, as in Settings. A browser that
+   * reaches neither still gets the first, so the reader hears why it cannot.
+   *
+   * Must be reached synchronously from the reader's key press, as
+   * {@link connect} must.
+   *
+   * @returns The connection state once the attempt settles
+   */
+  public connectSaved(): Promise<DotPadState> {
+    const transports = tactilePresetFor(TactileDisplay.savedDeviceId())?.transports
+      ?? DEFAULT_TACTILE_TRANSPORTS;
+    const transport = transports.find(candidate => this.supports(candidate)) ?? transports[0];
+    return this.connect(transport);
   }
 
   /**

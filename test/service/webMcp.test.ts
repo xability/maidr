@@ -1121,6 +1121,7 @@ describe('the agent command table', () => {
       'open_settings',
       'toggle_candlestick_comparison',
       'toggle_review',
+      'toggle_tactile_connection',
     ]);
   });
 });

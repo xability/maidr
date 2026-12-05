@@ -72,6 +72,7 @@ export const keybinding = {
   'keybinding.toggleMonitorMode': '모니터 모드 전환 (실시간 차트)',
   'keybinding.toggleReviewMode': '검토 모드 전환',
   'keybinding.toggleSonificationMode': '소리 표현 모드 전환',
+  'keybinding.toggleTactileConnection': '촉각 디스플레이 연결 또는 연결 해제',
   'keybinding.toggleTextMode': '텍스트 모드 전환',
   'keybinding.turnOffReferenceComparison': '기준선 비교 끄기',
   'keybinding.zoomInTactileDisplay': '촉각 디스플레이 확대',

@@ -255,4 +255,66 @@ describe('TactileDisplay', () => {
     expect(monarch.disconnect).toHaveBeenCalledTimes(1);
     expect(display.isConnected).toBe(false);
   });
+
+  describe('connecting the display saved in Settings', () => {
+    it('should connect a DotPad over Bluetooth when the reader saved none', async () => {
+      await display.connectSaved();
+
+      expect(dotPad.connect).toHaveBeenCalledWith('bluetooth');
+      expect(monarch.connect).not.toHaveBeenCalled();
+    });
+
+    it('should connect the Monarch the reader saved, over WebHID', async () => {
+      saveDevice('monarch');
+
+      await display.connectSaved();
+
+      expect(monarch.connect).toHaveBeenCalledWith('hid');
+      expect(dotPad.connect).not.toHaveBeenCalled();
+    });
+
+    it('should fall back to USB where the browser cannot reach Bluetooth', async () => {
+      saveDevice('dot-pad-x');
+      dotPad.supports.mockImplementation(transport => transport === 'serial');
+
+      await display.connectSaved();
+
+      expect(dotPad.connect).toHaveBeenCalledWith('serial');
+    });
+
+    it('should still try the first transport where the browser reaches none, so the reader hears why', async () => {
+      saveDevice('dot-pad-x');
+      dotPad.supports.mockReturnValue(false);
+
+      await display.connectSaved();
+
+      expect(dotPad.connect).toHaveBeenCalledWith('bluetooth');
+    });
+
+    it('should open the picker before anything is awaited', () => {
+      saveDevice('monarch');
+
+      void display.connectSaved();
+
+      expect(monarch.connect).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('fetching the saved display\'s SDK ahead of time', () => {
+    it('should fetch nothing when the reader saved no display', async () => {
+      await display.preloadSaved();
+
+      expect(dotPad.preload).not.toHaveBeenCalled();
+      expect(monarch.preload).not.toHaveBeenCalled();
+    });
+
+    it('should fetch what the saved display needs', async () => {
+      saveDevice('dot-pad-x');
+
+      await display.preloadSaved();
+
+      expect(dotPad.preload).toHaveBeenCalledTimes(1);
+      expect(monarch.preload).not.toHaveBeenCalled();
+    });
+  });
 });
