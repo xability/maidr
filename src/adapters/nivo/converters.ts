@@ -317,22 +317,50 @@ function lineLayers(props: Props): NivoLayerInfo[] {
   // series on `Boolean(id)`.
   const series = records(props.data).filter(entry => Boolean(entry.id) && !hidden.has(String(entry.id)));
 
+  // On a time scale a point is named by the instant Nivo placed it at, and
+  // the axis says which zone that is, as a scatter plot's does. Spelled as
+  // text, a `Date` read in UTC whatever zone the scale draws it in: on a
+  // scale with `useUTC: false`, nine in the morning was announced as
+  // "2024-01-15T15:00:00.000Z" in Chicago.
+  const xScale = timeScale(props.xScale);
+  const readTime = xScale ? timeReader(xScale) : undefined;
+  const times: number[] = [];
+  let everyTimeRead = true;
+
   const points: LinePoint[][] = [];
   const markerIds: string[][] = [];
   for (const entry of series) {
     const name = String(entry.id);
     const defined = records(entry.data).filter(datum =>
       datum.x !== null && datum.x !== undefined && datum.y !== null && datum.y !== undefined);
-    points.push(defined.map(datum => ({
-      x: typeof datum.x === 'number' ? datum.x : toLabel(datum.x),
-      y: toMagnitude(datum.y),
-      z: name,
-    })));
+    points.push(defined.map((datum) => {
+      const time = readTime?.(datum.x);
+      if (time === undefined)
+        everyTimeRead = false;
+      else
+        times.push(time);
+      return {
+        x: typeof datum.x === 'number' ? datum.x : toLabel(datum.x),
+        y: toMagnitude(datum.y),
+        z: name,
+      };
+    }));
     // Nivo numbers a series' point markers among its drawn points only.
     markerIds.push(defined.map((_, index) => `line.point.${name}.${index}`));
   }
   if (points.every(row => row.length === 0))
     return [];
+
+  // Only when every point was read as a time: a format the adapter cannot
+  // compile leaves the points spelled as they were given.
+  const timed = xScale !== undefined && everyTimeRead;
+  if (timed) {
+    let next = 0;
+    for (const row of points) {
+      for (const point of row)
+        point.x = times[next++];
+    }
+  }
 
   const stepDirection = typeof props.curve === 'string' ? STEP_DIRECTIONS[props.curve] : undefined;
 
@@ -341,6 +369,7 @@ function lineLayers(props: Props): NivoLayerInfo[] {
     data: { kind: 'line', points, stepDirection },
     xAxisLabel: axisLegend(props, 'axisBottom', 'axisTop'),
     yAxisLabel: axisLegend(props, 'axisLeft', 'axisRight'),
+    ...(timed ? { xAxisFormat: timeAxisFormat(xScale, times) } : {}),
     legend: series.map(entry => String(entry.id)),
     marks: {
       kind: 'lines',

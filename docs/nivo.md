@@ -163,6 +163,8 @@ Set `groupMode="grouped"` to draw the keys side by side. The data and keys are t
 
 Each entry of `data` is one series (`{ id, data: [{ x, y }] }`). All the series go into one layer. Use the arrow keys to move along a series and between series.
 
+On a time scale (`xScale={{ type: 'time', … }}`) each point's x is announced as a date, with the time of day when any point has one, in the zone the scale places it in: UTC, or the reader's own with `useUTC: false`. String dates are parsed with the scale's `format` and `Date` objects are taken as they are, as for a [scatter plot](#scatter-plot). If a date cannot be read with the format, the points are announced as they are written.
+
 ```tsx
 <MaidrNivo id="line-example" title="Monthly Active Users" type="line">
   <Line
