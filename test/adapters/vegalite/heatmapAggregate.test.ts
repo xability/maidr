@@ -54,10 +54,12 @@ describe('vega-lite heatmap of an aggregate', () => {
     expect(untitled.axes?.z).toEqual({ label: 'Count of Records' });
   });
 
-  it('leaves a cell missing when a plain field is', () => {
-    const grid = gridOf({ field: 'temp', type: 'quantitative' });
+  it('leaves a cell missing when a plain field is, or another aggregate\'s column', () => {
+    const plain = gridOf({ field: 'temp', type: 'quantitative' });
+    const median = gridOf({ field: 'temp', type: 'quantitative', aggregate: 'median' });
 
     // Not the count: nothing says the colour is one.
-    expect(grid).toEqual([[null, null], [null, null]]);
+    expect(plain).toEqual([[null, null], [null, null]]);
+    expect(median).toEqual([[null, null], [null, null]]);
   });
 });

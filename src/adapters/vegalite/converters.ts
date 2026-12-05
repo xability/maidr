@@ -3638,7 +3638,11 @@ function extractHeatmapData(
       // An aggregated colour is under the column Vega-Lite compiles it to
       // (`mean_temp`, or `__count`), not under its field: read by the field,
       // every cell of a grid of means or of counts was announced as missing.
-      const value = shade?.aggregate == null ? row[colorField] : readEncodedValue(row, shade, colorField);
+      // Only a count falls back to the row's own: a mean whose column the
+      // rows lack is a missing cell, not the number of rows behind it.
+      const value = shade?.aggregate === 'count'
+        ? readEncodedValue(row, shade, colorField)
+        : row[colorField] ?? (shade?.aggregate == null ? undefined : row[`${shade.aggregate}_${colorField}`]);
       points[yi][xi] = value === null || value === undefined ? null : Number(value);
     }
   }
