@@ -155,6 +155,21 @@ describe('a gantt counted in milliseconds', () => {
     expect([meeting, build]).toEqual(['3 Stunden', '3 Tage']);
   });
 
+  test('rounds a length that is not a whole count as every other number is', () => {
+    // Two hours and fifty-nine minutes: hours are the unit it lasts at least
+    // one of, and the count is rounded, as a histogram's bin width is.
+    const trace = new GanttTrace({
+      id: 'odd',
+      type: TraceType.GANTT,
+      axes: { x: { label: 'Task' }, y: { label: 'Time', format: { type: 'date' } } },
+      data: { points: [[{ x: 'Call', start: 0, end: 179 * 60_000 }]], unit: 'milliseconds' },
+    });
+    trace.moveToIndex(0, 0);
+    const state = trace.state;
+
+    expect(state.empty ? undefined : state.text.z?.value).toBe('2.98 hours');
+  });
+
   test('leaves a unit it does not know as written', () => {
     expect(lengths(timed('sprints'))[0]).toBe(t('model.ganttLengthWithUnit', { value: '10,800,000', unit: 'sprints' }));
   });
