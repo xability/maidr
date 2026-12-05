@@ -53,6 +53,11 @@ interface UseMaidrControllerResult {
   onFocusIn: () => void;
   /** Focus-out handler to attach to the figure element. */
   onFocusOut: () => void;
+  /**
+   * Focuses the plot for a click or tap, so the entry it starts plays the
+   * activation cue.
+   */
+  activateByPointer: () => void;
 }
 
 /**
@@ -85,6 +90,12 @@ export function useMaidrController(data: MaidrData, store: AppStore): UseMaidrCo
   const figureRef = useRef<HTMLElement>(null);
   const controllerRef = useRef<Controller | null>(null);
   const hasAnnouncedRef = useRef(false);
+  // True only while `activateByPointer` is focusing the plot, so the focus-in
+  // that focus fires can tell a click or tap from a Tab.
+  const pointerFocusRef = useRef(false);
+  // Set by a focus-in a click or tap started, and spent by the entry it leads
+  // to: that entry plays the activation cue.
+  const pointerEntryRef = useRef(false);
   const focusInTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusOutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const keptCommandTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -228,6 +239,7 @@ export function useMaidrController(data: MaidrData, store: AppStore): UseMaidrCo
     }
     setContextValue(null);
     hasAnnouncedRef.current = false;
+    pointerEntryRef.current = false;
   }, [stopKeptCommands]);
 
   // What a focus-in does once the events around it have settled: builds the
@@ -235,6 +247,8 @@ export function useMaidrController(data: MaidrData, store: AppStore): UseMaidrCo
   // the kept commands.
   const enterFigure = useCallback((): void => {
     focusInTimerRef.current = null;
+    const byPointer = pointerEntryRef.current;
+    pointerEntryRef.current = false;
     if (!controllerRef.current) {
       const ctrl = createControllerRef.current();
       if (!ctrl) {
@@ -247,6 +261,12 @@ export function useMaidrController(data: MaidrData, store: AppStore): UseMaidrCo
     }
     if (!hasAnnouncedRef.current) {
       hasAnnouncedRef.current = true;
+      // A click or tap gives no spoken sign that the chart now takes keys,
+      // so the entry it made says so with a short cue. Only the first entry:
+      // a click that moves focus within the chart is not an activation.
+      if (byPointer) {
+        controllerRef.current?.playActivationCue();
+      }
       // A reader coming back hears the point they are on, not how to start.
       if (controllerRef.current?.resume() === false) {
         controllerRef.current.showInitialInstructionInText();
@@ -273,6 +293,9 @@ export function useMaidrController(data: MaidrData, store: AppStore): UseMaidrCo
   }, [runKeptCommands]);
 
   const onFocusIn = useCallback((): void => {
+    if (pointerFocusRef.current) {
+      pointerEntryRef.current = true;
+    }
     // Cancel any pending focus-out to prevent dispose/create race.
     if (focusOutTimerRef.current) {
       clearTimeout(focusOutTimerRef.current);
@@ -362,6 +385,21 @@ export function useMaidrController(data: MaidrData, store: AppStore): UseMaidrCo
       }
     }
   }, [disposeController, enterFigure, readerIsHere]);
+
+  const activateByPointer = useCallback((): void => {
+    const plot = plotRef.current;
+    if (plot === null) {
+      return;
+    }
+    // Focus events fire synchronously, so the flag is up for exactly the
+    // focus-in this call starts and no other.
+    pointerFocusRef.current = true;
+    try {
+      plot.focus();
+    } finally {
+      pointerFocusRef.current = false;
+    }
+  }, []);
 
   const onFocusOut = useCallback((): void => {
     // Cancel any pending focus-in to prevent a stale focus-in from firing
@@ -582,5 +620,6 @@ export function useMaidrController(data: MaidrData, store: AppStore): UseMaidrCo
     contextValue,
     onFocusIn,
     onFocusOut,
+    activateByPointer,
   };
 }

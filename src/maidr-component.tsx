@@ -321,7 +321,7 @@ export function Maidr({ data, children }: MaidrProps): JSX.Element {
     storeRef.current = createMaidrStore();
   const store = storeRef.current;
 
-  const { plotRef, figureRef, contextValue, onFocusIn, onFocusOut } = useMaidrController(data, store);
+  const { plotRef, figureRef, contextValue, onFocusIn, onFocusOut, activateByPointer } = useMaidrController(data, store);
 
   // The live region the chart's announcements are spoken from (see `Text`).
   // It is rendered with the figure rather than with the UI a focus-in mounts:
@@ -395,14 +395,16 @@ export function Maidr({ data, children }: MaidrProps): JSX.Element {
   // handler MAIDR only activates via the Tab key. We focus the wrapper on
   // pointer-down (matching how the SVG-based adapters behave) only when focus
   // isn't already inside it, to avoid stealing focus from inner interactive
-  // elements (e.g. tooltips, chart UI buttons).
+  // elements (e.g. tooltips, chart UI buttons). An activation made this way
+  // plays a short audio cue, since nothing else tells the reader the chart
+  // now takes keys.
   const handlePointerDown = useCallback((_event: ReactPointerEvent<HTMLDivElement>) => {
     setPointerHint(false);
     const plot = plotRef.current;
     if (plot && !plot.contains(document.activeElement)) {
-      plot.focus();
+      activateByPointer();
     }
-  }, [plotRef]);
+  }, [plotRef, activateByPointer]);
 
   return (
     <article id={`maidr-article-${data.id}`} lang={locale}>
