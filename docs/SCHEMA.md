@@ -147,7 +147,7 @@ Use the following to define the object properties:
 - `typeLabel`: what the chart is called when it is read as a type it is not, such as `"Deal Pipeline"` for a board of deals read as a `tree`. It replaces the type's name in the chart's accessible name, the entry instruction, the description's Chart Type and a layer switch, and the description then leaves out its guide to the type. Written as given in every language, as `title` is; a diagram MAIDR knows is better named by `diagramType`, below. (optional)
 - `typeGuide`: the description's "About this chart type" guide to the chart `typeLabel` names, as `{ "definition": …, "purpose": …, "appearance": … }`: what the chart is, what it is used for, and what it looks like, by shape and position rather than by colour alone. It is shown in place of the guide to the type, and only beside a `typeLabel`, since the guide is headed with the chart's name. A guide with a part missing or blank is not shown, and MAIDR says why in the console. Written as given in every language, as `typeLabel` is, so a producer whose readers share a language other than English should write both in theirs. (optional)
 - `diagramType`: the diagram the chart is, when it is one MAIDR knows but reads as a type it is not, such as `"flowchart"` for a Mermaid flowchart read as a `directed_graph`. MAIDR names it wherever `typeLabel` would name the chart, and explains it in the description's "About this chart type" guide, both in the reader's language, as it does a type. Where MAIDR knows the diagram it wins over `typeLabel` and `typeGuide`; give those as well for a MAIDR that does not, and they are read there as before. A diagram MAIDR does not know is said in the console. MAIDR knows `flowchart`, `swimlane`, `agent_flow`, `state`, `class`, `entity_relationship`, `requirement`, `use_case`, `c4` and its levels `c4_context`, `c4_container`, `c4_component`, `c4_dynamic` and `c4_deployment`, `block`, `architecture`, `git_graph`, `event_model`, `mindmap`, `kanban`, `tree_view`, `ishikawa`, `timeline`, `railroad`, `cynefin`, `quadrant`, `user_journey`, `packet` and `wardley_map`; `DiagramType` in `src/type/grammar.ts` says what each one is. (optional)
-- `axes`: axes info for your plot. Each axis is a per-axis object: `maidr.axes.x`, `maidr.axes.y`, and (when used) `maidr.axes.z`. Supported properties per axis: `label` (string), `min` / `max` (number bounds), `tickStep` (number), and `format` (an `AxisFormat` object controlling numeric / categorical rendering; an axis without one announces numbers rounded to two decimals, or to three significant digits below 0.1 (`0.0366`, `0.00522`), with digits grouped in threes from 10,000 up, e.g. `1,234,567`, using `,` and `.` whatever the locale -- declare a `number` format with a `locale` for another convention; a numeric category such as an id or a `20240115` date key is grouped too, so declare `"format": { "function": "return String(value);" }` on that axis to keep it literal). `label` is optional and defaults to `X`, `Y`, or `Level` for the respective axis. Two layers of one subplot that both label the axis their points are placed along, differently (letter case and spacing aside), are read as drawn along different axes, so Page Up and Page Down between them do not carry the reader's place from one to the other; give layers drawn along one axis the same label for it. That axis is `x`, or `y` for a layer with `orientation: "horizontal"`, whose categories run up the side; a horizontal bar-family layer is placed along both and is never told apart this way. Bare string values for axes are no longer accepted.
+- `axes`: axes info for your plot. Each axis is a per-axis object: `maidr.axes.x`, `maidr.axes.y`, and (when used) `maidr.axes.z`. Supported properties per axis: `label` (string), `min` / `max` (number bounds), `tickStep` (number), and `format` (an `AxisFormat` object controlling numeric / categorical rendering; an axis without one announces numbers rounded to two decimals, or to three significant digits below 0.1 (`0.0366`, `0.00522`), with digits grouped in threes from 10,000 up, e.g. `1,234,567`, using `,` and `.` whatever the locale -- declare a `number` format with a `locale` for another convention; a numeric category such as an id or a `20240115` date key is grouped too, so declare `"format": { "function": "return String(value);" }` on that axis to keep it literal; on an axis whose values are times, the format's optional `unit` -- `millisecond`, `second`, `minute`, `hour` or `day`, in the singular or the plural and in any case, any other string being ignored with a warning in the console -- says what span one unit of them stands for, so that a length along the axis, such as a histogram's bin width, reads as a span of time: it applies to any format but `date`, such as a `function` that draws the dates or a `number` over Unix seconds, while a `date` format's values are epoch milliseconds, which is how it prints them, so it ignores a `unit` and says so in the console; a `date` format reads them in the reader's own time zone unless its `dateOptions` name a `timeZone`, such as `"UTC"`, and reads a date written without a time of day, such as `"2023-01-15"`, as that day in every zone). `label` is optional and defaults to `X`, `Y`, or `Level` for the respective axis. Two layers of one subplot that both label the axis their points are placed along, differently (letter case and spacing aside), are read as drawn along different axes, so Page Up and Page Down between them do not carry the reader's place from one to the other; give layers drawn along one axis the same label for it. That axis is `x`, or `y` for a layer with `orientation: "horizontal"`, whose categories run up the side; a horizontal bar-family layer is placed along both and is never told apart this way. Bare string values for axes are no longer accepted.
 - `data`: the main data for your plot. See below.
 
 ### Top-Level Figure Properties
@@ -424,13 +424,14 @@ group's parent, above the marks drawn after it.
 | `point`, `sunflower`, `volcano`, `manhattan` | string | The n-th match is the mark of the n-th point, so the string should match the marks in the order the points are listed. Each navigation outlines the marks of the points it reads: every point of a row, a column or a grid cell, or the one point it is on. When the number of matches is not the number of points, rows and columns are found by grouping the marks by the position each is drawn at, with a larger `y` read as lower on the page, and nothing else is outlined. |
 | `pie` | string | Exactly one element per slice, in drawn order; reversed when `direction` is `'counterclockwise'`. |
 | `heat` | string; grid `[row][column]` | A string names one element per cell: `<rect>` cells are read column by column (`domMapping.order: 'row'` reads them row by row), `<path>` cells row by row from the top, and a single `<image>` gets an overlay. A grid's rows run bottom first, the reverse of `data.points`. |
-| `line`, `step`, `survival`, `smooth`, `area`, `stacked_area`, `stacked_normalized_area`, `bump`, `radar`, `polar_area`, `parallel_coordinates`, `roc`, `pr_curve`, `contour` | list with one entry per series (a string is one series) | A selector matching one element per point pairs them in document order; otherwise the vertices of the `<path>`, `<polyline>` or `<polygon>` it matches are the points. When a series matches several drawn elements -- a line broken by missing values, which gridSVG writes as sibling polylines -- their vertices are joined in document order and each reading is placed by its x; a missing reading gets no marker. A single element whose subpaths skip the missing values, with one vertex per reading, has its vertices paired with the readings in order. A staircase -- a `step` or `survival` series, or a `roc` or `pr_curve` curve drawn as one, as scikit-learn's `PrecisionRecallDisplay` draws with `drawstyle="steps-post"` -- has corners besides its points (`2N - 1` vertices for N points, `2N` for `steps-mid`), and the corners are skipped. A `step` layer's staircase may run on to a flat vertex before its first sample and after its last, as MUI X Charts draws one on a category axis. Elements inside `<defs>`, `<clipPath>`, `<marker>`, `<symbol>`, `<pattern>` or `<mask>` (matplotlib's marker templates) are not pieces of the series. Several series may name one selector: where it matches an element per series -- Vega-Lite draws a path per series of a colour-encoded line mark -- the k-th series naming it reads the k-th match, and where it matches one element with a subpath for each of them -- matplotlib draws a contour level's islands as one path -- the k-th reads the k-th subpath. A `contour` curve drawn with more or fewer vertices than it has points -- Plotly traces its curves in its own pass over the grid, and matplotlib drops vertices from a long path -- has each point marked at the nearest place on the path, the extent of the points mapped onto the extent of the path. `domMapping.pointOrder: 'reverse'` says the chart draws them the other way round. |
+| `line`, `step`, `survival`, `smooth`, `area`, `stacked_area`, `stacked_normalized_area`, `bump`, `radar`, `polar_area`, `parallel_coordinates`, `roc`, `pr_curve`, `contour` | list with one entry per series (a string is one series) | A selector matching one element per point pairs them in document order; otherwise the vertices of the `<path>`, `<polyline>` or `<polygon>` it matches are the points. When a series matches several drawn elements -- a line broken by missing values, which gridSVG writes as sibling polylines -- their vertices are joined in document order and each reading is placed by its x; a missing reading gets no marker. A single element whose subpaths skip the missing values, with one vertex per reading, has its vertices paired with the readings in order. A staircase -- a `step` or `survival` series, or a `roc` or `pr_curve` curve drawn as one, as scikit-learn's `PrecisionRecallDisplay` draws with `drawstyle="steps-post"` -- has corners besides its points (`2N - 1` vertices for N points, `2N` for `steps-mid`, `3N - 2` for the three moves to a step plotly draws for `hvh` and `vhv`), and the corners are skipped. A `step` layer's staircase may run on to a flat vertex before its first sample and after its last, as MUI X Charts draws one on a category axis. Elements inside `<defs>`, `<clipPath>`, `<marker>`, `<symbol>`, `<pattern>` or `<mask>` (matplotlib's marker templates) are not pieces of the series. Several series may name one selector: where it matches an element per series -- Vega-Lite draws a path per series of a colour-encoded line mark -- the k-th series naming it reads the k-th match, and where it matches one element with a subpath for each of them -- matplotlib draws a contour level's islands as one path -- the k-th reads the k-th subpath. A `contour` curve drawn with more or fewer vertices than it has points -- Plotly traces its curves in its own pass over the grid, and matplotlib drops vertices from a long path -- has each point marked at the nearest place on the path, the extent of the points mapped onto the extent of the path. `domMapping.pointOrder: 'reverse'` says the chart draws them the other way round. A `radar` or `polar_area` whose `direction` is `'counterclockwise'` still pairs its matches in drawn order, and is walked in reverse with them. |
 | `percentile_band` | list with one entry per band, outermost first, and optionally one more for the median's line; or list with one entry per quantile, lowest first | The two lengths never coincide, so the count decides. **One per band**: entry *k* names the filled element between the *k*-th lowest and *k*-th highest quantile (for TensorBoard's nine levels, four polygons: minimum to maximum, then 6.68th to 93.32nd, 15.87th to 84.13th, 30.85th to 69.15th), and a point of either bound is marked where that bound's edge of the element is drawn at the point's x; the optional extra entry names the median's line, which a marker walks along, and without it the median is marked inside the innermost band, as far between its edges as its value is between the band's bounds -- a place worked out from the values, not one the chart draws, so it is approximate. An entry that matches one path, polyline, polygon or `<use>` of one is marked this way: at its vertex for each point's x, or, where the renderer dropped vertices a straight run did not need, as Plotly does, at the place the point's x or its position puts it along the shape, when every vertex kept stands at one of those places. One that matches several elements, or another kind, outlines all of them at every point, and so, with a console warning, does a shape whose vertices say neither -- one drawn on a log axis with vertices dropped, or a smoothed curve with more vertices than points. **One per quantile**: each entry is that quantile's line, read as a `line` series is (row above), so a marker walks along the bound. Hovering finds a point only in the per-quantile shape. With no selectors, or none that resolve, every point is still announced, sounded and brailled. |
 | `box`, `violin_box` | `BoxSelector[]`, one per box | See the box and violin plot types below. |
 | `violin_kde` | string; list with one entry per violin | Markers are drawn at each point's `svg_x`/`svg_y`; the list names the curve each violin belongs to. |
 | `candlestick` | string; `CandlestickSelector` | A string pairs one element per candle in document order. |
 | `rug` | string; list with one entry per tick | Ticks are walked by position. |
-| `boxen`, `ridgeline`, `dumbbell`, `error_bar`, `forest`, `gantt`, `hexbin`, `waterfall`, `word_cloud`, `gauge`, `alluvial`, `chord`, `sankey`, `network`, `choropleth`, `treemap`, `sunburst`, `icicle`, `tree`, `pack` | string; list of strings | A list's entries are each resolved and the results concatenated. The total must be one element per item the layer declares -- distribution, group, pair, sample, interval, bin, step, term, flow, link, region or node -- in declared order; `gauge` uses the first match. A `ridgeline`'s element per group is its curve, and each sample is marked on top of the curve, where the sample's value is drawn; a curve that is not one path, polyline, polygon or `<use>` of one is outlined whole at every sample, and so, with a console warning, is one whose vertices do not say where each sample is drawn, as a `percentile_band`'s shape is read. |
+| `boxen` | string; list of strings; `BoxenSelector[]`, one per distribution; grid, one row per distribution | A string or a list is read as the row below reads one: one element per distribution, in declared order. Each distribution's element is outlined box by box where its children are the ladder's boxes: 2k - 1 boxes tiled edge to edge along the value axis, as seaborn draws them, or k boxes nested about the median, each spanning a rung. A rung outlines the box it is the outer edge of, and the median a line drawn across the ladder in the same element (where it holds exactly one), or else the box it sits in. Which end of tiled ladders is low is read off where their boxes' edges fall against the rungs' values, on a straight or a log scale, so a reversed axis is read reversed; where the edges fit either way round -- a lone ladder whose two tails are the same length -- or neither, its tiled ladders are outlined whole. Any other element is outlined whole on every rung, and so is the element at each of the distribution's outliers, unless the layer names their marks in a `BoxenSelector`. The boxes are measured when the reader enters the chart. A `BoxenSelector[]` names the same element per distribution as its entries' `ladder`. Each entry's `ladder` must match exactly one element, and any entry that does not drops the highlight for the layer. `outliers` lists selectors whose matches, concatenated, are the marks of the distribution's outliers on both sides, in any order and under any number of selectors -- one selector matching every mark of a flier group will do: they are paired with the outliers by where they are drawn along the value axis, the right way round on a reversed axis: which end is low is read off the tiled ladders and off how many marks lie either side of each ladder. Marks that are not one per outlier, not yet laid out apart, or on an axis whose direction nothing says, outline the distribution's element at its outliers. A release of MAIDR older than this shape reads no highlight from it at all, so a producer emits it only to a page that loads one that reads it. A grid is for a chart that draws no element holding a ladder, as a stacked bar chart draws each box in a `<Bar>` of its own: each row lists one distribution's boxes, lowest value first, each cell's matches taken in document order without MAIDR's own copies, and `null` cells skipped. The boxes are the ladder split at the median, 2k of them, one per gap between consecutive positions, and they are paired with the stops by their place in the row, whichever way the value axis runs: each rung outlines the box it is the outer edge of, and the median the box above it. A row holding any other number of boxes -- one short, as a segment left out of the row or two positions of one value leave it -- outlines the middle box listed on every stop, and the outliers do so too. A cell that matches nothing, or a row naming no box, drops the highlight for the layer. A release of MAIDR older than the grid reads no highlight from it. |
+| `ridgeline`, `dumbbell`, `error_bar`, `forest`, `gantt`, `hexbin`, `waterfall`, `word_cloud`, `gauge`, `alluvial`, `chord`, `sankey`, `network`, `choropleth`, `treemap`, `sunburst`, `icicle`, `tree`, `pack` | string; list of strings | A list's entries are each resolved and the results concatenated. The total must be one element per item the layer declares -- group, pair, sample, interval, bin, step, term, flow, link, region or node -- in declared order; `gauge` uses the first match. A `ridgeline`'s element per group is its curve, and each sample is marked on top of the curve, where the sample's value is drawn; a curve that is not one path, polyline, polygon or `<use>` of one is outlined whole at every sample, and so, with a console warning, is one whose vertices do not say where each sample is drawn, as a `percentile_band`'s shape is read. A `dumbbell`'s element per pair is the connector drawn between its two values, and each end is marked where its value is drawn on it. Which end of a connector holds which value is read off how the pairs are drawn together, so a value axis drawn reversed is followed; when the pairs are drawn in order neither way, or fit both ways, as a single pair does, every connector is outlined whole at both ends. So is a pair missing a value, a `<circle>` or `<ellipse>` named in place of a connector, and a connector that does not run along the value axis. An `error_bar` or `forest` element per sample that is a group of exactly three `<line>`s without a `transform` -- a cap, the whisker and the other cap, as Recharts draws an `<ErrorBar>` -- outlines its lower cap at the lower bound, its upper cap at the upper bound and the whole group at the estimate, where the samples' caps are drawn in the bounds' order on a value axis growing up or to the right and not on one reversed; otherwise, and for any other element, every section outlines the whole element. |
 | `directed_graph` | string; list of strings | As the row above: one element per declared node, in declared order. A scope is derived from the nodes' paths rather than declared, so it has no element of its own; while the reader is on a closed scope, every declared node inside it is outlined. Edges are not highlighted. A count that does not match drops the highlight for the layer. |
 | `sequence` | string; list of strings | One element per message, notes included, in declared order -- the arrow or the note. A count that does not match drops the highlight for the layer. |
 | `venn` | string; list of strings | One element per declared region, in declared order. A set named only in an overlap has nothing drawn of its own and is not outlined. A count that does not match drops the highlight for the layer. |
@@ -488,6 +489,19 @@ The data property is defined as a list of objects where each object is a record 
                   },
                 ]
    };
+
+   // A horizontal bar layer, "orientation": "horz", draws its categories one
+   // above another, and Up and Down move between them as they are drawn:
+   // MAIDR measures which end the first is at from the highlighted marks.
+   // Where it cannot -- a canvas, or no highlight -- the optional layer-level
+   // "firstCategory": "top" or "bottom" says, and left out there, the first
+   // category is taken to be at the bottom. A producer that draws to a canvas
+   // or emits no selectors, and lists its categories from the top, sets
+   // "firstCategory": "top", or Up and Down run against the drawing. Read by
+   // the bar family, by horizontal dumbbell and error-bar layers, and by an
+   // area, stacked area or 100% stacked area layer declared "horz", which keeps
+   // its positions in "x" and its values in "y" and is drawn with its
+   // positions up the page.
 
   // boxplot maidr.data structure: an array of objects with properties lower_outlier, min, q1, q2, q3, max, and upper_outlier
   maidr = {
@@ -578,7 +592,12 @@ The data property is defined as a list of objects where each object is a record 
     //
     //A binned axis that declares `"format": { "type": "date" }` carries epoch
     //milliseconds: the edges are read as dates, and `Bin width` as a span of
-    //time ("1 day", "2 weeks") rather than as a count of milliseconds.
+    //time ("1 day", "2 weeks") rather than as a count of milliseconds. One
+    //that any other format reads, such as a `function` drawing the dates, says
+    //what its numbers count with `unit` --
+    //`"format": { "function": "...", "unit": "day" }` for matplotlib's or R's
+    //dates -- and its `Bin width` reads as a span of time too; without it, as
+    //a number.
     maidr = {
       "data":[
               {
@@ -769,6 +788,45 @@ The data property is defined as a list of objects where each object is a record 
       ]
     }
 
+    //radar and polar_area: a line's payload, one array per series, each
+    //point a spoke -- `x` its category and `y` its value -- with the spokes
+    //spaced evenly round the dial in the order they are listed. A polar area
+    //is a radar drawn as wedges, each centred on its spoke.
+    //
+    //Right steps to the next spoke CLOCKWISE, and each is panned to where it
+    //points. The pie's two keys say how the spokes were laid out:
+    //
+    //`startAngle`: where the FIRST spoke points, in degrees clockwise from
+    //12 o'clock. Defaults to 0. For a polar area that is the middle of the
+    //first wedge, not its edge as for a pie's slice: a Recharts `<Pie>` left
+    //at its defaults draws six wedges from 3 o'clock counterclockwise, so its
+    //first spans 3 o'clock back to 1 o'clock and its spoke is at 60.
+    //
+    //`direction`: `"clockwise"` (the default) or `"counterclockwise"`, the
+    //way the spokes follow one another from `startAngle`. A counterclockwise
+    //layer is walked in reverse, so Right still moves clockwise; `data` and
+    //`selectors` stay in drawn order.
+    maidr = {
+      "type": "polar_area",
+      "axes": {
+        "x": { "label": "Month" },
+        "y": { "label": "Deaths" }
+      },
+      "selectors": ["#chart path.wedge"],
+      "startAngle": 60,
+      "direction": "counterclockwise",
+      "data": [
+        [
+          { "x": "Jan", "y": 120 },
+          { "x": "Feb", "y": 84 },
+          { "x": "Mar", "y": 61 },
+          { "x": "Apr", "y": 39 },
+          { "x": "May", "y": 27 },
+          { "x": "Jun", "y": 18 }
+        ]
+      ]
+    }
+
    // scatterplot
    maidr = {
      data: [
@@ -906,7 +964,9 @@ The data property is defined as a list of objects where each object is a record 
                   { "p": 0.25,   "lo": 92.62, "hi": 107.67 }
                 ],
                 // Whatever fell beyond the deepest rung. Optional; a ladder
-                // drawn to full depth has none.
+                // drawn to full depth has none. Each is a stop of its own,
+                // walked on past that end of the ladder in value order, so
+                // the order they are listed in does not matter.
                 "lowerOutliers": [40.0, 50.0],
                 "upperOutliers": [150.0, 160.0]
               }
@@ -1082,6 +1142,67 @@ The data property is defined as a list of objects where each object is a record 
    };
 
 ```
+
+### Volcano and Manhattan plots (`volcano`, `manhattan`) [experimental]
+
+Scatter plots read through a significance threshold. A volcano puts effect
+size on x against significance on y; a Manhattan plot puts genomic position on
+x against significance. `data` is a scatter's, one entry per point, and each
+point may also say what it is and where it lies:
+
+```javascript
+{
+  type: 'manhattan',                      // or 'volcano'; the two read the same way
+  axes: {
+    x: { label: 'Genomic position (Mb)' },
+    y: { label: 'Minus log10 p' },
+  },
+  selectors: "g[id='points'] > circle",   // one mark per point, as for `point`
+  thresholdOptions: {                     // optional: where the chart draws its lines
+    significance: 7.3,                    // a cutoff on y; give it, effect or both
+    significanceDirection: 'above',       // optional: 'above' (the default) or 'below'
+  },
+  data: [
+    { x: 114, y: 8.9, label: 'rs2476601', group: 'chr1' },
+    { x: 342, y: 12.6, label: 'rs4988235', group: 'chr2' },
+    { x: 431, y: 0.6, label: 'rs6752770', group: 'chr2' },
+  ],
+}
+```
+
+- `x` and `y` are numbers, as on a scatter, and the axes' labels and formats
+  apply to them.
+- `label` names the point: the gene, or the variant. It is announced as the
+  point's **Name** wherever the cursor is on a single point, and is never
+  formatted as a value on an axis.
+- `group` is the region the point lies in, the chromosome on a Manhattan plot.
+  It is announced beside the point as **Region**. The description counts the
+  regions and, with a threshold declared, how many points clear it in each
+  region that has any, the ten with the most when more than ten do.
+- `thresholdOptions` is read by these two types and ignored by every other.
+  It declares a threshold when it gives `significance`, `effect` or both.
+  - `significance` is the cutoff on y. It has no default, because the
+    convention differs by field: -log10(p) at 1.3 for p < 0.05, and at 7.3 for
+    genome-wide significance.
+  - `significanceDirection` is `'above'` unless the layer says `'below'`, which
+    puts the significant points under the line, as on a raw p axis.
+  - `effect` is a cutoff on the magnitude of x, for a volcano's fold change, so
+    -2 and +2 clear the same line.
+
+  A point clears the threshold when it clears every cutoff the layer
+  declares, a point on a cutoff included: with only `effect`, when the
+  magnitude of its x is at least the cutoff; with only `significance`, when
+  its y is on the line or past it on the significant side; with both, when it
+  does both.
+
+With a threshold declared, each point says whether it clears it, and the
+description opens with how many points do, out of how many, and where the lines
+are. It then names up to ten of those that have a `label`, most significant
+first. While at least one point clears it, the rotor's **Significant** unit
+moves between the points that do, so the few that matter are reachable without
+walking the rest. With neither `significance` nor `effect` declared, nothing is
+said about significance: no point says whether it clears a line, and the
+description gives no count and no lines.
 
 ### Sankey, alluvial and chord (`sankey`, `alluvial`, `chord`) [experimental]
 

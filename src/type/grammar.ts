@@ -89,12 +89,43 @@ export interface AxisFormat {
   /**
    * Options for Intl.DateTimeFormat when using date type.
    *
+   * Epoch milliseconds are read in the reader's own time zone unless the
+   * options name a `timeZone`. A date written without a time of day, such as
+   * `"2023-01-15"`, is read as that day in every zone.
+   *
    * @example
    * { "month": "short", "day": "numeric" } // "Jan 15"
    * { "year": "numeric", "month": "long" } // "January 2024"
    */
   dateOptions?: Intl.DateTimeFormatOptions;
+
+  /**
+   * The span of time one unit of the axis's values stands for, on an axis
+   * whose values are times: `'day'` for matplotlib's and R's dates,
+   * `'second'` for a Unix timestamp, `'millisecond'` for a JavaScript one.
+   *
+   * A `function` format says how a time reads and nothing about what its
+   * numbers count, so a length along the axis -- a histogram's bin width --
+   * read as a bare number: weekly bins of matplotlib dates, "constant 7".
+   * With a unit it reads as a span of time, "constant 1 week". It applies to
+   * any format but a `date` one -- a `number` format over Unix seconds can
+   * carry one as well as a `function` can. A `date` format's values are epoch
+   * milliseconds, which is how it prints them, so it ignores a unit and says
+   * so in the console. Each unit may be written in the singular or the plural
+   * and in any case -- `"day"`, `"days"`, `"Day"` -- though the type lists the
+   * singular. Any other string is ignored, and the console says so.
+   *
+   * @example
+   * { "function": "return new Date(value * 864e5).toISOString().slice(0, 10);", "unit": "day" }
+   */
+  unit?: TimeUnit;
 }
+
+/**
+ * A span of time one unit of an axis's values stands for. See
+ * {@link AxisFormat.unit}.
+ */
+export type TimeUnit = 'millisecond' | 'second' | 'minute' | 'hour' | 'day';
 
 /**
  * Configuration options for violin plot display.
@@ -385,9 +416,33 @@ export interface BoxenPoint {
    * inward-first would otherwise be navigated backwards.
    */
   levels: LetterValueLevel[];
-  /** Values beyond the deepest rung, below it and above it. */
+  /**
+   * Values beyond the deepest rung, below it and above it. Each is a stop of
+   * its own, walked in value order past that end of the ladder.
+   */
   lowerOutliers?: number[];
   upperOutliers?: number[];
+}
+
+/**
+ * DOM selectors for one boxen distribution: the element its ladder is drawn
+ * as, and the marks of the outliers drawn beyond it.
+ *
+ * A plain string naming a distribution is `ladder` on its own. `outliers`
+ * lets each outlier outline its own mark rather than the whole distribution:
+ * every selector in it is resolved and the marks concatenated, then paired
+ * with the distribution's outliers, both sides, by where they are drawn along
+ * the value axis, the right way round on a reversed one -- so neither their
+ * order nor how many selectors name them matters, and a selector matching
+ * every mark of a flier group is enough, as long as there is one mark per
+ * outlier. Any other number of marks outlines the whole distribution at its
+ * outliers.
+ */
+export interface BoxenSelector {
+  /** The element the distribution's ladder is drawn as. */
+  ladder: string;
+  /** The marks of its outliers, one per value of `lowerOutliers` and `upperOutliers` together. */
+  outliers?: string[];
 }
 
 /**
@@ -759,6 +814,11 @@ export interface GanttData {
    * The length of an interval is the fact a gantt exists to carry, and a bare
    * number does not carry it. Omitted, the trace announces the length without
    * a unit rather than guessing one.
+   *
+   * A unit of time named in English -- `seconds`, `minutes`, `hours`, `days`
+   * or `weeks`, or one of them in the singular, in any case -- is read in the
+   * reader's language, as MAIDR's own words are, and in the singular for a
+   * length of one: "1 day", "3 Tage". Any other word is read as written.
    */
   unit?: string;
   /**
@@ -1834,8 +1894,9 @@ export interface AxisConfig {
 }
 
 /**
- * The way round the dial the slices of a pie follow one another from the
- * start angle. See {@link MaidrLayer.direction}.
+ * The way round the dial the slices of a pie, or the spokes of a radar or
+ * polar area, follow one another from the start angle. See
+ * {@link MaidrLayer.direction}.
  */
 export enum PieDirection {
   CLOCKWISE = 'clockwise',
@@ -2035,9 +2096,9 @@ export interface MaidrLayer {
    * type in the "Selectors" section of `docs/SCHEMA.md`: a string is resolved
    * with `querySelectorAll`; a list is one element per point for a bar, one per
    * series for the line family, and resolved entry by entry for most others; a
-   * grid names one element per cell of a segmented layer or a heat map. A
-   * layer whose selectors resolve to nothing is still read aloud, and MAIDR
-   * says so in the console.
+   * grid names one element per cell of a segmented layer or a heat map, and
+   * a boxen's boxes, one row per distribution. A layer whose selectors
+   * resolve to nothing is still read aloud, and MAIDR says so in the console.
    *
    * A grid cell may be `null`, which says the chart drew **no element** for
    * that cell — a category a series has no bar at, or a position a heat grid
@@ -2053,7 +2114,7 @@ export interface MaidrLayer {
    * an element and no value, while the slots outside the year have neither
    * (#1174).
    */
-  selectors?: string | string[] | (string | null)[][] | BoxSelector[] | CandlestickSelector;
+  selectors?: string | string[] | (string | null)[][] | BoxSelector[] | BoxenSelector[] | CandlestickSelector;
   /**
    * Which way the layer is drawn. Defaults to {@link Orientation.VERTICAL}.
    *
@@ -2061,8 +2122,8 @@ export interface MaidrLayer {
    * the magnitude**, so getting it wrong is not a cosmetic error — the trace
    * reads a category name where it expects a number and sounds with no
    * magnitude at all. For every other trace it changes only which axis label
-   * a reading is announced against, and the payload is written the same way
-   * whichever value is set.
+   * a reading is announced against, or which way the arrow keys move, and the
+   * payload is written the same way whichever value is set.
    *
    * **What the two words name.** Orientation is the direction the *magnitude*
    * runs, not which axis happens to be called `x`. That is the convention the
@@ -2091,6 +2152,7 @@ export interface MaidrLayer {
    * | `box`, `boxen`, `violin_box` | quantile fields, no axis assignment | unchanged |
    * | `gantt`, `dumbbell` | — | unchanged; navigation and panning only |
    * | `rug` | the ticks stand on the x axis and `x` is the position | the ticks lie along the y axis and `y` is the position |
+   * | `area`, `stacked_area`, `stacked_normalized_area` | `x` is the position along the band, `y` the value | unchanged; the positions are drawn up the page, and Up and Down move along the band, Left and Right between bands |
    *
    * The bar family is defined by what a type is built on rather than by what
    * it is called, because the exchange is inherited from `AbstractBarPlot`'s
@@ -2130,7 +2192,15 @@ export interface MaidrLayer {
    * wedge at `rotation` and draws it clockwise of there, then lays the rest
    * out counterclockwise from `rotation`.
    *
-   * Read by the pie trace and ignored by every other type.
+   * A radar or polar area reads it as where its **first spoke** points: for a
+   * polar area, whose wedges are centred on their spokes, the middle of the
+   * first wedge rather than its edge. Its spokes are panned from there, and
+   * `0` is where a layer that declares nothing has always had its first
+   * spoke. A library that says where its first wedge begins, as a Recharts
+   * `<Pie>` drawing a coxcomb does, is half a wedge short of it.
+   *
+   * Read by the pie, radar and polar area traces and ignored by every other
+   * type.
    *
    * @example
    * // a pie whose first slice starts at 3 o'clock
@@ -2151,9 +2221,14 @@ export interface MaidrLayer {
    * the clock position all describe the wedge under the cursor. `data` and
    * `selectors` stay in drawn order either way; only the walk changes.
    *
-   * Read by the pie trace and ignored by every other type. Omit it unless the
-   * drawn direction is known: a layer that declares `'counterclockwise'` and
-   * is not drawn that way walks the pie backwards.
+   * A radar or polar area takes it the same way: its spokes run from
+   * {@link MaidrLayer.startAngle} in this direction, and a counterclockwise
+   * one is walked turned round, its outline with it, so Right still moves
+   * clockwise.
+   *
+   * Read by the pie, radar and polar area traces and ignored by every other
+   * type. Omit it unless the drawn direction is known: a layer that declares
+   * `'counterclockwise'` and is not drawn that way is walked backwards.
    *
    * @example
    * // a plotly pie drawn with its default direction
@@ -2293,6 +2368,32 @@ export interface MaidrLayer {
    * { type: 'bump', firstPlace: 'bottom', data: [...] }
    */
   firstPlace?: 'top' | 'bottom';
+  /**
+   * Which end of the chart a layer drawn on its side draws its first
+   * category at: `'top'` or `'bottom'`. A horizontal bar, dot, lollipop or
+   * funnel chart, a horizontal dumbbell or a horizontal forest plot draws its
+   * categories one above another, and Up and Down move between them as they
+   * are drawn. An area drawn on its side draws its positions one above
+   * another, and Up and Down move along the band the same way.
+   *
+   * Optional. Where MAIDR can measure the drawing -- the marks the highlight
+   * resolves -- it does, and this is not read. Say it where the drawing
+   * cannot be measured: a chart drawn to a canvas, or a layer with no
+   * highlight. Left out there, the first category is taken to be at the
+   * bottom, as row 0 of a grid is, and Up moves to the next category. The
+   * Chart.js adapter says `'top'`, as Chart.js draws a category axis on the
+   * left from the top; the uPlot adapter says it from its scale's direction;
+   * the amCharts and Excel adapters say `'top'` for a funnel, which both
+   * draw from its first stage down; and the amCharts adapter says where a
+   * declared forest plot or error bar chart's first study is, from whether
+   * its category axis is inversed. Read by the traces above, on a horizontal
+   * layer, and ignored by every other type.
+   *
+   * @example
+   * // a horizontal bar chart drawn to a canvas, first category at the top
+   * { type: 'bar', orientation: 'horz', firstCategory: 'top', data: [...] }
+   */
+  firstCategory?: 'top' | 'bottom';
   /**
    * The quantiles, from 0 to 1, at which a {@link TraceType.BOX} layer's lower
    * and upper whiskers end: `[0.1, 0.9]` for whiskers drawn to the 10th and

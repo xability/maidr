@@ -45,8 +45,48 @@ focus in the braille text area.
 There is no separate shortcut for the first or last element of a chart: **Go to
 Left Extreme** and **Go to Right Extreme** are those moves. On a bar chart,
 Control + Left (Command + Left) moves to the first bar and Control + Right
-(Command + Right) to the last, and MAIDR announces the bar it lands on. Home and
-End are not chart shortcuts.
+(Command + Right) to the last, and MAIDR announces the bar it lands on. On a
+bar chart drawn on its side, Control + Up and Control + Down go to the top and
+the bottom bar, as the next paragraph says. Home and End are not chart
+shortcuts.
+
+On a chart drawn on its side -- a horizontal bar, dot, lollipop or funnel
+chart, a horizontal histogram, stacked, dodged or diverging bar chart, a
+horizontal dumbbell chart, or a forest plot or error bar chart drawn
+horizontally -- the arrow keys follow the drawing, as they do on a horizontal
+box plot or violin plot. Up and Down move between the categories, to the one
+drawn above or below, and Left and Right move along a category: between the
+series of a stacked or dodged bar, between the two ends of a dumbbell, and
+from the lower bound of an interval through its estimate to its upper bound.
+Control + Up and Control + Down go to the top and the bottom category, and
+Control + Left and Control + Right to the first and the last series, end or
+bound. Autoplay, the rotor's lower and higher value navigation and the braille
+cursor follow the same keys. MAIDR reads from the chart whether its first
+category is drawn at the top or at the bottom, again on each key, so a chart
+laid out late or redrawn the other way round is followed. Where it cannot, as
+on a chart drawn to a canvas, the layer's `firstCategory` says, which the
+Chart.js and uPlot adapters give, the amCharts adapter for a funnel and a
+declared forest plot or error bar chart, and the Excel adapter for a funnel;
+without it, the first category is taken to be at the bottom, and Up moves to
+the next.
+
+Earlier releases moved the other way on these charts: Left and Right moved
+between the categories, from the first category to the last whichever way they
+were drawn, and Up and Down moved along a category, or said there was no more
+data.
+
+An area or a stacked area drawn on its side -- matplotlib's `fill_betweenx`, or
+Bokeh's `harea` and `harea_stack` -- is followed the same way when its layer
+says `"orientation": "horz"`. Up and Down move along the band, to the position
+drawn above or below, and Left and Right move between the bands, which lie side
+by side. Control + Up and Control + Down go to the two ends of the band, and
+Control + Left and Control + Right to the band drawn furthest to the left and
+the one furthest to the right. The rotor's
+lower and higher value navigation searches along
+the band with Up and Down. The first position is taken to be drawn at the
+bottom unless MAIDR can measure the chart or the layer's `firstCategory` says
+`"top"`. Earlier releases moved such an area as an upright one: Left and Right
+up and down the page along the band, and Up and Down between the bands.
 
 On a tree -- a treemap, sunburst, icicle, circle packing or tree diagram -- and
 on a directed graph such as a flowchart, the extremes follow the arrow keys:
@@ -74,6 +114,15 @@ start to go to: Control + Right or Control + Left says so, with the warning
 tone, rather than landing on a node of the cycle that the next arrow moves on
 from.
 
+Two values within a billionth of the layer's range of each other are one
+value to [ and ], and to G: a margin far below anything the chart draws or
+plays, and far above the rounding a computed value carries. On a density curve
+that peaks at 0.4, every point of its tails below 4e-10 is its minimum, from
+the 9.4e-28 one tail ends at to the 0 the other does, and [ walks them in turn,
+saying how many there are: a long tail can hold dozens. A candlestick's prices
+and its volatility are each compared within their own range, the ranges they
+are sounded on.
+
 On a layer with nothing to jump to, [ and ] say there is no minimum or maximum
 value to go to, and G says there are no extrema to go to. All three play the
 warning tone with their message. Where there is nothing to jump to by design,
@@ -86,7 +135,9 @@ nodes carry no values"):
 - a gauge shows one value, which is where you already are;
 - a scatter plot's grid navigation moves between cells rather than points,
   and its intersecting point navigation only among the points at the same x
-  or y.
+  or y;
+- [ alone, on a ROC or precision-recall curve: its lowest point is an end
+  every curve shares.
 
 Where the data merely holds nothing to go to, the message comes without a
 reason.
@@ -120,7 +171,10 @@ On a ROC curve, ] goes to the best operating point, the point furthest above
 the chance diagonal, and on a precision-recall curve to the point with the best
 F1, rather than to a rate of 1, which every complete curve reaches. MAIDR says
 which before the point, as G lists it: "Best operating point, False positive
-rate is 0.25, ...". [ says there is no minimum value to go to.
+rate is 0.25, ...". [ says there is no minimum value to go to, and why: "No
+minimum value to go to in this layer: its lowest point is an end every curve
+shares", the curve's start on a ROC curve and its loosest threshold on a
+precision-recall curve.
 
 On a box plot, and on a violin plot's box layer, ] goes to the box with the
 highest maximum and [ to the box with the lowest minimum: the whisker ends the
@@ -487,6 +541,9 @@ Up, Down, Left, and Right controls function similar to a grid:
 - Left and Right arrows move between different bars or points on the x-axis.
 - Up and Down arrows move between different layers of the same bar or point on the x-axis.
 
+On a segmented bar chart drawn on its side the two pairs change places: Up and
+Down move between the bars, and Left and Right between the layers of one bar.
+
 Note that there are also pseudo layers at the top of each layer stack: a Summary layer representing a sum of all that bar's values, and a Combined layer that plays a separated or combined run of tones of all the layers. The standard 'S' key that controls sonification now has an extra setting to play either combined tones or separated tones.
 
 ## Stacked Area Controls
@@ -497,3 +554,5 @@ the band drawn on top of the one you are on, Down to the band underneath,
 whatever their values. Control + Up and Control + Down (Command on a Mac) go to
 the top and the bottom band. Two bands of the same value are still two bands, one
 drawn on top of the other, so they are never announced as an intersection.
+On a stack drawn on its side, Left and Right move between the bands instead, as
+the section on charts drawn on their side says.

@@ -31,10 +31,11 @@ import {
   warnUnreadBand,
   warnUnreadMedian,
 } from '@adapters/shared/percentileBandOption';
-import { isAngle, pieGeometry } from '@adapters/shared/pieGeometry';
+import { clockFromCounterclockwiseOf3, isAngle, pieGeometry } from '@adapters/shared/pieGeometry';
 import { drawsPrCurves } from '@adapters/shared/prCurveAxes';
 import { Orientation, TraceType } from '@type/grammar';
 import { Children, isValidElement } from 'react';
+import { stackByCategory, stackLayout, stackReadByCategory } from './stackLayout';
 
 // ---------------------------------------------------------------------------
 // Component name detection
@@ -441,16 +442,46 @@ function extractAreaData(
  *
  * The payload is a single-series line grid because that is what MAIDR's radar
  * family navigates: one column per spoke, with the spoke angles derived by the
- * trace itself.
+ * trace itself from where the first one points and which way they run.
+ *
+ * @param props  - The bar's props
+ * @param angles - The polar chart's `startAngle` and `endAngle`: the
+ *                 `VictoryChart`'s, which Victory draws a chart's bars with
+ *                 over their own, or the bar's own outside a chart
  */
 function extractPolarAreaData(
   props: Record<string, unknown>,
+  angles: PolarAngles,
 ): { data: VictoryLayerData; count: number } | null {
   const points = readLinePoints(props);
   if (!points)
     return null;
 
-  return { data: { kind: 'polarArea', points: [points] }, count: points.length };
+  // Victory measures a polar chart's angles counterclockwise from 3 o'clock,
+  // 0 to 360 by default, and centres each category's wedge on its share of a
+  // full turn: the first on `startAngle`, the next a turn's share on towards
+  // `endAngle`. Over a part of a turn the wedges are not spread evenly, and
+  // no first spoke and direction say where they are, so none is declared.
+  const start = isAngle(angles.startAngle) ? angles.startAngle : 0;
+  const end = isAngle(angles.endAngle) ? angles.endAngle : 360;
+  const dial = Math.abs(end - start) === 360
+    ? pieGeometry(clockFromCounterclockwiseOf3(start), end < start)
+    : {};
+
+  return { data: { kind: 'polarArea', points: [points], dial }, count: points.length };
+}
+
+/** A polar chart's `startAngle` and `endAngle`, as given, if given. */
+interface PolarAngles {
+  startAngle?: unknown;
+  endAngle?: unknown;
+}
+
+/** The props of a `<VictoryChart>` the layers are read with. */
+interface ChartProps extends PolarAngles {
+  children?: ReactNode;
+  polar?: boolean;
+  horizontal?: boolean;
 }
 
 /**
@@ -972,6 +1003,10 @@ function extractWaterfallData(
 
 /**
  * Converts a single Victory data component into a {@link VictoryLayerInfo}.
+ *
+ * `chartAngles` are the enclosing `<VictoryChart>`'s `startAngle` and
+ * `endAngle`, which Victory draws a polar chart's data with whatever the data
+ * component gives; a component outside a chart is drawn with its own.
  */
 function extractLayerFromElement(
   element: ReactElement,
@@ -979,6 +1014,7 @@ function extractLayerFromElement(
   axisLabels: { x?: string; y?: string },
   inheritedPolar: boolean | undefined,
   inheritedHorizontal: boolean | undefined,
+  chartAngles?: PolarAngles,
 ): VictoryLayerInfo | null {
   const name = getVictoryDisplayName(element.type);
   if (!name || !isDataComponent(name))
@@ -1000,7 +1036,7 @@ function extractLayerFromElement(
       // waterfall. Both fall back to a plain bar when the data does not
       // support the reading.
       extracted = polar
-        ? extractPolarAreaData(props)
+        ? extractPolarAreaData(props, chartAngles ?? props)
         : extractWaterfallData(props) ?? extractBarData(props);
       break;
     case 'VictoryErrorBar':
@@ -1089,6 +1125,69 @@ function collectStackChildren(children: ReactNode): StackChild[] {
   });
 
   return collected;
+}
+
+/** The roles of the components Victory gathers data from (victory-core `Data.isDataComponent`). */
+const VICTORY_DATA_ROLES = new Set([
+  'area',
+  'bar',
+  'boxplot',
+  'candlestick',
+  'errorbar',
+  'group',
+  'histogram',
+  'line',
+  'pie',
+  'scatter',
+  'stack',
+  'voronoi',
+]);
+
+/**
+ * Which of a stacked bar layer's series each child of its `VictoryStack`
+ * draws, for every child that draws marks, in the order they are declared:
+ * the series' index, or null for a child that draws none of them.
+ *
+ * Victory gives the stack's i-th child, counting every child whether it
+ * draws marks or not, the i-th set of data it gathered from them
+ * (victory-stack `getChildren`), and gathers none from a child that draws no
+ * marks or whose `data` is an empty array (victory-core
+ * `Wrapper.getDataFromChildren`). After such a child, each child draws the
+ * data of the one after it, a label takes a set and draws none of it, and
+ * the last child draws `VictoryBar`'s default data, (1, 1) to (4, 4): bars a
+ * sliver tall, drawn for no series and ahead of the series' own. A child
+ * declared with no `data` is given that default before Victory gathers it,
+ * so it draws it in its own place and is read as a series of its own.
+ *
+ * @param children - The stack's children
+ * @returns One entry per child that draws marks, or undefined when every
+ *   child draws its own series, or when a child has children Victory would
+ *   read in its place
+ */
+function stackChildDraws(children: ReactNode): (number | null)[] | undefined {
+  const elements = Children.toArray(children).filter(isValidElement);
+  const propsOf = (child: ReactElement): Record<string, unknown> => child.props as Record<string, unknown>;
+  if (elements.some(child => Boolean(propsOf(child).children)))
+    return undefined;
+
+  const drawsMarks = (child: ReactElement): boolean =>
+    VICTORY_DATA_ROLES.has(String((child.type as { role?: unknown }).role));
+  const gathered = elements.filter((child) => {
+    const data = propsOf(child).data;
+    return drawsMarks(child) && !(Array.isArray(data) && data.length === 0);
+  });
+  // The series as `extractSegmentedLayer` reads them: the bars with points.
+  const series = elements.filter(child =>
+    getVictoryDisplayName(child.type) === 'VictoryBar' && validateRawData(propsOf(child).data));
+
+  const draws = elements.flatMap((child, i) => {
+    if (!drawsMarks(child))
+      return [];
+    const index = series.indexOf(gathered[i]);
+    return [index < 0 ? null : index];
+  });
+  const own = draws.length === series.length && draws.every((index, i) => index === i);
+  return own ? undefined : draws;
 }
 
 /**
@@ -1308,6 +1407,7 @@ function extractSegmentedLayer(
     legend.reverse();
   }
 
+  const stackDraws = grouped || diverging ? undefined : stackChildDraws(containerProps.children);
   return {
     id: layerId,
     victoryType: traceType,
@@ -1319,6 +1419,7 @@ function extractSegmentedLayer(
     ...(horizontal ? { orientation: Orientation.HORIZONTAL } : {}),
     dataCount: totalElements,
     legend,
+    ...(stackDraws ? { stackDraws } : {}),
   };
 }
 
@@ -1466,6 +1567,7 @@ function collectDataLayers(
   makeId: (localIndex: number) => string,
   chartPolar?: boolean,
   chartHorizontal?: boolean,
+  chartAngles?: PolarAngles,
 ): VictoryLayerInfo[] {
   const layers: VictoryLayerInfo[] = [];
 
@@ -1537,6 +1639,7 @@ function collectDataLayers(
         index => makeId(layers.length + index),
         groupPolar,
         chartHorizontal,
+        chartAngles,
       ));
       return;
     }
@@ -1548,6 +1651,7 @@ function collectDataLayers(
       axisLabels,
       chartPolar,
       chartHorizontal,
+      chartAngles,
     );
     if (layer)
       layers.push(layer);
@@ -1576,7 +1680,7 @@ export function extractVictoryLayers(children: ReactNode): VictoryLayerInfo[] {
     const name = getVictoryDisplayName(child.type);
 
     if (name === 'VictoryChart') {
-      const chartProps = child.props as { children?: ReactNode; polar?: boolean; horizontal?: boolean };
+      const chartProps = child.props as ChartProps;
       const { labels, invertedIndependent } = extractAxisInfo(chartProps.children);
       layers.push(...readInDrawnOrder(
         collectDataLayers(
@@ -1585,6 +1689,7 @@ export function extractVictoryLayers(children: ReactNode): VictoryLayerInfo[] {
           n => String(layers.length + n),
           chartProps.polar,
           chartProps.horizontal,
+          { startAngle: chartProps.startAngle, endAngle: chartProps.endAngle },
         ),
         invertedIndependent,
       ));
@@ -1653,7 +1758,7 @@ export function extractVictorySubplots(children: ReactNode): VictorySubplotInfo[
   }
 
   return charts.map(({ element, svgIndex }, panelIndex) => {
-    const chartProps = element.props as { children?: ReactNode; title?: string; polar?: boolean; horizontal?: boolean };
+    const chartProps = element.props as ChartProps & { title?: string };
     const { labels, invertedIndependent } = extractAxisInfo(chartProps.children);
     return {
       layers: readInDrawnOrder(
@@ -1663,6 +1768,7 @@ export function extractVictorySubplots(children: ReactNode): VictorySubplotInfo[
           n => `${panelIndex}_${n}`,
           chartProps.polar,
           chartProps.horizontal,
+          { startAngle: chartProps.startAngle, endAngle: chartProps.endAngle },
         ),
         invertedIndependent,
       ),
@@ -1762,7 +1868,7 @@ export function computeSubplotGrid<T>(panels: T[], layout?: VictoryPanelLayout):
  * @returns One selector per series, or undefined when nothing was tagged
  */
 function toSeriesSelectors(
-  selector?: string | string[] | string[][] | BoxSelector[] | CandlestickSelector,
+  selector?: string | string[] | (string | null)[][] | BoxSelector[] | CandlestickSelector,
 ): string[] | undefined {
   if (typeof selector === 'string')
     return [selector];
@@ -1781,7 +1887,7 @@ function toSeriesSelectors(
  */
 export function toMaidrLayer(
   layer: VictoryLayerInfo,
-  selector?: string | string[] | string[][] | BoxSelector[] | CandlestickSelector,
+  selector?: string | string[] | (string | null)[][] | BoxSelector[] | CandlestickSelector,
 ): MaidrLayer {
   // A horizontal bar layer is emitted in the arrangement the core reads it in:
   // `x` holds the magnitude and `y` the category, the reverse of Victory's own
@@ -1859,6 +1965,9 @@ export function toMaidrLayer(
           x: { label: layer.xAxisLabel ?? 'Category' },
           y: { label: layer.yAxisLabel ?? 'Value' },
         },
+        // Where the first wedge points and which way the rest run, so each
+        // is panned where it is drawn and Right moves clockwise round them.
+        ...data.dial,
         selectors: toSeriesSelectors(selector),
         data: data.points,
       };
@@ -1982,15 +2091,25 @@ export function toMaidrLayer(
         data: horizontal ? data.points.map(swapSeries) : data.points,
       };
 
-    case 'segmented':
+    case 'segmented': {
+      // A stack whose series miss categories is read category by category,
+      // each series padded out with a gap where it has no point, so Up and
+      // Down move within the category the reader is in rather than to the
+      // next point another series happens to have. A full stack is read as
+      // its series list their points, which is the same thing.
+      const layout = stackLayout(data.points);
+      const points = layout && stackReadByCategory(layout)
+        ? stackByCategory(data.points, layout, layer.legend ?? [])
+        : data.points;
       return {
         id: layer.id,
         type: TraceType.STACKED,
         ...(layer.orientation ? { orientation: layer.orientation } : {}),
         axes,
         selectors: selector,
-        data: horizontal ? data.points.map(swapSeries) : data.points,
+        data: horizontal ? points.map(swapSeries) : points,
       };
+    }
 
     case 'diverging':
       return {

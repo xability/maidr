@@ -1091,18 +1091,26 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   }
 
   /**
-   * Builds the z field for TextState from a group's z values (NaN-filtered).
-   * Returns a scalar for singletons, an array for groups, and undefined when absent.
+   * Builds the z field for TextState from the z of each point the cursor is
+   * on, one per point and in their order.
+   *
+   * A z is read only when every one of those points has one. The z values are
+   * read beside the points' x or y values and paired with them by place, so
+   * a point without one cannot simply be skipped: of two points sharing a y,
+   * one at x = 2 with no z and one at x = 5 with a z of 5.5, "x are 2, 5,
+   * Depth is 5.5" gave the 5.5 to either, and of three points the z after the
+   * gap went to the wrong one. Each point's own z is still read where the
+   * cursor is on that point alone, in point mode and at an intersection.
+   *
+   * @param zValues - The z of each point, NaN where a point has none
+   * @returns A scalar for one point, an array for several, and undefined when
+   *   the trace has no z or a point here has none
    */
   private textZ(zValues: number[]): TextState['z'] {
-    if (!this.hasZ) {
+    if (!this.hasZ || zValues.length === 0 || !zValues.every(v => Number.isFinite(v))) {
       return undefined;
     }
-    const finite = zValues.filter(v => Number.isFinite(v));
-    if (finite.length === 0) {
-      return undefined;
-    }
-    const value = finite.length === 1 ? finite[0] : finite;
+    const value = zValues.length === 1 ? zValues[0] : zValues;
     return { label: this.z, value };
   }
 
@@ -1287,6 +1295,11 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
 
     // Named after the axes rather than after `x` and `y`, so the summary and
     // the table headers three lines down call the same axis the same thing.
+    // Each range reads through its axis's own format where the layer declares
+    // one, as the announcements and the table read the same values: a scatter
+    // over times, which r-maidr sends as the axis's seconds with a time
+    // format, said "t range: 1,767,225,600 to ..." over a table of dates
+    // (#1716).
     const xNames = ScatterTrace.categoriesOf(this.xPoints);
     const yNames = ScatterTrace.categoriesOf(this.yPoints);
     stats.push(
@@ -1294,14 +1307,23 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       { label: t('model.statUniqueAxisValues', { axis: this.yAxis }), value: this.yPoints.length },
       xNames
         ? { label: t('model.statAxisCategories', { axis: this.xAxis }), value: ScatterTrace.listed(xNames) }
-        : { label: t('model.statAxisRange', { axis: this.xAxis }), value: MathUtil.spannedOrMissing(this.minX, this.maxX) },
+        : {
+            label: t('model.statAxisRange', { axis: this.xAxis }),
+            value: MathUtil.spannedOrMissing(this.minX, this.maxX, this.authoredFormat('x') ?? defaultFormat),
+          },
       yNames
         ? { label: t('model.statAxisCategories', { axis: this.yAxis }), value: ScatterTrace.listed(yNames) }
-        : { label: t('model.statAxisRange', { axis: this.yAxis }), value: MathUtil.spannedOrMissing(this.minY, this.maxY) },
+        : {
+            label: t('model.statAxisRange', { axis: this.yAxis }),
+            value: MathUtil.spannedOrMissing(this.minY, this.maxY, this.authoredFormat('y') ?? defaultFormat),
+          },
     );
 
     if (this.hasZ) {
-      stats.push({ label: t('model.statAxisRange', { axis: this.z }), value: MathUtil.spannedOrMissing(this.minZ, this.maxZ) });
+      stats.push({
+        label: t('model.statAxisRange', { axis: this.z }),
+        value: MathUtil.spannedOrMissing(this.minZ, this.maxZ, this.authoredFormat('z') ?? defaultFormat),
+      });
     }
 
     // How deep the deepest column is. A plain scatter, where every point has
@@ -1512,12 +1534,14 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
           .join(', '),
       },
       {
+        // In each axis's format, as the ranges above are: the split is a
+        // value on that axis like any other.
         label: t('model.statQuadrantsSplitAt'),
         value: t('model.quadrantSplitValue', {
           xAxis: this.xAxis,
-          x: defaultFormat(splitX),
+          x: (this.authoredFormat('x') ?? defaultFormat)(splitX),
           yAxis: this.yAxis,
-          y: defaultFormat(splitY),
+          y: (this.authoredFormat('y') ?? defaultFormat)(splitY),
         }),
       },
     ];
@@ -2298,6 +2322,26 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    */
   public override hasXValue(xValue: XValue): boolean {
     return typeof xValue === 'string' && this.xIndexNearest(xValue) !== -1;
+  }
+
+  /**
+   * The column x that the x axis writes as `reading`, or null where the
+   * layer declares no x format or no column's x reads that way.
+   *
+   * The points are kept by column here rather than in `points`, which the
+   * inherited lookup reads. A line over a time column holds its x as the
+   * text the scatter's time format writes, and a layer switch from it finds
+   * the scatter's point this way (#1717).
+   *
+   * @param reading - The text another layer holds the place as
+   * @returns The x, or null
+   */
+  public override xValueReadAs(reading: string): XValue | null {
+    const format = this.authoredFormat('x');
+    if (format === null) {
+      return null;
+    }
+    return this.xValues.find(x => format(x) === reading) ?? null;
   }
 
   /**
@@ -3595,15 +3639,29 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   }
 
   /**
+   * The range of the y values, which `]` and `[` rank the points by. The
+   * layer's {@link values} hold its x values beside them, and reading them
+   * moves the cursor's row back into bounds.
+   *
+   * @returns The y range, never negative
+   */
+  public override get valueSpan(): number {
+    const ys = this.yValues.filter(y => Number.isFinite(y));
+    return ys.length > 1 ? MathUtil.safeMax(ys) - MathUtil.safeMin(ys) : 0;
+  }
+
+  /**
    * The highest and the lowest points, for `]`, `[` and the Go To dialog:
    * the largest and the smallest y, what the pitch plays.
    *
    * Walking columns and rows, each is the row of points at that y, where
    * Control + Up and Control + Down go from a column; one row holds every
-   * point at its y, so it is one target. In point navigation each is a
-   * point, and every point holding the extreme is offered in reading order,
-   * so a tie is walked. Grid and intersection navigation offer none: their
-   * cursors are a cell and a stack of points rather than a point.
+   * point at its y, so it is one target, unless another row's y is within a
+   * billionth of the plot's y range of it, which is the same extreme. In
+   * point navigation each is a point, and every point holding the extreme
+   * is offered in reading order, so a tie is walked. Grid and intersection
+   * navigation offer none: their cursors are a cell and a stack of points
+   * rather than a point.
    *
    * @returns The targets, or none in grid or intersection navigation or for
    *   a plot with no measured y
@@ -3624,8 +3682,11 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     if (measured.length === 0) {
       return [];
     }
-    const highest = measured.reduce((best, row) => (row.y > best.y ? row : best));
-    const lowest = measured.reduce((best, row) => (row.y < best.y ? row : best));
+    const span = this.valueSpan;
+    const ys = measured.map(({ y }) => y);
+    const rowsAt = (extreme: number): number[] => measured
+      .filter(({ y }) => MathUtil.nearlyEqualInRange(y, extreme, span))
+      .map(({ index }) => index);
     const rowTarget = (row: number, type: 'max' | 'min'): ExtremaTarget => ({
       ...extremumAt(
         t(type === 'max' ? 'model.extremaMaxPoint' : 'model.extremaMinPoint'),
@@ -3639,7 +3700,10 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       categoryIndex: 0,
       navigationType: 'group',
     });
-    return [rowTarget(highest.index, 'max'), rowTarget(lowest.index, 'min')];
+    return [
+      ...rowsAt(MathUtil.safeMax(ys)).map(row => rowTarget(row, 'max')),
+      ...rowsAt(MathUtil.safeMin(ys)).map(row => rowTarget(row, 'min')),
+    ];
   }
 
   /**
@@ -3653,8 +3717,9 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       return [];
     }
     const ys = measured.map(index => this.flatPoints[index].y);
+    const span = this.valueSpan;
     const at = (extreme: number, type: 'max' | 'min'): ExtremaTarget[] => measured
-      .filter(index => this.flatPoints[index].y === extreme)
+      .filter(index => MathUtil.nearlyEqualInRange(this.flatPoints[index].y, extreme, span))
       .map((index) => {
         const point = this.flatPoints[index];
         return {

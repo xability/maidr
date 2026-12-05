@@ -187,6 +187,15 @@ export class Heatmap extends AbstractTrace {
   public get description(): DescriptionState {
     const cells = this.heatmapValues.flat();
     const measured = cells.filter(isMeasured);
+    // The range is read through the z axis's own format where the layer
+    // declares one, as the table's cells and every announcement are, and as a
+    // line's range is; a bare number otherwise, which the description service
+    // rounds. A heatmap of categories holds each cell as its category's place
+    // in the legend and names the place through that format, so the range
+    // printed raw was "Min value: 1, Max value: 3", numbers the chart does
+    // not have.
+    const formatZ = this.authoredFormat('z');
+    const reading = (value: number): string | number => (formatZ === null ? value : formatZ(value));
 
     const stats: DescriptionState['stats'] = [
       // Counted off the grid rather than off the label arrays, which is what
@@ -198,8 +207,8 @@ export class Heatmap extends AbstractTrace {
       { label: t('model.statRows'), value: this.heatmapValues.length },
       { label: t('model.statColumns'), value: this.heatmapValues[0]?.length ?? 0 },
       // A grid of nothing but holes has no range, and `-Infinity` is not one.
-      { label: t('model.statMinValue'), value: isMeasured(this.min) ? this.min : missingCell() },
-      { label: t('model.statMaxValue'), value: isMeasured(this.max) ? this.max : missingCell() },
+      { label: t('model.statMinValue'), value: isMeasured(this.min) ? reading(this.min) : missingCell() },
+      { label: t('model.statMaxValue'), value: isMeasured(this.max) ? reading(this.max) : missingCell() },
     ];
 
     if (measured.length < cells.length) {
@@ -219,7 +228,7 @@ export class Heatmap extends AbstractTrace {
     // spot?" is what a heatmap is read for, and a reader given two bare
     // numbers is left to walk up to rows x columns cells for the answer the
     // extrema menu already computes. Named without their values, which stay
-    // in the two stats above where the service still rounds them; withheld
+    // in the two stats above, read as the z axis reads them; withheld
     // when both name one cell, as a constant or single-valued grid does,
     // since "highest" and "lowest" would then point at the same place.
     // Where several cells hold an extreme, the first is named: the cell
@@ -246,11 +255,16 @@ export class Heatmap extends AbstractTrace {
     // cells -- a table naming something the reader cannot reach, under a count
     // saying it is not there. A column the labels do not reach is numbered
     // rather than left blank, the way an unnamed series is `Curve 2`: the
-    // cursor can stand in it, so it needs a name to be announced under.
+    // cursor can stand in it, so it needs a name to be announced under. A
+    // column the labels do reach is headed as the cursor names it, through
+    // the x axis's format ({@link columnLabel}), as the row labels in the
+    // first column are read through the y axis's.
     const columns = this.heatmapValues[0] ?? [];
     const headers = [
       this.yAxis,
-      ...columns.map((_cell, c) => this.x[c] ?? t('model.fallbackColumn', { index: c + 1 })),
+      ...columns.map((_cell, c) => (this.x[c] === undefined
+        ? t('model.fallbackColumn', { index: c + 1 })
+        : this.columnLabel(c))),
     ];
     // Walked over the grid, so a label array longer than the payload cannot
     // index past the end of it -- `this.heatmapValues[r]` was `undefined` and
@@ -294,18 +308,60 @@ export class Heatmap extends AbstractTrace {
    *
    * Column first, then row, which is the order the extrema menu names them in
    * -- so the dialog and the go-to list send a reader to the same place in the
-   * same words.
+   * same words. Both take the words from {@link cellLabels}.
    *
    * @param row - The cell's grid row
    * @param col - The cell's grid column
    * @returns The pair of labels, or null when the grid outruns them
    */
   private cellName(row: number, col: number): string | null {
-    const column = this.x[col];
-    const band = this.y[row];
+    const [column, band] = this.cellLabels(row, col);
     return column === undefined || band === undefined
       ? null
       : t('model.heatmapCellName', { column, row: band });
+  }
+
+  /**
+   * A cell's column and row as the cursor announces them: each label read
+   * through its axis's declared format, as the text service reads `main` and
+   * `cross`, and left as written where the axis declares none.
+   *
+   * The one place a cell is named for the description's highest and lowest
+   * cell and for every target of the extrema menu. The two named the cell by
+   * its raw labels, and the menu then formatted the column alone on its way
+   * to the dialog, so a heatmap declaring an x format read one column two
+   * ways, and one declaring a y format read its row unformatted in both.
+   *
+   * @param row - The cell's grid row
+   * @param col - The cell's grid column
+   * @returns The column's name, then the row's, in the order
+   *   {@link extremumAt} takes them; each undefined where the grid outruns
+   *   its labels
+   */
+  private cellLabels(row: number, col: number): [column: string, row: string] {
+    const band = this.y[row];
+    const formatY = this.authoredFormat('y');
+    return [
+      this.columnLabel(col),
+      formatY === null || band === undefined ? band : formatY(band),
+    ];
+  }
+
+  /**
+   * A column's label as the cursor announces it: read through the x axis's
+   * declared format, and left as written where the axis declares none.
+   *
+   * The column half of {@link cellLabels}, and what heads the column in the
+   * description's data table, so the table names a column in the words the
+   * cursor, the description's cells and the extrema menu use.
+   *
+   * @param col - The grid column
+   * @returns The label, undefined where the grid outruns its labels
+   */
+  private columnLabel(col: number): string {
+    const column = this.x[col];
+    const formatX = this.authoredFormat('x');
+    return formatX === null || column === undefined ? column : formatX(column);
   }
 
   protected get dimension(): Dimension {
@@ -734,7 +790,7 @@ export class Heatmap extends AbstractTrace {
     // here; a target for the first cell alone hid the others from it.
     for (const globalMax of this.findGlobalExtrema('max')) {
       targets.push({
-        ...extremumAt(t('model.extremaGlobalMaximum'), this.x[globalMax.col], this.y[globalMax.row]),
+        ...extremumAt(t('model.extremaGlobalMaximum'), ...this.cellLabels(globalMax.row, globalMax.col)),
         value: globalMax.value,
         pointIndex: globalMax.row * this.heatmapValues[0].length + globalMax.col,
         segment: 'global',
@@ -749,7 +805,7 @@ export class Heatmap extends AbstractTrace {
     // 2. Global Minimum, at every cell holding it, for `[`.
     for (const globalMin of this.findGlobalExtrema('min')) {
       targets.push({
-        ...extremumAt(t('model.extremaGlobalMinimum'), this.x[globalMin.col], this.y[globalMin.row]),
+        ...extremumAt(t('model.extremaGlobalMinimum'), ...this.cellLabels(globalMin.row, globalMin.col)),
         value: globalMin.value,
         pointIndex: globalMin.row * this.heatmapValues[0].length + globalMin.col,
         segment: 'global',
@@ -765,7 +821,7 @@ export class Heatmap extends AbstractTrace {
     const rowMax = this.findRowExtrema(currentRow, 'max');
     if (rowMax) {
       targets.push({
-        ...extremumAt(t('model.extremaRowMaximum'), this.x[rowMax.col], this.y[currentRow]),
+        ...extremumAt(t('model.extremaRowMaximum'), ...this.cellLabels(currentRow, rowMax.col)),
         value: rowMax.value,
         pointIndex: currentRow * this.heatmapValues[0].length + rowMax.col,
         segment: `row-${currentRow}`,
@@ -781,7 +837,7 @@ export class Heatmap extends AbstractTrace {
     const rowMin = this.findRowExtrema(currentRow, 'min');
     if (rowMin) {
       targets.push({
-        ...extremumAt(t('model.extremaRowMinimum'), this.x[rowMin.col], this.y[currentRow]),
+        ...extremumAt(t('model.extremaRowMinimum'), ...this.cellLabels(currentRow, rowMin.col)),
         value: rowMin.value,
         pointIndex: currentRow * this.heatmapValues[0].length + rowMin.col,
         segment: `row-${currentRow}`,
@@ -797,7 +853,7 @@ export class Heatmap extends AbstractTrace {
     const colMax = this.findColExtrema(currentCol, 'max');
     if (colMax) {
       targets.push({
-        ...extremumAt(t('model.extremaColumnMaximum'), this.x[currentCol], this.y[colMax.row]),
+        ...extremumAt(t('model.extremaColumnMaximum'), ...this.cellLabels(colMax.row, currentCol)),
         value: colMax.value,
         pointIndex: colMax.row * this.heatmapValues[0].length + currentCol,
         segment: `col-${currentCol}`,
@@ -813,7 +869,7 @@ export class Heatmap extends AbstractTrace {
     const colMin = this.findColExtrema(currentCol, 'min');
     if (colMin) {
       targets.push({
-        ...extremumAt(t('model.extremaColumnMinimum'), this.x[currentCol], this.y[colMin.row]),
+        ...extremumAt(t('model.extremaColumnMinimum'), ...this.cellLabels(colMin.row, currentCol)),
         value: colMin.value,
         pointIndex: colMin.row * this.heatmapValues[0].length + currentCol,
         segment: `col-${currentCol}`,
@@ -848,10 +904,11 @@ export class Heatmap extends AbstractTrace {
       return [];
     }
 
+    const span = this.valueSpan;
     const cells: { row: number; col: number; value: number }[] = [];
     for (let r = 0; r < this.heatmapValues.length; r++) {
       for (let c = 0; c < this.heatmapValues[r].length; c++) {
-        if (this.heatmapValues[r][c] === value) {
+        if (MathUtil.nearlyEqualInRange(this.heatmapValues[r][c], value, span)) {
           cells.push({ row: r, col: c, value });
         }
       }

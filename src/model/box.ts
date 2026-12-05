@@ -9,6 +9,7 @@ import type { Dimension, NearestPoint } from './abstract';
 import { BoxplotSection, boxSectionLabel } from '@type/boxplotSection';
 import { Orientation } from '@type/grammar';
 import { Constant } from '@util/constant';
+import { insertCopy } from '@util/copyPlacement';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { Svg } from '@util/svg';
@@ -444,9 +445,10 @@ export class BoxTrace extends AbstractTrace {
       const index = this.sections.indexOf(section);
       return this.orientation === Orientation.HORIZONTAL ? [box, index] : [index, box];
     };
+    const span = this.valueSpan;
     return [
-      ...whiskerEndTargets(this.points, 'max', this.whiskerExtremeName(1), 'model.nounGroup', cellOf(BoxplotSection.MAX)),
-      ...whiskerEndTargets(this.points, 'min', this.whiskerExtremeName(0), 'model.nounGroup', cellOf(BoxplotSection.MIN)),
+      ...whiskerEndTargets(this.points, 'max', this.whiskerExtremeName(1), 'model.nounGroup', cellOf(BoxplotSection.MAX), span),
+      ...whiskerEndTargets(this.points, 'min', this.whiskerExtremeName(0), 'model.nounGroup', cellOf(BoxplotSection.MIN), span),
     ];
   }
 
@@ -794,13 +796,13 @@ export class BoxTrace extends AbstractTrace {
       const lowerOutliers = original.lowerOutliers.map((el) => {
         const clone = Svg.markOwned(el.cloneNode(true) as SVGElement);
         clone.setAttribute(Constant.VISIBILITY, Constant.HIDDEN);
-        el.insertAdjacentElement(Constant.AFTER_END, clone);
+        insertCopy(el, clone);
         return clone;
       });
       const upperOutliers = original.upperOutliers.map((el) => {
         const clone = Svg.markOwned(el.cloneNode(true) as SVGElement);
         clone.setAttribute(Constant.VISIBILITY, Constant.HIDDEN);
-        el.insertAdjacentElement(Constant.AFTER_END, clone);
+        insertCopy(el, clone);
         return clone;
       });
 
@@ -919,7 +921,7 @@ export class BoxTrace extends AbstractTrace {
     }
     const clone = Svg.markOwned(original.cloneNode(true) as SVGElement);
     clone.setAttribute(Constant.VISIBILITY, Constant.HIDDEN);
-    original.insertAdjacentElement(Constant.AFTER_END, clone);
+    insertCopy(original, clone);
     return clone;
   }
 
