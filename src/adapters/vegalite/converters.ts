@@ -2099,16 +2099,54 @@ function withTimeUnitColumns(
   });
 }
 
-/** A position on a temporal axis as epoch milliseconds, or `null`. */
-function instantOf(value: unknown): number | null {
+/** A value Vega has parsed as a time, as epoch milliseconds, or `null`. */
+function parsedInstant(value: unknown): number | null {
   if (value instanceof Date)
     return Number.isNaN(value.getTime()) ? null : value.getTime();
   if (typeof value === 'number')
     return Number.isFinite(value) ? value : null;
+  return null;
+}
+
+/** A position on a temporal axis as epoch milliseconds, or `null`. */
+function instantOf(value: unknown): number | null {
   // A category is carried as text; an instant among them is its digits.
+  // Text the spec's author wrote never gets here as digits: see
+  // {@link holdsWrittenTimes}.
   if (typeof value === 'string' && /^-?\d+$/.test(value))
     return Number(value);
-  return null;
+  return parsedInstant(value);
+}
+
+/**
+ * Whether a layer's rows hold text where a temporal channel reads its
+ * position.
+ *
+ * A compiled view hands a temporal field over parsed, as a number. A spec
+ * converted on its own hands over what its author wrote, and a year written
+ * as text ("2024") is all digits, which is also how a converter writes an
+ * instant it carries as a category: the year was announced as two seconds
+ * past the start of 1970. Such a layer's times are read as they are written.
+ *
+ * @param rows - The layer's rows
+ * @param encoding - The layer's encoding
+ * @returns Whether a temporal position is still text
+ */
+function holdsWrittenTimes(rows: Record<string, unknown>[], encoding: VegaLiteEncoding): boolean {
+  return [encoding.x, encoding.y].some((channel) => {
+    const field = channel?.field;
+    return typeof field === 'string'
+      && temporalFormat(channel) !== undefined
+      && rows.some(row => typeof row[field] === 'string');
+  });
+}
+
+/** An axis without its date format. */
+function withoutDateFormat<T extends { format?: AxisFormat } | undefined>(axis: T): T {
+  if (axis?.format?.type !== 'date')
+    return axis;
+  const { format: _unread, ...rest } = axis;
+  return rest as T;
 }
 
 /**
@@ -2133,30 +2171,53 @@ function readTemporalAxes(layer: MaidrLayer): MaidrLayer {
   for (const [key, axis] of Object.entries(axes) as [string, AxisConfig | undefined][]) {
     if (axis?.format?.type !== 'date')
       continue;
-    const read = key === 'x' || key === 'y' ? withInstantsUnder(data, key) : undefined;
+    const read = key === 'x' || key === 'y' ? withInstantsUnder(data, instantKeys(layer, key)) : undefined;
     changed = true;
     if (read === undefined || layer.type === TraceType.HISTOGRAM) {
-      const { format: _unread, ...rest } = axis;
-      kept[key] = rest;
+      kept[key] = withoutDateFormat(axis);
       continue;
     }
     data = read;
+    // A gantt's intervals are then lengths of time, counted in milliseconds,
+    // which is how the trace is told to read them as days and hours and not
+    // as a number ("Length is 345,600,000").
+    if (layer.type === TraceType.GANTT)
+      data = { unit: 'ms', ...(data as object) };
   }
   return changed ? { ...layer, axes: kept as MaidrLayer['axes'], data: data as MaidrLayer['data'] } : layer;
 }
 
 /**
- * A layer's data with every position under a key as its instant, in new
- * objects, or `undefined` when a position is not one or there is none.
+ * The keys a layer's data holds one axis's positions under.
+ *
+ * A gantt keeps its times in each interval's two ends, on the axis its bars
+ * run along, and names its lanes under `x` whichever way it is drawn: read
+ * under `x`, a lane called "1" was taken for an instant and one called
+ * "Design" took the date format off the times.
+ *
+ * @param layer - The layer
+ * @param axis - Which axis
+ * @returns The keys, none when the layer keeps no positions on that axis
+ */
+function instantKeys(layer: MaidrLayer, axis: 'x' | 'y'): readonly string[] {
+  if (layer.type !== TraceType.GANTT)
+    return [axis];
+  const timeAxis = layer.orientation === Orientation.HORIZONTAL ? 'x' : 'y';
+  return axis === timeAxis ? ['start', 'end'] : [];
+}
+
+/**
+ * A layer's data with every position under the given keys as its instant, in
+ * new objects, or `undefined` when a position is not one or there is none.
  *
  * A position is a point's own field, or one entry of a list of labels (a
  * heatmap's `x` and `y`).
  *
  * @param data - The layer's data
- * @param key - The key
+ * @param keys - The keys
  * @returns The data to emit, or `undefined`
  */
-function withInstantsUnder(data: unknown, key: string): unknown {
+function withInstantsUnder(data: unknown, keys: readonly string[]): unknown {
   let found = 0;
   let unread = false;
   const walk = (node: unknown): unknown => {
@@ -2165,16 +2226,21 @@ function withInstantsUnder(data: unknown, key: string): unknown {
     if (node === null || typeof node !== 'object' || node instanceof Date)
       return node;
     const holder = node as Record<string, unknown>;
-    if (!(key in holder))
+    const held = keys.filter(key => key in holder);
+    if (held.length === 0)
       return Object.fromEntries(Object.entries(holder).map(([name, value]) => [name, Array.isArray(value) ? walk(value) : value]));
-    const value = holder[key];
-    const instants = (Array.isArray(value) ? value : [value]).map(instantOf);
-    found += instants.length;
-    if (instants.includes(null)) {
-      unread = true;
-      return holder;
+    const read = { ...holder };
+    for (const key of held) {
+      const value = holder[key];
+      const instants = (Array.isArray(value) ? value : [value]).map(instantOf);
+      found += instants.length;
+      if (instants.includes(null)) {
+        unread = true;
+        return holder;
+      }
+      read[key] = Array.isArray(value) ? instants : instants[0];
     }
-    return { ...holder, [key]: Array.isArray(value) ? instants : instants[0] };
+    return read;
   };
   const read = walk(data);
   return found === 0 || unread ? undefined : read;
@@ -5591,6 +5657,11 @@ function convertLayerSpec(
       axes.z = { label };
   }
 
+  if (holdsWrittenTimes(rows, encoding)) {
+    axes.x = withoutDateFormat(axes.x);
+    axes.y = withoutDateFormat(axes.y);
+  }
+
   const layer: MaidrLayer = {
     id: String(index),
     type: announcedType,
@@ -6090,6 +6161,14 @@ function convertRidgelineLayer(
   // default facet sort lays out; see `resolveFacetCellKeys` for why the
   // `row_domain` dataset is the wrong answer here.
   const names = facetNames(spec, descriptor);
+  // A ridge for each month or day is named as that date, written with the
+  // fields its time unit keeps, and not as the instant Vega carries it as.
+  const rowDates = temporalFormat(descriptor.rowChannel);
+  const written = rowDates === undefined ? undefined : new Intl.DateTimeFormat('en-US', rowDates.dateOptions);
+  const ridgeName = (key: string, value: unknown): string => {
+    const instant = parsedInstant(value);
+    return written === undefined || instant === null ? key : written.format(instant);
+  };
   const drawn = (resolveFacetCellKeys(view, groupField, names.cellGroup)
     ?? resolveDomainKeys(groupField, rows, view))
     .map((key, cell) => ({
@@ -6097,7 +6176,7 @@ function convertRidgelineLayer(
       points: rows
         .filter(row => String(row[groupField]) === key)
         .map((row): ViolinKdePoint => ({
-          x: key,
+          x: ridgeName(key, row[groupField]),
           y: Number(row[density.valueColumn] ?? 0),
           density: Number(row[density.densityColumn] ?? 0),
         })),
@@ -6130,10 +6209,13 @@ function convertRidgelineLayer(
     // `RidgelineTrace` reads `x` as the value axis and `z` as the name of
     // the dimension the groups vary along; the density is announced
     // against the latter.
+    // The row channel names the ridges and places nothing along `y`, where
+    // the points carry the density: a date format there would be read over
+    // the density, so the ridges are named in dates above instead.
     axes: {
       x: getAxisConfig(valueChannel),
-      y: getAxisConfig(descriptor.rowChannel),
-      z: getAxisConfig(descriptor.rowChannel),
+      y: withoutDateFormat(getAxisConfig(descriptor.rowChannel)),
+      z: withoutDateFormat(getAxisConfig(descriptor.rowChannel)),
     },
     data: groups.map(group => group.points),
   };

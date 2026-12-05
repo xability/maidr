@@ -12,6 +12,7 @@ import type { HeatmapData, MaidrLayer } from '@type/grammar';
 import { vegaLiteToMaidr } from '@adapters/vegalite/converters';
 import { describe, expect, it } from '@jest/globals';
 import { FormatUtil } from '@util/format';
+import { makeView } from './fixtures/testView';
 
 /** Midnight on 15, 16 and 17 January, and nine to eleven on the 15th, the reader's own. */
 const DAYS = [15, 16, 17].map(day => new Date(2024, 0, day).getTime());
@@ -82,6 +83,7 @@ describe('vega-lite temporal channels', () => {
     const layer = chart('bar', DAYS, { timeUnit: 'yearquarter' });
 
     expect(layer.axes?.x?.format).toEqual({ type: 'date' });
+    expect(read(layer)).toEqual(['1/15/2024', '1/16/2024', '1/17/2024']);
   });
 
   it('finds an aggregate\'s position in its time unit\'s column', () => {
@@ -123,6 +125,65 @@ describe('vega-lite temporal channels', () => {
 
     expect(layer.axes?.x).toEqual({ label: 'When' });
     expect((layer.data as { x: string }[]).map(point => point.x)).toEqual(['2024-01-15', '2024-01-16']);
+  });
+
+  it.each(['bar', 'line'])('reads a year written as text on a %s chart as it is written', (mark) => {
+    // All digits, as an instant carried as a category is: read as one, 2024
+    // was two seconds past the start of 1970.
+    const layer = chart(mark, ['2024', '2025']);
+
+    expect(layer.axes?.x).toEqual({ label: 'When' });
+    expect((layer.data as unknown[]).flat().map(point => (point as { x: string }).x)).toEqual(['2024', '2025']);
+  });
+
+  it('names a ridgeline\'s ridges by their dates and leaves the density a number', () => {
+    const months = [0, 3, 6].map(month => new Date(2012, month, 1));
+    const ridges = (row: Record<string, unknown>): MaidrLayer => vegaLiteToMaidr({
+      mark: 'area',
+      transform: [{ density: 'temp', groupby: ['month'], extent: [0, 30], steps: 2 }],
+      encoding: {
+        x: { field: 'value', type: 'quantitative', title: 'Temperature' },
+        y: { field: 'density', type: 'quantitative' },
+        row: { field: 'month', title: 'Month', ...row },
+      },
+    } as unknown as VegaLiteSpec, makeView({
+      data_0: months.flatMap(month => [0, 15, 30].map((value, i) => ({ month, value, density: i / 10 }))),
+      cell: months.map(month => ({ datum: { month, count: 3 } })),
+    })).subplots[0][0].layers[0];
+    const names = (layer: MaidrLayer): string[] => (layer.data as { x: string }[][]).map(ridge => ridge[0].x);
+
+    const dated = ridges({ type: 'temporal' });
+    const monthly = ridges({ type: 'ordinal', timeUnit: 'month' });
+
+    // Listed bottom first. A date format on `y` would be read over the density.
+    expect(names(dated)).toEqual(['7/1/2012', '4/1/2012', '1/1/2012']);
+    expect(names(monthly)).toEqual(['July', 'April', 'January']);
+    expect(dated.axes).toEqual({ x: { label: 'Temperature' }, y: { label: 'Month' }, z: { label: 'Month' } });
+  });
+
+  it.each([
+    ['along x', 'y', 'x', 'x2'],
+    ['up y', 'x', 'y', 'y2'],
+  ])('reads a gantt drawn %s from its two ends, in dates and lengths of time', (_drawn, lane, start, end) => {
+    const tasks = [['Design', 1, 5], ['1', 4, 12]] as const;
+    const layer = layerOf({
+      data: { values: tasks.map(([task, from, to]) => ({ task, from: new Date(2024, 0, from).getTime(), to: new Date(2024, 0, to).getTime() })) },
+      mark: 'bar',
+      encoding: {
+        [lane]: { field: 'task', type: 'ordinal', title: 'Task' },
+        [start]: { field: 'from', type: 'temporal', title: 'Date' },
+        [end]: { field: 'to' },
+      },
+    });
+    const data = layer.data as { unit?: string; points: { x: string; start: number; end: number }[][] };
+
+    // A lane's name is under `x` either way: "1" is not an instant, and
+    // "Design" does not take the format off the times.
+    expect(layer.axes?.[start as 'x' | 'y']).toEqual({ label: 'Date', format: { type: 'date' } });
+    expect(layer.axes?.[lane as 'x' | 'y']).toEqual({ label: 'Task' });
+    expect(data.points.map(([point]) => point.x)).toEqual(['Design', '1']);
+    expect(data.points.map(([point]) => point.start).map(FormatUtil.resolveFormat({ type: 'date' }))).toEqual(['1/1/2024', '1/4/2024']);
+    expect(data.unit).toBe('ms');
   });
 
   it('leaves a quantitative or nominal channel with no format', () => {
