@@ -60,6 +60,7 @@ import type {
 import type { DeclarationContext } from '../shared/traceDeclaration';
 import type { ChartJsChart, ChartJsDataset, ChartJsDataValue, ChartJsGeoValue, ChartJsGraphValue, ChartJsParsedValue, ChartJsPointValue, ChartJsRangeBound, ChartJsSankeyValue, ChartJsTreemapValue, MaidrPluginOptions } from './types';
 import { Orientation, TraceType } from '../../type/grammar';
+import { readTimesOfDay } from '../shared/timeOfDay';
 import { resolveFieldRef, validateDeclaration, warnUnresolvedRef } from '../shared/traceDeclaration';
 import { isJoinedSets } from '../shared/venn';
 
@@ -132,7 +133,7 @@ export function extractChartData(
       maidr: {
         id: `maidr-chartjs-${chart.canvas.id || 'chart'}-${nextId++}`,
         ...titled,
-        subplots: paneled.subplots,
+        subplots: readTimesOfDay(paneled.subplots),
         ...(onNavigate ? { onNavigate } : {}),
       },
       layerDatasetIndices: paneled.layerDatasetIndices,
@@ -146,7 +147,7 @@ export function extractChartData(
     maidr: {
       id: `maidr-chartjs-${chart.canvas.id || 'chart'}-${nextId++}`,
       ...titled,
-      subplots: [[{ layers }]],
+      subplots: readTimesOfDay([[{ layers }]]),
       ...(onNavigate ? { onNavigate } : {}),
     },
     layerDatasetIndices: singleSubplotDatasetIndices(chart, layers, localDatasets),

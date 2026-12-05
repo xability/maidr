@@ -350,6 +350,23 @@ describe('values the drawn geometry cannot state exactly', () => {
     expect(time?.axes?.x?.format).toEqual({ type: 'date' });
   });
 
+  it('reads the time of day when a date axis\'s points are less than a day apart', () => {
+    // The same two dots, on an axis from nine to three on one day. A bare
+    // date format wrote the day alone, so both were announced as 1/15/2024.
+    const { element } = mountFixture('timeScatter');
+    const scales = FIXTURES.timeScatter.scales;
+    attachScales(element, {
+      ...scales,
+      x: { ...scales.x, domain: ['2024-01-15T09:00:00.000Z', '2024-01-15T15:00:00.000Z'] },
+    });
+
+    const layer = observablePlotToMaidr(element)?.subplots[0][0].layers[0];
+    const read = FormatUtil.resolveFormat(layer?.axes?.x?.format);
+
+    expect((layer?.data as ScatterPoint[]).map(point => read(point.x)))
+      .toEqual(['1/15/2024, 9:00 AM', '1/15/2024, 3:00 PM']);
+  });
+
   it('rounds a line to the precision its path was written at', () => {
     // A line's vertices come back out of the `d` attribute, where the
     // serializer has already rounded them. Over a span of thousands that
