@@ -242,6 +242,18 @@ describe('time scales', () => {
     expect(layer.axes?.x?.format).toEqual({ type: 'date', dateOptions });
   });
 
+  it('keeps a daily series reading dates across the start of daylight saving time', () => {
+    // Midnights in a zone that springs forward are 23 hours apart once a
+    // year. One such step made the whole chart read as an hourly one: every
+    // day was announced as "Mar 8, 12:00 AM".
+    const layer = layersOf(timeChart([base, base + DAY_S, base + 2 * DAY_S - 3600, base + 3 * DAY_S - 3600]))[0];
+
+    expect(layer.axes?.x?.format).toEqual({
+      type: 'date',
+      dateOptions: { year: 'numeric', month: 'short', day: 'numeric' },
+    });
+  });
+
   it('leaves a numeric x scale unformatted', () => {
     const u = fakeUPlot({ data: [[1, 2], [3, 4]], series: [{}, {}] });
     expect(layersOf(u)[0].axes?.x?.format).toBeUndefined();

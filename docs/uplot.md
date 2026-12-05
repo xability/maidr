@@ -316,7 +316,7 @@ Timestamps are converted to milliseconds and announced as dates, as finely as th
 | a minute or more | Jan 12, 9:05 AM |
 | less than a minute | 9:05:30 AM |
 
-Dates are written in US English, in the reader's time zone. A faceted chart's x values are always read as plain numbers.
+Dates are written in US English, in the reader's time zone. A step of 23 hours still counts as a day, so a daily series stays one across the start of daylight saving time. A faceted chart's x values are always read as plain numbers.
 
 Missing values (`null`) are gaps: a line keeps the gap in its row, and bars and scatter points with no value are left out. A bar or scatter series with no values at all has no layer until values arrive.
 
