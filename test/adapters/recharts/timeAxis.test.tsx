@@ -79,6 +79,14 @@ describe('recharts time series', () => {
       .toEqual([['1/15/2024', '1/16/2024', '1/17/2024'], ['1/15/2024', '1/16/2024', '1/17/2024']]);
   });
 
+  it('reads a Date in another column as its instant without calling the axis one of dates', () => {
+    const layer = layerOf({ chartType: 'line', data: [{ t: 'Mon', v: DAYS[0] }, { t: 'Tue', v: DAYS[1] }] });
+    const points = (layer.data as { x: string; y: number }[][])[0];
+
+    expect(points.map(point => point.y)).toEqual([DAYS[0].getTime(), DAYS[1].getTime()]);
+    expect(layer.axes?.x?.format).toBeUndefined();
+  });
+
   it('leaves names and numbers as they were', () => {
     const names = layerOf({ chartType: 'line', data: rows(['Jan', 'Feb']) });
     const mixed = layerOf({ chartType: 'bar', data: rows([DAYS[0], 'later']) });
@@ -122,11 +130,14 @@ describe('timeAxisFor', () => {
     expect(timeAxisFor(nested, false)).toBe(true);
   });
 
-  it('answers no for another scale, or for none', () => {
+  it('answers no for another scale, a utc one among them, or for none', () => {
     const band = createElement(LineChart, { width: 400, height: 300, data: [] }, createElement(XAxis, { dataKey: 't', scale: 'band' }));
     const plain = createElement(LineChart, { width: 400, height: 300, data: [] }, createElement(XAxis, { dataKey: 't' }));
 
+    const utc = createElement(LineChart, { width: 400, height: 300, data: [] }, createElement(XAxis, { dataKey: 't', scale: 'utc' }));
+
     expect(timeAxisFor(band, false)).toBe(false);
+    expect(timeAxisFor(utc, false)).toBe(false);
     expect(timeAxisFor(plain, false)).toBe(false);
   });
 });

@@ -144,7 +144,7 @@ Use `subplots` when your figure is a grid of small multiples (faceted charts). S
 
 A chart whose positions are instants is announced in dates, in the reader's own time zone, which is where a time scale draws them: "1/15/2024", or "1/15/2024, 9:00 AM" when two points are less than a day apart.
 
-- **Epoch milliseconds on a time scale.** `<XAxis dataKey="t" type="number" scale="time" />` tells Recharts the numbers are instants, and `<MaidrRecharts>` reads it there. With the hook, or a scale function of your own, pass `timeAxis`.
+- **Epoch milliseconds on a time scale.** `<XAxis dataKey="t" type="number" scale="time" />` tells Recharts the numbers are instants, and `<MaidrRecharts>` reads it there. With the hook, or a scale function of your own, pass `timeAxis`. A `scale="utc"` axis is not read this way, since it draws in UTC and the dates here are written in the reader's zone.
 - **`Date` objects.** Rows that give `xKey` as `Date`s are read as dates without anything more.
 
 This holds for line, step, area and scatter charts and for the category axis of a bar chart. Without either, a number is announced as a number: a `tickFormatter` prints the axis and is not read. A gantt's intervals are a separate case and take epoch milliseconds only; see [Gantt](#gantt-chart-experimental).
