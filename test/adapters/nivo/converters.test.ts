@@ -12,6 +12,7 @@ import type { BarPoint, BoxPoint, HeatmapData, LinePoint, MaidrLayer, PiePoint, 
 import { extractNivoLayers, nivoQuantile, nivoToMaidr, toMaidrLayer } from '@adapters/nivo/converters';
 import { describe, expect, it, jest } from '@jest/globals';
 import { Orientation, PieDirection, TraceType } from '@type/grammar';
+import { FormatUtil } from '@util/format';
 
 const FOOD = [
   { country: 'AD', hotdog: 10, burger: 20 },
@@ -395,6 +396,61 @@ describe('nivo pie', () => {
     // Nivo still draws the arcs in data order, which a pie selector cannot
     // pair with the sorted ring.
     expect(info.marks).toMatchObject({ kind: 'arcs', ordered: false });
+  });
+});
+
+describe('nivo line on a time scale', () => {
+  /** Nine and ten in the morning of 15 January, the reader's own. */
+  const nine = new Date(2024, 0, 15, 9);
+  const ten = new Date(2024, 0, 15, 10);
+
+  function read(layer: MaidrLayer): string[] {
+    const points = (layer.data as LinePoint[][])[0];
+    return points.map(point => point.x).map(FormatUtil.resolveFormat(layer.axes?.x?.format));
+  }
+
+  it('announces native Dates in the zone the scale draws them in', () => {
+    // Spelled as ISO text these read "2024-01-15T15:00:00.000Z" in Chicago
+    // for a point the axis draws at 09:00.
+    const local = layerOf('line', {
+      xScale: { type: 'time', useUTC: false },
+      data: [{ id: 'A', data: [{ x: nine, y: 1 }, { x: ten, y: 3 }] }],
+    });
+    const utc = layerOf('line', {
+      xScale: { type: 'time' },
+      data: [{ id: 'A', data: [{ x: new Date(Date.UTC(2024, 0, 15, 9)), y: 1 }] }],
+    });
+
+    expect(read(local)).toEqual(['Jan 15, 2024, 9:00 AM', 'Jan 15, 2024, 10:00 AM']);
+    expect(read(utc)).toEqual(['Jan 15, 2024, 9:00 AM']);
+    expect(utc.axes?.x?.format?.dateOptions?.timeZone).toBe('UTC');
+  });
+
+  it('parses string dates with the scale\'s format', () => {
+    const layer = layerOf('line', {
+      xScale: { type: 'time', format: '%Y-%m-%d' },
+      data: [{ id: 'A', data: [{ x: '2024-01-15', y: 1 }, { x: '2024-01-16', y: 3 }] }],
+    });
+
+    expect((layer.data as LinePoint[][])[0].map(point => point.x)).toEqual([Date.UTC(2024, 0, 15), Date.UTC(2024, 0, 16)]);
+    expect(read(layer)).toEqual(['Jan 15, 2024', 'Jan 16, 2024']);
+  });
+
+  it('leaves the points as written when a date cannot be read', () => {
+    const layer = layerOf('line', {
+      xScale: { type: 'time', format: '%Y-%m-%d' },
+      data: [{ id: 'A', data: [{ x: '2024-01-15', y: 1 }, { x: 'soon', y: 3 }] }],
+    });
+
+    expect((layer.data as LinePoint[][])[0].map(point => point.x)).toEqual(['2024-01-15', 'soon']);
+    expect(layer.axes?.x?.format).toBeUndefined();
+  });
+
+  it('leaves a line on a point scale as it was', () => {
+    const layer = layerOf('line', { data: [{ id: 'A', data: [{ x: 'Jan', y: 1 }, { x: 'Feb', y: 3 }] }] });
+
+    expect((layer.data as LinePoint[][])[0].map(point => point.x)).toEqual(['Jan', 'Feb']);
+    expect(layer.axes?.x?.format).toBeUndefined();
   });
 });
 
