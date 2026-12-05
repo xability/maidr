@@ -534,8 +534,15 @@ function extractScatterData(
     x: Number(getX(d)),
     y: Number(getY(d)),
   }));
+  // `Number` of a `Date` is its instant, which is what the point carries.
+  const allDates = (get: (d: Record<string, unknown>) => unknown): boolean =>
+    rawData.length > 0 && rawData.every(d => isInstant(get(d)));
+  const dated = { x: allDates(getX), y: allDates(getY) };
 
-  return { data: { kind: 'scatter', points }, count: rawData.length };
+  return {
+    data: { kind: 'scatter', points, ...(dated.x || dated.y ? { dated } : {}) },
+    count: rawData.length,
+  };
 }
 
 /**
@@ -1886,6 +1893,97 @@ function toSeriesSelectors(
  *                   tagging was not possible)
  */
 export function toMaidrLayer(
+  layer: VictoryLayerInfo,
+  selector?: string | string[] | (string | null)[][] | BoxSelector[] | CandlestickSelector,
+): MaidrLayer {
+  return withDateAxes(buildMaidrLayer(layer, selector), layer);
+}
+
+/** Whether a value is a `Date` that names an instant. */
+function isInstant(value: unknown): value is Date {
+  return value instanceof Date && !Number.isNaN(value.getTime());
+}
+
+/** The layers whose `x` and `y` are both positions on the chart's axes. */
+const PLACED_ON_BOTH_AXES: ReadonlySet<TraceType> = new Set([
+  TraceType.LINE,
+  TraceType.STEP,
+  TraceType.AREA,
+  TraceType.STACKED_AREA,
+  TraceType.NORMALIZED_AREA,
+  TraceType.SCATTER,
+]);
+
+/** The layers that stand a category on one axis and measure along the other. */
+const PLACED_ON_CATEGORY_AXIS: ReadonlySet<TraceType> = new Set([
+  TraceType.BAR,
+  TraceType.STACKED,
+  TraceType.DODGED,
+  TraceType.NORMALIZED,
+]);
+
+/**
+ * A layer, with an axis of `Date`s announced as dates.
+ *
+ * A time series is handed to Victory as `Date`s (`scale={{ x: 'time' }}`),
+ * which it draws in the reader's own time zone. A line or bar announced each
+ * one as its `toString()` ("Mon Jan 15 2024 09:00:00 GMT-0600 (Central
+ * Standard Time)") and a scatter as the number it is drawn at
+ * ("1,705,330,800,000").
+ *
+ * Where every position a layer holds on an axis is a `Date`, the points carry
+ * the instants and the axis a date format.
+ *
+ * @param layer - The layer as it was built
+ * @param info - What the Victory component gave
+ * @returns The same layer, its axes of dates formatted
+ */
+function withDateAxes(layer: MaidrLayer, info: VictoryLayerInfo): MaidrLayer {
+  const keys: ('x' | 'y')[] = PLACED_ON_BOTH_AXES.has(layer.type)
+    ? ['x', 'y']
+    : PLACED_ON_CATEGORY_AXIS.has(layer.type)
+      ? [layer.orientation === Orientation.HORIZONTAL ? 'y' : 'x']
+      : [];
+  let axes = layer.axes;
+  for (const key of keys) {
+    const holders: Record<string, unknown>[] = [];
+    collectHolders(layer.data, key, holders);
+    const dated = info.data.kind === 'scatter'
+      ? info.data.dated?.[key] === true
+      : holders.length > 0 && holders.every(holder => isInstant(holder[key]));
+    if (!dated)
+      continue;
+    for (const holder of holders) {
+      const value = holder[key];
+      if (isInstant(value))
+        holder[key] = value.getTime();
+    }
+    axes = { ...axes, [key]: { ...axes?.[key], format: { type: 'date' } } };
+  }
+  return axes === layer.axes ? layer : { ...layer, axes };
+}
+
+/**
+ * Gathers every object in a layer's data that holds a value under a key,
+ * however deeply the points are nested.
+ *
+ * @param data - The layer's data, or any part of it
+ * @param key - The key
+ * @param found - Where the objects are gathered
+ */
+function collectHolders(data: unknown, key: string, found: Record<string, unknown>[]): void {
+  if (Array.isArray(data)) {
+    data.forEach(item => collectHolders(item, key, found));
+    return;
+  }
+  if (data === null || typeof data !== 'object' || data instanceof Date)
+    return;
+  const holder = data as Record<string, unknown>;
+  if (key in holder)
+    found.push(holder);
+}
+
+function buildMaidrLayer(
   layer: VictoryLayerInfo,
   selector?: string | string[] | (string | null)[][] | BoxSelector[] | CandlestickSelector,
 ): MaidrLayer {

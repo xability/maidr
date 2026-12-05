@@ -42,6 +42,7 @@ import type { Maidr as MaidrData, MaidrSubplot } from '@type/grammar';
 import type { RefObject } from 'react';
 import type { VictoryAdapterConfig, VictoryLayerInfo, VictoryPanelBox, VictoryPanelLayout, VictorySubplotInfo } from './types';
 import { cssEscape, ensureContainerId } from '@adapters/shared/selectorUtil';
+import { readTimesOfDay } from '@adapters/shared/timeOfDay';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { arrangeByDrawnPosition, computeSubplotGrid, extractVictorySubplots, foldPercentileBands, toMaidrLayer } from './converters';
 import { clearTaggedElements, getTaggedElements, PANEL_ATTR, resolvePanelSvgs, tagLayerElements } from './selectors';
@@ -324,7 +325,8 @@ export function useVictoryAdapter(
 
       // Full pass: (re)apply tags to the current Victory nodes.
       clearTaggedElements(container);
-      const subplots = buildVictorySubplots(container, victorySubplots, scope, panelLayout, percentileBands);
+      // Dates less than a day apart are told apart by their time of day.
+      const subplots = readTimesOfDay(buildVictorySubplots(container, victorySubplots, scope, panelLayout, percentileBands));
       taggedElementsRef.current = getTaggedElements(container);
 
       // Selector strings are stable (`#<id> [data-maidr-victory-N]`), so update
