@@ -58,11 +58,19 @@ export class TactileConnectionService {
   }
 
   /**
-   * Disconnects the display, closing the confirmation that asked.
+   * Disconnects the display, closing the confirmation that asked, or says
+   * none is connected when it went while the confirmation was open.
    */
   public confirmDisconnect(): void {
     const transport = tactileDisplay.current.transport;
     this.display.toggleFocus(Scope.TACTILE_DISCONNECT);
+    // The display can drop while the confirmation is open -- unplugged,
+    // switched off, taken by another frame. Then there is nothing to
+    // disconnect, and naming the device it was would be wrong.
+    if (!tactileDisplay.isConnected) {
+      this.notification.notify(t('tactile.notConnected'));
+      return;
+    }
     tactileDisplay.disconnect();
     this.notification.notify(transport === 'hid'
       ? t('tactile.monarchDisconnected')

@@ -182,6 +182,17 @@ describe('TactileConnectionService', () => {
       expect(notify).toHaveBeenCalledWith('Monarch disconnected');
     });
 
+    it('should say none is connected when the display went while the confirmation was open', () => {
+      mockDisplay.isConnected = false;
+      mockDisplay.current = { ...DISCONNECTED, message: 'Monarch disconnected' };
+
+      service.confirmDisconnect();
+
+      expect(toggleFocus).toHaveBeenCalledWith(Scope.TACTILE_DISCONNECT);
+      expect(mockDisplay.disconnect).not.toHaveBeenCalled();
+      expect(notify).toHaveBeenCalledWith('No tactile display is connected');
+    });
+
     it('should leave the display connected when the reader cancels', () => {
       service.cancelDisconnect();
 
