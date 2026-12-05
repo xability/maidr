@@ -316,7 +316,7 @@ Timestamps are converted to milliseconds and announced as dates, as finely as th
 | a minute or more | Jan 12, 9:05 AM |
 | less than a minute | 9:05:30 AM |
 
-Dates are written in US English, in the reader's time zone. A step of 23 hours still counts as a day, so a daily series stays one across the start of daylight saving time. A faceted chart's x values are always read as plain numbers.
+Dates are written in US English, in the reader's time zone, which is where uPlot draws them unless its options set `tzDate`. uPlot does not keep `tzDate` on the instance. A chart drawn in UTC (`tzDate: ts => uPlot.tzDate(new Date(ts * 1e3), 'Etc/UTC')`) is found from what its legend writes, and read in UTC; a point it draws on Jan 12 used to be announced as Jan 11 anywhere west of Greenwich. A chart drawn in any other zone names it for MAIDR too, as `timeZone: 'Europe/Berlin'` in the plugin options, and so does one whose x series has its own `value`; where the legend shows a zone that is neither UTC nor the reader's, the adapter asks for the option in the console. A step of 23 hours still counts as a day, so a daily series stays one across the start of daylight saving time. A faceted chart's x values are always read as plain numbers.
 
 Missing values (`null`) are gaps: a line keeps the gap in its row, and bars and scatter points with no value are left out. A bar or scatter series with no values at all has no layer until values arrive.
 
@@ -378,6 +378,7 @@ A left click on the plot moves MAIDR to the data point under uPlot's cursor, so 
 | `xLabel` | `string` | the x axis' label | X axis label (see [Labels](#labels)) |
 | `yLabel` | `string` | each y scale's axis label | Y axis label, used for every layer |
 | `msPerUnit` | `number` | inferred | Milliseconds per x unit on a time scale: `1000` for seconds, `1` for milliseconds |
+| `timeZone` | `string` | UTC when the chart is drawn in it, else the reader's zone | IANA time zone the time axis is drawn in, for a chart that sets uPlot's `tzDate` (see [Time Axes](#time-axes)) |
 | `series` | `Record<number, { kind?, exclude? }>` | — | Per-series overrides keyed by `u.series` index (see [Telling MAIDR what a series is](#telling-maidr-what-a-series-is)) |
 | `stacked` | `boolean` | `false` | Read series joined by `bands` as a stack, each as its own share, with each stack of bars as a `stacked_bar` layer (see [Stacked Charts](#stacked-charts)) |
 | `areas` | `boolean` | `false` | Read line series drawn with a `fill` as `area` series, an experimental MAIDR type (see [Supported Series](#supported-series)) |

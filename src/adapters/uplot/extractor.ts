@@ -715,9 +715,10 @@ function xReader(
   }
   const scale = options.msPerUnit ?? msPerUnit(xs);
   const ms = xs.map(v => (v === null ? null : v * scale));
+  const zone = drawnTimeZone(options.timeZone) ?? (drawsInUtc(u, xs, scale) ? 'UTC' : undefined);
   return {
     value: k => ms[k] ?? null,
-    axis: { label, format: timeFormat(ms) },
+    axis: { label, format: timeFormat(ms, zone) },
   };
 }
 
@@ -738,10 +739,139 @@ function msPerUnit(xs: readonly (number | null)[]): number {
 }
 
 /**
+ * The time zone the page says its chart is drawn in, when it names one a
+ * date can be written in. A name `Intl` does not know would throw each time a
+ * point was announced, so it is dropped here, with a warning.
+ *
+ * @param timeZone - The `timeZone` option
+ * @returns The zone, or `undefined` for the reader's own
+ */
+function drawnTimeZone(timeZone: string | undefined): string | undefined {
+  if (timeZone === undefined) {
+    return undefined;
+  }
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone;
+  } catch {
+    console.warn(
+      `${WARN_PREFIX} timeZone "${timeZone}" is not a time zone this browser knows; `
+      + 'the time axis is announced in the reader\'s own zone.',
+    );
+    return undefined;
+  }
+}
+
+/**
+ * A date and time as uPlot's default legend template writes one:
+ * `2026-01-12 9:05am` (`{YYYY}-{MM}-{DD} {h}:{mm}{aa}`, checked against uPlot
+ * 1.6.32). A release that changes the template stops matching, and the axis
+ * is then read in the reader's zone, as it was before the zone was looked for.
+ */
+const LEGEND_TIME = /^(\d{4})-(\d{2})-(\d{2}) (\d{1,2}):(\d{2})(am|pm)$/;
+
+/** What uPlot's own legend formatters write when no point is under the cursor. */
+const LEGEND_BLANK = '--';
+
+/** How many x values are compared to decide whether a chart is drawn in UTC. */
+const ZONE_SAMPLES = 8;
+
+/**
+ * Up to `count` of the given indices, evenly spread and always with the first
+ * and the last, which are the two a change of daylight saving time is most
+ * likely to set apart from the rest.
+ */
+function spread(indices: readonly number[], count: number): number[] {
+  if (indices.length <= count) {
+    return [...indices];
+  }
+  return Array.from({ length: count }, (_, i) => indices[Math.round(i * (indices.length - 1) / (count - 1))]);
+}
+
+/**
+ * Whether the chart draws its time axis in UTC, as one whose options set
+ * `tzDate: ts => uPlot.tzDate(new Date(ts * 1e3), 'Etc/UTC')` does.
+ *
+ * uPlot does not keep `tzDate`, but the x series' `value` writes a timestamp
+ * through it for the legend. Only an x whose UTC wall clock is not the
+ * reader's own can tell the two apart, so those are the ones compared: where
+ * the legend writes the UTC wall clock for each of them, the chart is drawn
+ * in UTC. Any other zone needs the `timeZone` option, and is warned about
+ * when the legend shows one: a wall clock says how far a zone is from UTC,
+ * not which zone it is.
+ *
+ * A `value` function the page wrote is not read, since it does not have to go
+ * through `tzDate`. uPlot's own (its default, or one it builds from a
+ * template string) is known by what it writes for no point at all.
+ *
+ * @param u - The chart
+ * @param xs - The x values, in the chart's own unit
+ * @param scale - Milliseconds per x unit
+ * @returns Whether the legend writes the x values in UTC
+ */
+function drawsInUtc(u: UPlotInstance, xs: readonly (number | null)[], scale: number): boolean {
+  const write = u.series[0]?.value;
+  if (typeof write !== 'function') {
+    return false;
+  }
+  const present: number[] = [];
+  const apart: number[] = [];
+  xs.forEach((x, k) => {
+    if (x === null) {
+      return;
+    }
+    present.push(k);
+    if (new Date(x * scale).getTimezoneOffset() !== 0) {
+      apart.push(k);
+    }
+  });
+  if (present.length === 0) {
+    return false;
+  }
+  try {
+    if (write(u, xs[present[0]], 0, null) !== LEGEND_BLANK) {
+      return false;
+    }
+    // Where the reader is on UTC's own clock there is nothing to tell apart,
+    // but a legend that writes some third zone's still shows.
+    for (const k of spread(apart.length > 0 ? apart : present, ZONE_SAMPLES)) {
+      const x = xs[k] as number;
+      const written: unknown = write(u, x, 0, k);
+      const match = typeof written === 'string' ? LEGEND_TIME.exec(written) : null;
+      if (match === null) {
+        return false;
+      }
+      const [year, month, day, hour, minute] = match.slice(1, 6).map(Number);
+      const clock = [year, month, day, (hour % 12) + (match[6] === 'pm' ? 12 : 0), minute];
+      const at = new Date(x * scale);
+      const utc = [at.getUTCFullYear(), at.getUTCMonth() + 1, at.getUTCDate(), at.getUTCHours(), at.getUTCMinutes()];
+      if (clock.every((part, i) => part === utc[i])) {
+        continue;
+      }
+      const local = [at.getFullYear(), at.getMonth() + 1, at.getDate(), at.getHours(), at.getMinutes()];
+      if (clock.some((part, i) => part !== local[i])) {
+        console.warn(
+          `${WARN_PREFIX} the time axis is drawn in a time zone that is neither UTC nor the reader's own; `
+          + 'pass that zone as the adapter\'s timeZone option so that dates are announced as they are drawn.',
+        );
+      }
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  return apart.length > 0;
+}
+
+/**
  * A date format fine enough to tell neighbouring points apart: a day-level
  * series announces dates, a minute-level one times of day, a finer one seconds.
+ *
+ * @param ms - The x values, in milliseconds
+ * @param timeZone - The zone the chart draws them in, when the page names one
+ * @returns The format
  */
-function timeFormat(ms: readonly (number | null)[]): AxisFormat {
+function timeFormat(ms: readonly (number | null)[], timeZone?: string): AxisFormat {
+  const zone = timeZone === undefined ? {} : { timeZone };
   let step = Number.POSITIVE_INFINITY;
   let previous: number | null = null;
   for (const v of ms) {
@@ -754,12 +884,12 @@ function timeFormat(ms: readonly (number | null)[]): AxisFormat {
     previous = v;
   }
   if (step >= DAY_STEP_MS) {
-    return { type: 'date', dateOptions: { year: 'numeric', month: 'short', day: 'numeric' } };
+    return { type: 'date', dateOptions: { year: 'numeric', month: 'short', day: 'numeric', ...zone } };
   }
   if (step >= MINUTE_MS) {
-    return { type: 'date', dateOptions: { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' } };
+    return { type: 'date', dateOptions: { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...zone } };
   }
-  return { type: 'date', dateOptions: { hour: 'numeric', minute: '2-digit', second: '2-digit' } };
+  return { type: 'date', dateOptions: { hour: 'numeric', minute: '2-digit', second: '2-digit', ...zone } };
 }
 
 // ---------------------------------------------------------------------------

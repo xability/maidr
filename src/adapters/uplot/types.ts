@@ -187,6 +187,14 @@ export interface MaidrUPlotOptions {
    * from the size of the values when omitted.
    */
   msPerUnit?: number;
+  /**
+   * The IANA time zone the chart draws its time axis in, such as
+   * `'Europe/Berlin'`, for a chart whose uPlot options set `tzDate`. uPlot
+   * does not keep `tzDate` on the instance. A chart drawn in UTC is found
+   * from what its legend writes; any other zone has to be named here, or the
+   * dates are announced in the reader's own zone, which is uPlot's default.
+   */
+  timeZone?: string;
   /** Per-series overrides, keyed by the series index in `u.series`. */
   series?: Readonly<Record<number, UPlotSeriesMaidrOptions>>;
   /**
