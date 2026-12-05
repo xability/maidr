@@ -84,7 +84,12 @@ const POINTS_FLAGS = 3;
 /** Timestamps below this read as seconds, above it as milliseconds. */
 const SECONDS_CEILING = 1e11;
 
-const DAY_MS = 86_400_000;
+/**
+ * The smallest step that still counts as a day. A day drawn at local midnight
+ * is 23 hours long where daylight saving time starts, so a daily series that
+ * crosses one has a step an hour short of 24.
+ */
+const DAY_STEP_MS = 23 * 3_600_000;
 const MINUTE_MS = 60_000;
 
 /**
@@ -748,7 +753,7 @@ function timeFormat(ms: readonly (number | null)[]): AxisFormat {
     }
     previous = v;
   }
-  if (step >= DAY_MS) {
+  if (step >= DAY_STEP_MS) {
     return { type: 'date', dateOptions: { year: 'numeric', month: 'short', day: 'numeric' } };
   }
   if (step >= MINUTE_MS) {
