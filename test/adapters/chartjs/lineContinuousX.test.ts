@@ -11,6 +11,7 @@ import type { ChartJsChart, ChartJsDataset, ChartJsOptions } from '@adapters/cha
 import type { LinePoint, MaidrLayer } from '@type/grammar';
 import { extractChartData } from '@adapters/chartjs/extractor';
 import { describe, expect, it } from '@jest/globals';
+import { FormatUtil } from '@util/format';
 
 /** A line chart as Chart.js leaves it after `update()`. */
 function lineChart(
@@ -71,6 +72,22 @@ describe('chart.js line charts on a continuous x scale', () => {
     expect((layer.data as LinePoint[][])[0].map(point => point.x))
       .toEqual([1704067200000, 1704153600000]);
     expect(layer.axes?.x?.format).toEqual({ type: 'date' });
+  });
+
+  it('reads the time of day when the instants are less than a day apart', () => {
+    // A bare date format writes the day alone, so every reading of one day
+    // was announced with the same x.
+    const nine = new Date(2024, 0, 15, 9).getTime();
+    const chart = lineChart(
+      [{ label: 'S', data: [{ x: nine, y: 5 }, { x: nine + 3_600_000, y: 7 }] }],
+      { scales: { x: { type: 'time' } } },
+    );
+
+    const format = layersOf(chart)[0].axes?.x?.format;
+
+    expect(format?.dateOptions).toMatchObject({ day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    expect([nine, nine + 3_600_000].map(FormatUtil.resolveFormat(format)))
+      .toEqual(['1/15/2024, 9:00 AM', '1/15/2024, 10:00 AM']);
   });
 
   it('reads a stepped series on a linear scale the same way', () => {

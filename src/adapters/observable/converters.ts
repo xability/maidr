@@ -65,6 +65,7 @@ import {
 import { ensureContainerId, nextId } from '@adapters/shared/selectorUtil';
 import { Orientation, TraceType } from '@type/grammar';
 import { toCategoryShares, toSegmentedShares } from '../shared/normalize';
+import { readTimesOfDay } from '../shared/timeOfDay';
 import {
   boxComposites,
   findMarkGroups,
@@ -172,7 +173,8 @@ export function observablePlotToMaidr(
     ...(options.subtitle ?? titles.subtitle ? { subtitle: options.subtitle ?? titles.subtitle } : {}),
     ...(options.caption ?? titles.caption ? { caption: options.caption ?? titles.caption } : {}),
     ...(figureAxes ? { axes: figureAxes } : {}),
-    subplots,
+    // The axes were formatted from the scales, before any point was read.
+    subplots: readTimesOfDay(subplots),
   };
 }
 
