@@ -165,6 +165,9 @@ export const defaultFormat: FormatFunction = (value: number | string): string =>
     : text;
 };
 
+/** A whole string that is one decimal number, with an optional exponent. */
+const DECIMAL_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+
 /**
  * A value as a finite number, or `null` when it is not one.
  *
@@ -188,11 +191,27 @@ export const defaultFormat: FormatFunction = (value: number | string): string =>
  * the value is real and only the formatting does not apply, so it is
  * announced as itself.
  *
+ * A string counts as a number only when the whole of it is one.
+ * `Number.parseFloat` reads a number off the front of a string and ignores
+ * the rest, so a date met by a numeric format was announced as its year:
+ *
+ *     formatters.percent(1)('2023-01-15')        ->  "202300.0%"
+ *     formatters.number(0)('12 Angry Men')       ->  "12"
+ *     formatters.currency('USD', 2)('1,234')     ->  "$1.00"
+ *
+ * py-maidr wrote exactly that for a Plotly date axis whose `tickformat` it
+ * took for a percentage.
+ *
  * @param value - A value arriving at a formatter
  * @returns The number, or `null` when the value is not a finite number
  */
 function asFiniteNumber(value: number | string): number | null {
-  const num = typeof value === 'number' ? value : Number.parseFloat(String(value));
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  // Decimal notation only: `Number()` would also read '' as 0 and '0x10' as 16.
+  const text = String(value).trim();
+  const num = DECIMAL_NUMBER.test(text) ? Number(text) : Number.NaN;
   return Number.isFinite(num) ? num : null;
 }
 

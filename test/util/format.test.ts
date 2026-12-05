@@ -210,6 +210,33 @@ describe('a numeric format meeting a value it cannot express', () => {
     expect(formatters.fixed(2)('3.14159')).toBe('3.14');
   });
 
+  it('returns a string that only starts with a number unchanged', () => {
+    // `parseFloat` reads a number off the front of a string and ignores the
+    // rest. py-maidr took a Plotly date axis's `tickformat` for a percentage,
+    // and every day of 2023 was announced as "202300.0%".
+    expect(formatters.percent(1)('2023-01-15')).toBe('2023-01-15');
+    expect(formatters.percent(1)('2024-01-01T09:00:00')).toBe('2024-01-01T09:00:00');
+    expect(formatters.number(0)('12 Angry Men')).toBe('12 Angry Men');
+    expect(formatters.currency('USD', 2)('1,234')).toBe('1,234');
+    expect(formatters.fixed(1)('3rd')).toBe('3rd');
+    expect(formatters.scientific(2)('5 kg')).toBe('5 kg');
+  });
+
+  it('returns an empty or blank string unchanged rather than as zero', () => {
+    expect(formatters.number(0)('')).toBe('');
+    expect(formatters.percent(0)('  ')).toBe('  ');
+  });
+
+  it('returns a name written like a hexadecimal number unchanged', () => {
+    expect(formatters.number(0)('0x10')).toBe('0x10');
+  });
+
+  it('still formats a number written with spaces around it or an exponent', () => {
+    expect(formatters.fixed(1)(' 3.14 ')).toBe('3.1');
+    expect(formatters.number(0)('1e3')).toBe('1,000');
+    expect(formatters.fixed(0)('-7')).toBe('-7');
+  });
+
   it('still formats real numbers', () => {
     expect(formatters.currency('USD', 2)(1234.5)).toBe('$1,234.50');
     expect(formatters.percent(0)(0.75)).toBe('75%');
