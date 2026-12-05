@@ -65,11 +65,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.SEMANTIC_RELEASE_TOKEN }}
         run: |
+          git tag --list > "$RUNNER_TEMP/tags-before"
           npx semantic-release
           # The tag semantic-release just created, when it created one. Also
           # captured as the version so the downstream notification below can
           # name it, rather than making the receiver guess from `latest`.
-          if TAG=$(git describe --tags --exact-match HEAD 2>/dev/null); then
+          # Not just any tag on HEAD: after a week with no merges HEAD is the
+          # last release's commit, still carrying its tag (see the module).
+          if TAG=$(node scripts/ci/newReleaseTag.cjs "$RUNNER_TEMP/tags-before"); then
             echo "new_release=true" >> "$GITHUB_OUTPUT"
             echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
           fi
