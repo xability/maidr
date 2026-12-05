@@ -60,6 +60,8 @@ export enum Scope {
   /** The `o` object list: every node, tile or region of a chart without axes. */
   OBJECT_LIST = 'OBJECT_LIST',
   SUBPLOT = 'SUBPLOT',
+  /** Asks the reader to confirm disconnecting the tactile display (Ctrl+D). */
+  TACTILE_DISCONNECT = 'TACTILE_DISCONNECT',
   TRACE = 'TRACE',
   TRACE_LABEL = 'TRACE_LABEL',
   REVIEW = 'REVIEW',
@@ -87,6 +89,7 @@ export const MODAL_SCOPES: ReadonlySet<Focus> = new Set<Focus>([
   Scope.OBJECT_LIST,
   Scope.REVIEW,
   Scope.SETTINGS,
+  Scope.TACTILE_DISCONNECT,
 ]);
 
 /**

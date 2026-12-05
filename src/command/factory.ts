@@ -23,6 +23,7 @@ import type { ObjectListViewModel } from '@state/viewModel/objectListViewModel';
 import type { ReviewViewModel } from '@state/viewModel/reviewViewModel';
 import type { RotorNavigationViewModel } from '@state/viewModel/rotorNavigationViewModel';
 import type { SettingsViewModel } from '@state/viewModel/settingsViewModel';
+import type { TactileConnectionViewModel } from '@state/viewModel/tactileConnectionViewModel';
 import type { TextViewModel } from '@state/viewModel/textViewModel';
 import type { Keys } from '@type/event';
 import type { Command, CommandContext } from './command';
@@ -101,7 +102,7 @@ import {
   RotorNavigationPrevNavUnitCommand,
 } from './rotorNavigation';
 import { SubplotCue } from './subplotCue';
-import { TactileResetZoomCommand, TactileZoomInCommand, TactileZoomOutCommand } from './tactile';
+import { TactileResetZoomCommand, TactileZoomInCommand, TactileZoomOutCommand, ToggleTactileConnectionCommand } from './tactile';
 import {
   CommandPaletteCloseCommand,
   CommandPaletteMoveDownCommand,
@@ -154,6 +155,7 @@ export class CommandFactory {
   private readonly descriptionViewModel: DescriptionViewModel;
   private readonly goToExtremaViewModel: GoToExtremaViewModel;
   private readonly helpViewModel: HelpViewModel;
+  private readonly tactileConnectionViewModel: TactileConnectionViewModel;
   private readonly objectListViewModel: ObjectListViewModel;
   private readonly reviewViewModel: ReviewViewModel;
   private readonly settingsViewModel: SettingsViewModel;
@@ -192,6 +194,7 @@ export class CommandFactory {
     this.descriptionViewModel = commandContext.descriptionViewModel;
     this.goToExtremaViewModel = commandContext.goToExtremaViewModel;
     this.helpViewModel = commandContext.helpViewModel;
+    this.tactileConnectionViewModel = commandContext.tactileConnectionViewModel;
     this.objectListViewModel = commandContext.objectListViewModel;
     this.reviewViewModel = commandContext.reviewViewModel;
     this.settingsViewModel = commandContext.settingsViewModel;
@@ -270,6 +273,8 @@ export class CommandFactory {
         return new TactileZoomOutCommand(this.tactileService);
       case 'TACTILE_RESET_ZOOM':
         return new TactileResetZoomCommand(this.tactileService);
+      case 'TOGGLE_TACTILE_CONNECTION':
+        return new ToggleTactileConnectionCommand(this.tactileConnectionViewModel);
 
       case 'TOGGLE_MONITOR':
         return new ToggleMonitorCommand(this.monitorService);

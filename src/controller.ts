@@ -33,6 +33,7 @@ import { RotorNavigationService } from '@service/rotor';
 import { loadStoredGeneralSettings, SettingsService } from '@service/settings';
 import { LocalStorageService } from '@service/storage';
 import { TactileService } from '@service/tactile';
+import { TactileConnectionService } from '@service/tactileConnection';
 import { TextMode, TextService } from '@service/text';
 import { setWebMcpEnabled } from '@service/webMcp';
 import { BrailleViewModel } from '@state/viewModel/brailleViewModel';
@@ -48,6 +49,7 @@ import { ViewModelRegistry } from '@state/viewModel/registry';
 import { ReviewViewModel } from '@state/viewModel/reviewViewModel';
 import { RotorNavigationViewModel } from '@state/viewModel/rotorNavigationViewModel';
 import { SettingsViewModel } from '@state/viewModel/settingsViewModel';
+import { TactileConnectionViewModel } from '@state/viewModel/tactileConnectionViewModel';
 import { TextViewModel } from '@state/viewModel/textViewModel';
 import { Scope } from '@type/event';
 import { canEnterGridCell } from '@type/navigation';
@@ -175,6 +177,8 @@ export class Controller implements Disposable {
   private readonly descriptionViewModel: DescriptionViewModel;
   private readonly displayViewModel: DisplayViewModel;
   private readonly helpViewModel: HelpViewModel;
+  private readonly tactileConnectionService: TactileConnectionService;
+  private readonly tactileConnectionViewModel: TactileConnectionViewModel;
   private readonly chatViewModel: ChatViewModel;
   private readonly settingsViewModel: SettingsViewModel;
   private readonly rotorNavigationViewModel: RotorNavigationViewModel;
@@ -314,6 +318,7 @@ export class Controller implements Disposable {
       this.formatterService,
     );
     this.helpService = new HelpService(this.context, this.displayService, this.settingsService);
+    this.tactileConnectionService = new TactileConnectionService(this.displayService, this.notificationService);
     this.chatService = new ChatService(
       this.displayService,
       this.textService,
@@ -339,6 +344,7 @@ export class Controller implements Disposable {
     this.descriptionViewModel = new DescriptionViewModel(store, this.descriptionService);
     this.displayViewModel = new DisplayViewModel(store, this.displayService, this.audioService);
     this.helpViewModel = new HelpViewModel(store, this.helpService);
+    this.tactileConnectionViewModel = new TactileConnectionViewModel(store, this.tactileConnectionService);
     this.settingsViewModel = new SettingsViewModel(store, this.settingsService, this.helpService);
 
     this.rotorNavigationViewModel = new RotorNavigationViewModel(
@@ -409,6 +415,7 @@ export class Controller implements Disposable {
       helpViewModel: this.helpViewModel,
       reviewViewModel: this.reviewViewModel,
       settingsViewModel: this.settingsViewModel,
+      tactileConnectionViewModel: this.tactileConnectionViewModel,
       textViewModel: this.textViewModel,
       rotorNavigationViewModel: this.rotorNavigationViewModel,
     });
@@ -441,6 +448,7 @@ export class Controller implements Disposable {
         helpViewModel: this.helpViewModel,
         reviewViewModel: this.reviewViewModel,
         settingsViewModel: this.settingsViewModel,
+        tactileConnectionViewModel: this.tactileConnectionViewModel,
         textViewModel: this.textViewModel,
         rotorNavigationViewModel: this.rotorNavigationViewModel,
       },
@@ -477,6 +485,7 @@ export class Controller implements Disposable {
         helpViewModel: this.helpViewModel,
         reviewViewModel: this.reviewViewModel,
         settingsViewModel: this.settingsViewModel,
+        tactileConnectionViewModel: this.tactileConnectionViewModel,
         textViewModel: this.textViewModel,
         rotorNavigationViewModel: this.rotorNavigationViewModel,
       },
@@ -927,6 +936,7 @@ export class Controller implements Disposable {
     this.settingsViewModel.dispose();
     this.chatViewModel.dispose();
     this.helpViewModel.dispose();
+    this.tactileConnectionViewModel.dispose();
     this.descriptionViewModel.dispose();
     this.displayViewModel.dispose();
     this.goToExtremaViewModel.dispose();
@@ -986,6 +996,7 @@ export class Controller implements Disposable {
     this.viewModelRegistry.register('description', this.descriptionViewModel);
     this.viewModelRegistry.register('display', this.displayViewModel);
     this.viewModelRegistry.register('help', this.helpViewModel);
+    this.viewModelRegistry.register('tactileConnection', this.tactileConnectionViewModel);
     this.viewModelRegistry.register('chat', this.chatViewModel);
     this.viewModelRegistry.register('settings', this.settingsViewModel);
     this.viewModelRegistry.register('commandPalette', this.commandPaletteViewModel);

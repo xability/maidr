@@ -73,6 +73,7 @@ export const keybinding = {
   'keybinding.toggleMonitorMode': 'Activar o desactivar el modo de monitoreo para gráficos en vivo',
   'keybinding.toggleReviewMode': 'Activar o desactivar el modo de revisión',
   'keybinding.toggleSonificationMode': 'Activar o desactivar el modo de sonificación',
+  'keybinding.toggleTactileConnection': 'Conectar o desconectar el dispositivo táctil',
   'keybinding.toggleTextMode': 'Activar o desactivar el modo de texto',
   'keybinding.turnOffReferenceComparison': 'Desactivar la comparación con la referencia',
   'keybinding.zoomInTactileDisplay': 'Acercar el dispositivo táctil',

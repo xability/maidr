@@ -65,6 +65,7 @@ const EXPECTED_DIALOG_SCOPES: Focus[] = [
   Scope.HELP,
   Scope.OBJECT_LIST,
   Scope.SETTINGS,
+  Scope.TACTILE_DISCONNECT,
 ];
 
 describe('DisplayViewModel dialog audio cues', () => {

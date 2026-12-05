@@ -361,10 +361,14 @@ already state, such as betweenness, each object is read with its value.
 | Zoom In Tactile Display                   | =                           | =                           |
 | Zoom Out Tactile Display                  | -                           | -                           |
 | Reset Tactile Display Zoom                | 0                           | 0                           |
+| Connect or Disconnect Tactile Display     | Control + D                 | Command + D                 |
 
-The three tactile-display shortcuts are live on a plot and in Braille mode, and
-only do something when a tactile graphics display is connected — with none, they
-say so. They are bare keys rather than Control chords so that Control +
+The three zoom shortcuts are live on a plot and in Braille mode, and only do
+something when a tactile graphics display is connected — with none, they say so.
+Control + D (Command + D) is live in the same places and connects the display
+chosen in Settings without opening it — a Dot Pad when none is chosen — and,
+with one connected, asks before disconnecting it: Enter disconnects, Escape
+keeps it. They are bare keys rather than Control chords so that Control +
 plus/minus stays the browser's own page zoom — a low-vision reader can enlarge
 the page and the pin view independently.
 

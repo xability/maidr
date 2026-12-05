@@ -36,4 +36,10 @@ export const tactile = {
   'tactile.monarchConnectFailed': '无法打开 Monarch。请确认 Monarch 上正在运行 Braille Terminal，并且没有屏幕阅读器将其用作点显器。',
   'tactile.monarchUnrecognised': '该显示器的布局与 Monarch 不同。请选择正在运行 Braille Terminal 的 Monarch。',
   'tactile.monarchNotPermitted': '此页面无权连接 Monarch。页面必须通过 HTTPS 提供，iframe 还需要相应的 allow 属性。',
+
+  // Ctrl+D asks before it disconnects a connected display.
+  'tactile.disconnectTitle': '断开触觉显示器？',
+  'tactile.disconnectBody': '已连接到 {device}。',
+  'tactile.disconnectConfirm': '断开',
+  'tactile.disconnectCancel': '取消',
 } satisfies Partial<Record<MessageKey, string>>;

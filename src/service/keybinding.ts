@@ -85,6 +85,14 @@ const TACTILE_KEYMAP = {
     'keybinding.resetTactileDisplayZoom',
     { helpKey: '0' },
   ),
+  // Connects the display chosen in Settings without opening Settings, or,
+  // once one is connected, asks before disconnecting it. The chord rather
+  // than a bare letter: `d` is the chart description.
+  TOGGLE_TACTILE_CONNECTION: key(
+    `${Platform.ctrl}+d`,
+    'keybinding.toggleTactileConnection',
+    { helpKey: `${Platform.ctrl} + D` },
+  ),
 } as const;
 
 /**
@@ -376,6 +384,16 @@ const REVIEW_KEYMAP = {
 const SETTINGS_KEYMAP = {} as const;
 
 /**
+ * Keymap configuration for the dialog that confirms disconnecting the tactile
+ * display.
+ *
+ * Empty for the reason {@link SETTINGS_KEYMAP} is: the dialog is a MUI Modal,
+ * which handles Escape itself. The scope keeps chart shortcuts quiet while it
+ * is open.
+ */
+const TACTILE_DISCONNECT_KEYMAP = {} as const;
+
+/**
  * Keymap configuration for trace scope interactions and navigation.
  */
 const TRACE_KEYMAP = {
@@ -565,6 +583,7 @@ export const SCOPED_KEYMAP = {
   [Scope.REVIEW]: REVIEW_KEYMAP,
   [Scope.SETTINGS]: SETTINGS_KEYMAP,
   [Scope.SUBPLOT]: SUBPLOT_KEYMAP,
+  [Scope.TACTILE_DISCONNECT]: TACTILE_DISCONNECT_KEYMAP,
   [Scope.TRACE]: TRACE_KEYMAP,
   [Scope.TRACE_LABEL]: TRACE_LABEL_KEYMAP,
 } as const;
