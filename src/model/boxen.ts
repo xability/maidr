@@ -905,8 +905,10 @@ export class BoxenTrace extends AbstractTrace {
     const isHorizontal = orientation === Orientation.HORIZONTAL;
     // Measured up the page for a boxen standing up, left to right for one
     // lying on its side.
+    // Their geometry, not `getBoundingClientRect`, which in Firefox counts
+    // half of each box's stroke and overlaps boxes tiled edge to edge.
     const spans = boxes.map((box) => {
-      const rect = box.getBoundingClientRect();
+      const rect = Svg.boxOnPage(box);
       return isHorizontal
         ? { box, from: rect.left, to: rect.right }
         : { box, from: -rect.bottom, to: -rect.top };
