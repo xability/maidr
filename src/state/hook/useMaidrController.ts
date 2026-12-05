@@ -247,6 +247,9 @@ export function useMaidrController(data: MaidrData, store: AppStore): UseMaidrCo
   // the kept commands.
   const enterFigure = useCallback((): void => {
     focusInTimerRef.current = null;
+    // Spent here whatever follows: a pointer focus-in that lands on a chart
+    // already entered -- a focus moving within the figure -- plays nothing,
+    // and must not leave the mark for a later Tab in.
     const byPointer = pointerEntryRef.current;
     pointerEntryRef.current = false;
     if (!controllerRef.current) {

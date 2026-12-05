@@ -6,7 +6,7 @@
  * A click or tap that activates the chart plays a short audio cue, so a
  * pointer user knows the chart now takes keys. A Tab in plays none -- the
  * screen reader announces that entry -- and neither does a click on a chart
- * that is already active.
+ * that is already active, nor an agent taking the reader in.
  *
  * An `esm-test` for the same reason the resume test is: rendering `Maidr`
  * mounts the whole app, and the chat bubbles in it are ESM-only.
@@ -14,6 +14,7 @@
 
 import type { Maidr as MaidrData } from '@type/grammar';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { liveDataManager } from '@service/liveData';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { TraceType } from '@type/grammar';
 import { Controller } from '../../../src/controller';
@@ -202,5 +203,20 @@ describe('the chart activation cue', () => {
     leave();
     tabIn();
     expect(cue).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not play when an agent takes the reader in', () => {
+    renderChart();
+    // The page has the browser's focus, as it must for an agent to move it.
+    leave();
+    act(() => {
+      liveDataManager.navigateTo(
+        { layerId: 'bar-layer', row: 0, col: 1 },
+        { id: 'activation-cue-bar', byAgent: true, focus: true },
+      );
+      jest.runOnlyPendingTimers();
+    });
+    expect(document.querySelector('#maidr-figure-activation-cue-bar')?.contains(document.activeElement)).toBe(true);
+    expect(cue).not.toHaveBeenCalled();
   });
 });
