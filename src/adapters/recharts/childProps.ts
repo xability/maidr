@@ -449,6 +449,45 @@ export function ridgelineAreasFor(children: ReactNode): RechartsRidgelineArea[] 
 }
 
 /**
+ * Whether the axis carrying `xKey` is drawn on a time scale.
+ *
+ * `<XAxis scale="time" />` is how Recharts is told its numbers are instants,
+ * and it lives in the chart subtree, where the converter cannot see it. A bar
+ * chart drawn on its side carries its categories on the `<YAxis>`. The first
+ * such axis decides, hidden or not, found depth-first as the other walks
+ * find theirs: a hidden axis still places the series. A scale given as a
+ * function of the chart's own cannot be read and answers `false`, and so does
+ * `scale="utc"`, which draws in UTC where the dates here are written in the
+ * reader's zone.
+ *
+ * @param children - The chart subtree this component was given
+ * @param horizontal - Whether the chart is drawn on its side
+ * @returns True when that axis declares `scale="time"`
+ */
+export function timeAxisFor(children: ReactNode, horizontal: boolean): boolean {
+  const axisName = horizontal ? 'YAxis' : 'XAxis';
+  let scale: unknown;
+  let found = false;
+
+  const walk = (nodes: ReactNode): void => {
+    Children.forEach(nodes, (child) => {
+      if (found || !isValidElement(child))
+        return;
+      const props = child.props as { scale?: unknown; children?: ReactNode };
+      if (displayNameOf(child.type) === axisName) {
+        scale = props.scale;
+        found = true;
+        return;
+      }
+      walk(props.children);
+    });
+  };
+
+  walk(children);
+  return scale === 'time';
+}
+
+/**
  * Where a bump chart draws first place, when its rank axis says so.
  *
  * A bump chart is a `<LineChart>` of ranks, and Recharts draws an ordinary

@@ -112,4 +112,26 @@ describe('the recharts conversion memo', () => {
     expect(before).toEqual([{ x: 'Q1', y: 100 }, { x: 'Q2', y: 200 }]);
     expect(after).toEqual([{ x: 'Q2', y: 200 }, { x: 'Q1', y: 100 }]);
   });
+
+  it('picks up a chart whose axis says it is a time scale', () => {
+    // Read off `<XAxis scale="time">`, and a dependency of the conversion:
+    // the same timestamps are numbers until the axis says what they are.
+    const LineChart = stub('LineChart');
+    const stamps = [{ t: new Date(2024, 0, 15).getTime(), v: 1 }, { t: new Date(2024, 0, 16).getTime(), v: 2 }];
+    const series = ['v'];
+    const chart = (scale?: string): JSX.Element => createElement(MaidrRecharts, {
+      id: 'series',
+      data: stamps,
+      chartType: 'line' as const,
+      xKey: 't',
+      yKeys: series,
+      children: createElement(LineChart, null, createElement(XAxis, { dataKey: 't', scale })),
+    });
+    const { rerender } = render(chart());
+
+    rerender(chart('time'));
+
+    expect(seen[0].subplots[0][0].layers[0].axes?.x?.format).toBeUndefined();
+    expect(seen[seen.length - 1].subplots[0][0].layers[0].axes?.x?.format).toEqual({ type: 'date' });
+  });
 });

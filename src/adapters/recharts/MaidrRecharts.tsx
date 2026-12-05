@@ -43,7 +43,7 @@ import type { MaidrRechartsProps, RechartsPieAngles, RechartsRidgelineArea, Rech
 import { Children, useMemo } from 'react';
 import { Maidr } from '../../maidr-component';
 import { Orientation } from '../../type/grammar';
-import { areaDataKeyFor, categoryAxisReversedFor, categoryAxisReversedPerPanelFor, dotSeriesFor, firstPlaceFor, pieAnglesFor, ridgelineAreasFor, ridgelineAxisReversedFor, sankeyAlignFor, stepDirectionFor } from './childProps';
+import { areaDataKeyFor, categoryAxisReversedFor, categoryAxisReversedPerPanelFor, dotSeriesFor, firstPlaceFor, pieAnglesFor, ridgelineAreasFor, ridgelineAxisReversedFor, sankeyAlignFor, stepDirectionFor, timeAxisFor } from './childProps';
 import { convertRechartsToMaidr, normalizeRechartsSubplotGrid, ridgelineAreaWarning } from './converters';
 import { getPanelClassName } from './selectors';
 import { plottedKeyWarning, useWarnOnce } from './useRechartsAdapter';
@@ -129,6 +129,7 @@ export function MaidrRecharts({
   pieAngles,
   dotSeries,
   firstPlace,
+  timeAxis,
   fillKeys,
   binConfig,
   flowConfig,
@@ -246,6 +247,11 @@ export function MaidrRecharts({
   const resolvedFirstPlace = subplots
     ? firstPlace
     : (firstPlace ?? firstPlaceFor(children));
+  // Whether `xKey` is drawn on a time scale is on the axis the chart already
+  // declares, read the same way and with the same abstention.
+  const resolvedTimeAxis = subplots
+    ? timeAxis
+    : (timeAxis ?? timeAxisFor(children, orientation === Orientation.HORIZONTAL));
 
   const maidrData = useMemo(
     () => convertRechartsToMaidr({
@@ -261,6 +267,7 @@ export function MaidrRecharts({
         ? undefined
         : (JSON.parse(dotSeriesKey) as (string | null)[]),
       firstPlace: resolvedFirstPlace,
+      timeAxis: resolvedTimeAxis,
       id,
       title,
       subtitle,
@@ -305,7 +312,7 @@ export function MaidrRecharts({
     // The three facts read out of `children` stand in for it, so a chart that
     // flips `reversed` is still picked up while a parent re-render that only
     // rebuilds the same subtree is not.
-    [id, title, subtitle, caption, data, chartType, xKey, yKeys, layers, subplots, columns, xLabel, yLabel, orientation, categoryAxisReversed, perPanelKey, resolvedStepDirection, pieAnglesKey, dotSeriesKey, resolvedFirstPlace, fillKeys, binConfig, flowConfig, sankeyAlign, volcanoConfig, errorConfig, forestConfig, survivalConfig, prCurveConfig, percentileBandConfig, waterfallConfig, ganttConfig, gaugeConfig, parallelConfig, ridgelineConfig, ridgelinePlottedKey, ridgelineAxisReversed, ridgelineAreasKey, hexbinConfig, boxenConfig, selectorOverride],
+    [id, title, subtitle, caption, data, chartType, xKey, yKeys, layers, subplots, columns, xLabel, yLabel, orientation, categoryAxisReversed, perPanelKey, resolvedStepDirection, pieAnglesKey, dotSeriesKey, resolvedFirstPlace, resolvedTimeAxis, fillKeys, binConfig, flowConfig, sankeyAlign, volcanoConfig, errorConfig, forestConfig, survivalConfig, prCurveConfig, percentileBandConfig, waterfallConfig, ganttConfig, gaugeConfig, parallelConfig, ridgelineConfig, ridgelinePlottedKey, ridgelineAxisReversed, ridgelineAreasKey, hexbinConfig, boxenConfig, selectorOverride],
   );
 
   return (
