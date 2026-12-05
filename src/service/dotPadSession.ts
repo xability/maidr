@@ -123,6 +123,24 @@ const VENDOR_MODULE_URL = `${VENDOR_BASE_URL}${sdkManifest.module}`;
 const VENDOR_ASSET_BASE_URL = `${VENDOR_BASE_URL}${sdkManifest.assetDir}`;
 
 /**
+ * The liblouis build of SDK 3.0.3, the last release with `LiblouisManager`,
+ * from the same mirror commit. The pinned release's own `lib/` holds the
+ * engine that replaced it, so an older SDK a page exposes as a global is
+ * pointed here instead, as it was before the pin moved.
+ */
+const LEGACY_ASSET_BASE_URL = new URL('../3.0.3/lib/', VENDOR_BASE_URL).href;
+
+/**
+ * The `lib/` directory beside a module URL, resolved against the page.
+ * @param moduleUrl - Where the SDK module is served from
+ * @returns The engine directory beside it
+ */
+function besideModule(moduleUrl: string): string {
+  const base = typeof window === 'undefined' ? undefined : window.location?.href;
+  return new URL('lib/', new URL(moduleUrl, base)).href;
+}
+
+/**
  * Language table the braille text line is translated with.
  *
  * Contracted braille is what a fluent reader actually reads, and on a
@@ -337,13 +355,15 @@ class DotPadSession implements TactileDisplayDriver {
   }
 
   /**
-   * Points the SDK's braille engine at a directory serving its liblouis build.
+   * Points the SDK's braille engine at a directory serving its files.
    *
    * Defaults to the `lib/` beside the module, which is where the vendor keeps
    * it. A host serving its own copy of the SDK needs this only if it puts the
    * engine somewhere else. From a page, `window.MAIDR_DOTPAD_ASSET_BASE_URL`.
    *
-   * @param url - Directory holding `liblouis.js`, `.wasm` and `.data`
+   * @param url - Directory holding the engine's files: `ttb-engine.mjs` and
+   *   its `.wasm` and tables from SDK 3.0.4, `liblouis.js`, `.wasm` and
+   *   `.data` before it
    */
   public setAssetBaseUrl(url: string): void {
     this.assetBaseUrl = url;
@@ -478,8 +498,8 @@ class DotPadSession implements TactileDisplayDriver {
   }
 
   /**
-   * Points the SDK's braille engine at its liblouis build and asks for
-   * contracted braille.
+   * Points the SDK's braille engine at its files and asks for contracted
+   * braille.
    *
    * Failure here is not fatal and is not reported to the reader: the text line
    * falls back to MAIDR's own uncontracted table, which is worse to read but
@@ -500,10 +520,22 @@ class DotPadSession implements TactileDisplayDriver {
       // nothing rather than the CDN: the reason to serve your own copy is
       // usually a policy that would refuse the CDN anyway, and pointing
       // liblouis at it would fail at the one moment there is no fallback left.
-      const assets = this.configuredAssetBaseUrl
-        ?? (this.configuredModuleUrl === null ? VENDOR_ASSET_BASE_URL : null);
-      if (assets !== null) {
-        vendor.LiblouisManager?.setAssetBaseUrl(assets);
+      const explicit = this.configuredAssetBaseUrl;
+      const moduleUrl = this.configuredModuleUrl;
+      if (vendor.DotBrailleModule !== undefined) {
+        // 3.0.4 and later have no default and refuse every translation until
+        // told. A host serving its own copy gets the `lib/` beside it, which
+        // is where the vendor and `npm run vendor:dotpad` put the engine.
+        vendor.DotBrailleModule.setEngineAssetBaseUrl(
+          explicit
+          ?? (moduleUrl === null ? VENDOR_ASSET_BASE_URL : besideModule(moduleUrl)),
+        );
+      } else {
+        // An older build falls back to `./lib/` beside the page on its own.
+        const assets = explicit ?? (moduleUrl === null ? LEGACY_ASSET_BASE_URL : null);
+        if (assets !== null) {
+          vendor.LiblouisManager?.setAssetBaseUrl(assets);
+        }
       }
       sdk.setBrailleLanguage(language, grade);
       this.translationReady = true;
