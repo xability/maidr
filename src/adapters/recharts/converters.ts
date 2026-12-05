@@ -296,10 +296,14 @@ function withInstants(
 ): { rows: RechartsAdapterConfig['data']; dated: boolean } {
   if (!data || !data.some(row => Object.values(row ?? {}).some(isInstant)))
     return { rows: data, dated: false };
-  const rows = data.map(row => Object.fromEntries(
-    Object.entries(row).map(([key, value]) => [key, isInstant(value) ? value.getTime() : value]),
-  ));
-  const dated = xKey !== undefined && data.every(row => isInstant(row[xKey]));
+  // Recharts draws around a row that is missing, so one is handed on as it
+  // came and has no say in whether the positions are dates.
+  const rows = data.map(row => row == null
+    ? row
+    : Object.fromEntries(
+        Object.entries(row).map(([key, value]) => [key, isInstant(value) ? value.getTime() : value]),
+      ));
+  const dated = xKey !== undefined && data.every(row => row == null || isInstant(row[xKey]));
   return { rows, dated };
 }
 
