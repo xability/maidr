@@ -146,6 +146,8 @@ describe('an area drawn on its side', () => {
     expect(at(trace)).toEqual([10, 4]);
     expect(trace.moveToExtreme('FORWARD')).toBe(true);
     expect(at(trace)).toEqual([10, 12]);
+    expect(trace.moveToExtreme('BACKWARD')).toBe(true);
+    expect(at(trace)).toEqual([10, 4]);
   });
 
   test('searches along the band for a higher value with the rotor\'s Up', () => {

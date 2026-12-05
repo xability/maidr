@@ -350,6 +350,26 @@ describe('values the drawn geometry cannot state exactly', () => {
     expect(time?.axes?.x?.format).toEqual({ type: 'date' });
   });
 
+  it('reads a y axis\'s dates as it reads an x axis\'s', () => {
+    // The same two dots with the dates up the page: the first at the foot of
+    // the axis, on Jan 15, and the second at its head, on Jun 1.
+    const days = { domain: ['2024-01-15T00:00:00.000Z', '2024-06-01T00:00:00.000Z'], range: [370, 20] };
+    const x = { type: 'linear', domain: [3, 8], range: [40, 620] };
+    const drawnIn = (type: 'utc' | 'time'): MaidrLayer | undefined => {
+      const { element } = mountFixture('timeScatter');
+      attachScales(element, { x, y: { type, ...days } });
+      return observablePlotToMaidr(element)?.subplots[0][0].layers[0];
+    };
+    const utc = drawnIn('utc');
+
+    expect((utc?.data as ScatterPoint[]).map(point => point.y)).toEqual([
+      Date.UTC(2024, 0, 15),
+      Date.UTC(2024, 5, 1),
+    ]);
+    expect(utc?.axes?.y?.format).toEqual({ type: 'date', dateOptions: { timeZone: 'UTC' } });
+    expect(drawnIn('time')?.axes?.y?.format).toEqual({ type: 'date' });
+  });
+
   it('reads the time of day when a date axis\'s points are less than a day apart', () => {
     // The same two dots, on an axis from nine to three on one day. A bare
     // date format wrote the day alone, so both were announced as 1/15/2024.
