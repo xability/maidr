@@ -224,6 +224,26 @@ describe('a ladder drawn as boxes tiled edge to edge', () => {
     expect(along).toEqual(['bottom', 'middle', 'middle', 'middle', 'top']);
   });
 
+  test('reads boxes whose page rects take in their stroke, as Firefox measures them', () => {
+    // Firefox's getBoundingClientRect counts half the stroke on every side, so
+    // boxes tiled edge to edge overlap there by a stroke's width: a seaborn
+    // boxen's did by a pixel, and every stop outlined the whole ladder. Their
+    // geometry, getBBox through the screen matrix, still tiles.
+    const boxes = [upright('middle', 40, 60), upright('top', 60, 75), upright('bottom', 30, 40)];
+    draw([boxes.map(box => ({ ...box, left: box.left - 0.5, right: box.right + 0.5, top: box.top - 0.5, bottom: box.bottom + 0.5 }))]);
+    for (const box of boxes) {
+      const element = document.querySelector(`[data-name="${box.name}"]`) as SVGGraphicsElement;
+      Object.assign(element, {
+        getScreenCTM: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+        getBBox: () => ({ x: box.left, y: box.top, width: box.right - box.left, height: box.bottom - box.top }),
+      });
+    }
+
+    const along = outlinedAlong(boxen([TWO_RUNGS]), 0);
+
+    expect(along).toEqual(['bottom', 'middle', 'middle', 'middle', 'top']);
+  });
+
   test('reads a ladder lying on its side left to right', () => {
     draw([[across('right', 60, 75), across('left', 30, 40), across('middle', 40, 60)]]);
 

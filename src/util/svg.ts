@@ -1094,6 +1094,52 @@ export abstract class Svg {
   }
 
   /**
+   * Where a mark's geometry lies on the page, its stroke left out, in the
+   * coordinates `getBoundingClientRect` uses.
+   *
+   * Not `getBoundingClientRect` itself, for the reason {@link Svg.sizeOnPage}
+   * gives: Firefox counts half the stroke on every side of an SVG shape and
+   * Chromium none, so shapes drawn edge to edge overlap by a stroke's width in
+   * Firefox alone. A seaborn boxen's boxes, 0.75px strokes tiled edge to edge,
+   * overlapped by a pixel there, read as not tiled, and every stop outlined
+   * the whole ladder. Falls back to `getBoundingClientRect` for an element
+   * that cannot be measured otherwise.
+   *
+   * @param element - The mark, in the document
+   * @returns Its left, right, top and bottom edges on the page
+   */
+  public static boxOnPage(element: SVGElement): { left: number; right: number; top: number; bottom: number } {
+    const graphic = element as Partial<SVGGraphicsElement>;
+    let matrix: DOMMatrix | null = null;
+    let box: DOMRect | null = null;
+    try {
+      matrix = typeof graphic.getScreenCTM === 'function' ? graphic.getScreenCTM() : null;
+      box = matrix && typeof graphic.getBBox === 'function' ? graphic.getBBox() : null;
+    } catch {
+      // `getBBox` throws on an element the document cannot measure.
+      matrix = null;
+    }
+    if (!matrix || !box) {
+      const rect = element.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+    }
+    const corners = [
+      [box.x, box.y],
+      [box.x + box.width, box.y],
+      [box.x, box.y + box.height],
+      [box.x + box.width, box.y + box.height],
+    ];
+    const xs = corners.map(([x, y]) => matrix.a * x + matrix.c * y + matrix.e);
+    const ys = corners.map(([x, y]) => matrix.b * x + matrix.d * y + matrix.f);
+    return {
+      left: Math.min(...xs),
+      right: Math.max(...xs),
+      top: Math.min(...ys),
+      bottom: Math.max(...ys),
+    };
+  }
+
+  /**
    * Whether a mark is drawn at all: neither it nor anything it is drawn in is
    * `display: none`.
    *
