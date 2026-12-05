@@ -81,12 +81,12 @@ says `"orientation": "horz"`. Up and Down move along the band, to the position
 drawn above or below, and Left and Right move between the bands, which lie side
 by side. Control + Up and Control + Down go to the two ends of the band, and
 Control + Left and Control + Right to the band drawn furthest to the left and
-the one furthest to the right. The rotor's
-lower and higher value navigation searches along
-the band with Up and Down. The first position is taken to be drawn at the
-bottom unless MAIDR can measure the chart or the layer's `firstCategory` says
-`"top"`. Earlier releases moved such an area as an upright one: Left and Right
-up and down the page along the band, and Up and Down between the bands.
+the one furthest to the right. The rotor's lower and higher value navigation
+searches along the band with Up and Down. The first position is taken to be
+drawn at the bottom unless MAIDR can measure the chart or the layer's
+`firstCategory` says `"top"`. Earlier releases moved such an area as an upright
+one: Left and Right up and down the page along the band, and Up and Down
+between the bands.
 
 On a tree -- a treemap, sunburst, icicle, circle packing or tree diagram -- and
 on a directed graph such as a flowchart, the extremes follow the arrow keys:
