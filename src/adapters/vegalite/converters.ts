@@ -3612,7 +3612,8 @@ function extractHeatmapData(
 ): HeatmapData {
   const xField = encoding.x?.field ?? 'x';
   const yField = encoding.y?.field ?? 'y';
-  const colorField = encoding.color?.field ?? encoding.fill?.field ?? 'value';
+  const shade = encoding.color ?? encoding.fill;
+  const colorField = shade?.field ?? 'value';
 
   const xLabelsSet = new Set<string>();
   const yLabelsSet = new Set<string>();
@@ -3634,7 +3635,10 @@ function extractHeatmapData(
     const xi = xIndex.get(String(row[xField] ?? ''));
     const yi = yIndex.get(String(row[yField] ?? ''));
     if (xi !== undefined && yi !== undefined) {
-      const value = row[colorField];
+      // An aggregated colour is under the column Vega-Lite compiles it to
+      // (`mean_temp`, or `__count`), not under its field: read by the field,
+      // every cell of a grid of means or of counts was announced as missing.
+      const value = shade?.aggregate == null ? row[colorField] : readEncodedValue(row, shade, colorField);
       points[yi][xi] = value === null || value === undefined ? null : Number(value);
     }
   }
@@ -5205,8 +5209,10 @@ const NAMED_BY_COLOR = new Set<TraceType>([
  */
 function colorFieldLabel(encoding: VegaLiteEncoding): string | undefined {
   const channel = encoding.color ?? encoding.fill;
+  // A count has no field: the legend titles it as written, or as Vega-Lite
+  // does when nothing is.
   if (!hasField(channel))
-    return undefined;
+    return channel?.aggregate === 'count' ? channel.title || 'Count of Records' : undefined;
   // `||`, not `??`: an empty title falls back to the field, as
   // `resolveSeriesDimensionLabel` does.
   return channel?.title || channel?.field;
