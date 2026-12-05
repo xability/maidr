@@ -72,9 +72,16 @@ jobs:
           # name it, rather than making the receiver guess from `latest`.
           # Not just any tag on HEAD: after a week with no merges HEAD is the
           # last release's commit, still carrying its tag (see the module).
-          if TAG=$(node scripts/ci/newReleaseTag.cjs "$RUNNER_TEMP/tags-before"); then
+          # Exit 1 is "no release"; anything else non-zero is the script
+          # failing, which fails the job rather than skipping the publish.
+          status=0
+          TAG=$(node scripts/ci/newReleaseTag.cjs "$RUNNER_TEMP/tags-before") || status=$?
+          if [ "$status" -eq 0 ]; then
             echo "new_release=true" >> "$GITHUB_OUTPUT"
             echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          elif [ "$status" -ne 1 ]; then
+            echo "::error::Could not tell whether semantic-release cut a release (exit $status)."
+            exit "$status"
           fi
 
       - name: Publish to npm with trusted publishing

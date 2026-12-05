@@ -21,7 +21,11 @@
  * exercises it and checks that the workflow still gates the publish on it.
  *
  * Usage: node scripts/ci/newReleaseTag.cjs <file of the tags before the run>
- * Prints the new tag and exits 0, or prints nothing and exits 1.
+ * Prints the new tag and exits 0, or prints nothing and exits 1. Exits 2 on a
+ * usage error and 3 when it cannot tell -- the file unreadable, git failing --
+ * so that the workflow fails the job rather than reading an error as "no
+ * release": node exits 1 on an uncaught error, which would skip the publish
+ * after semantic-release had already tagged and pushed.
  */
 
 const { execFileSync } = require('node:child_process');
@@ -58,9 +62,15 @@ if (require.main === module) {
     console.error('Usage: node scripts/ci/newReleaseTag.cjs <file of the tags before the run>');
     process.exit(2);
   }
-  const before = lines(readFileSync(beforeFile, 'utf8'));
-  const atHead = lines(execFileSync('git', ['tag', '--points-at', 'HEAD'], { encoding: 'utf8' }));
-  const tag = newReleaseTag(before, atHead);
+  let tag;
+  try {
+    const before = lines(readFileSync(beforeFile, 'utf8'));
+    const atHead = lines(execFileSync('git', ['tag', '--points-at', 'HEAD'], { encoding: 'utf8' }));
+    tag = newReleaseTag(before, atHead);
+  } catch (error) {
+    console.error('[newReleaseTag] could not tell whether a release was cut:', error);
+    process.exit(3);
+  }
   if (tag) {
     console.log(tag);
   } else {

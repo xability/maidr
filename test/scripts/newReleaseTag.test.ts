@@ -88,6 +88,14 @@ describe('newReleaseTag on the command line', () => {
     expect(result).toEqual({ status: 1, out: '' });
   });
 
+  it('should exit 3, not 1, when it cannot read the tags it is given', () => {
+    // Node exits 1 on an uncaught error, which the workflow would read as "no
+    // release" and skip the publish of a release semantic-release had tagged.
+    const result = run(join(repo, 'no-such-file'));
+
+    expect(result).toEqual({ status: 3, out: '' });
+  });
+
   it('should print the tag of a release cut in this run', () => {
     const before = join(repo, 'tags-before');
     writeFileSync(before, git('tag', '--list'));
@@ -117,6 +125,15 @@ describe('the release workflow', () => {
   it('should take the new release from the module, not from any tag on HEAD', () => {
     expect(lines.some(line => line.includes('node scripts/ci/newReleaseTag.cjs "$RUNNER_TEMP/tags-before"'))).toBe(true);
     expect(lines.some(line => line.includes('git describe --tags --exact-match HEAD'))).toBe(false);
+  });
+
+  it('should take only exit 1 as no release, and fail the job on any other error', () => {
+    const release = lines.join('\n');
+
+    expect(release).toContain('TAG=$(node scripts/ci/newReleaseTag.cjs "$RUNNER_TEMP/tags-before") || status=$?');
+    expect(release).toContain('elif [ "$status" -ne 1 ]; then');
+    expect(release).toContain('exit "$status"');
+    expect(lines.some(line => line.startsWith('if TAG=$(node scripts/ci/newReleaseTag.cjs'))).toBe(false);
   });
 
   it('should still publish only on a new release', () => {
