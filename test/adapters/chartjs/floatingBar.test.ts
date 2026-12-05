@@ -3,6 +3,7 @@ import type { GanttData, MaidrLayer, WaterfallPoint } from '@type/grammar';
 import { extractChartData } from '@adapters/chartjs/extractor';
 import { computeTargetMaps, resolveActiveTargets } from '@adapters/chartjs/highlightTargets';
 import { Orientation, TraceType } from '@type/grammar';
+import { FormatUtil } from '@util/format';
 
 /**
  * Build a minimal floating-bar chart for the extractor to read.
@@ -132,6 +133,20 @@ describe('chart.js floating bar extraction', () => {
       // is labelled.
       expect(data.unit).toBe('milliseconds');
       expect(layer.axes?.x?.format).toEqual({ type: 'date' });
+    });
+
+    it('reads a time scale told a zone in that zone', () => {
+      // A schedule drawn in UTC: its first task starts on Jan 1 there, which
+      // is the evening of Dec 31 anywhere west of Greenwich.
+      const chart = barChart(['Design'], [{ data: [[Date.UTC(2024, 0, 1), Date.UTC(2024, 0, 8)]] }], {
+        indexAxis: 'y',
+        scales: { x: { type: 'time', adapters: { date: { zone: 'UTC' } } } },
+      });
+
+      const format = layersOf(chart)[0].axes?.x?.format;
+
+      expect(format).toEqual({ type: 'date', dateOptions: { timeZone: 'UTC' } });
+      expect(FormatUtil.resolveFormat(format)(Date.UTC(2024, 0, 1))).toBe('1/1/2024');
     });
 
     it('names no unit on a plain linear axis', () => {
