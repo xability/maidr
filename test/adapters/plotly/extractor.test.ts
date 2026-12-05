@@ -5,6 +5,7 @@ import { normalizePlotlySvg } from '@adapters/plotly/normalizer';
 import { describe, expect, it, jest } from '@jest/globals';
 import { Figure } from '@model/plot';
 import { Orientation, PieDirection, TraceType } from '@type/grammar';
+import { FormatUtil } from '@util/format';
 import { resolveSubplotLayout } from '@util/subplotLayout';
 import { JSDOM } from 'jsdom';
 
@@ -4148,6 +4149,80 @@ describe('plotly extractor', () => {
     });
   });
 
+  describe('dates on a date axis', () => {
+    /** Nine, ten and eleven in the morning of 15 January, the reader's own. */
+    const HOURS = [9, 10, 11].map(hour => new Date(2024, 0, 15, hour));
+    const DAYS = [15, 16, 17].map(day => new Date(2024, 0, day));
+    const dateAxis: PlotlyFullLayout = {
+      xaxis: { domain: [0, 1], type: 'date', title: { text: 'When' } },
+      yaxis: { domain: [0, 1], title: { text: 'Count' } },
+    };
+
+    function layerOf(trace: PlotlyTrace, layout: PlotlyFullLayout = dateAxis): MaidrLayer {
+      const maidr = extractPlotlyData(createGraphDiv({ traces: [trace], layout }));
+      expect(maidr).not.toBeNull();
+      return maidr!.subplots[0][0].layers[0];
+    }
+
+    /** What the reader hears for each position a layer holds on an axis. */
+    function read(layer: MaidrLayer, key: 'x' | 'y'): string[] {
+      const points = (layer.data as unknown[]).flat() as Record<string, string | number>[];
+      return points.map(point => point[key]).map(FormatUtil.resolveFormat(layer.axes?.[key]?.format));
+    }
+
+    it('announces a line drawn from Date objects as dates', () => {
+      // Each was announced as its `toString()`: "Mon Jan 15 2024 00:00:00
+      // GMT-0600 (Central Standard Time)".
+      const layer = layerOf({ type: 'scatter', mode: 'lines', x: DAYS as unknown as number[], y: [1, 3, 2] });
+
+      expect(layer.axes?.x).toEqual({ label: 'When', format: { type: 'date' } });
+      expect(read(layer, 'x')).toEqual(['1/15/2024', '1/16/2024', '1/17/2024']);
+    });
+
+    it('tells Date objects hours apart by their time of day', () => {
+      const line = layerOf({ type: 'scatter', mode: 'lines', x: HOURS as unknown as number[], y: [1, 3, 2] });
+      // A scatter turned each into the number it is drawn at: "When is
+      // 1,705,330,800,000".
+      const scatter = layerOf(scatterTrace({ x: HOURS as unknown as number[], y: [1, 3, 2] }));
+      const spoken = ['1/15/2024, 9:00 AM', '1/15/2024, 10:00 AM', '1/15/2024, 11:00 AM'];
+
+      expect(read(line, 'x')).toEqual(spoken);
+      expect(read(scatter, 'x')).toEqual(spoken);
+    });
+
+    it('reads epoch milliseconds on a date axis as dates', () => {
+      const layer = layerOf({ type: 'scatter', mode: 'lines', x: DAYS.map(day => day.getTime()), y: [1, 3, 2] });
+
+      expect(read(layer, 'x')).toEqual(['1/15/2024', '1/16/2024', '1/17/2024']);
+    });
+
+    it('reads a bar chart\'s dated categories, and not its lengths', () => {
+      const upright = layerOf({ type: 'bar', x: DAYS as unknown as number[], y: [1, 3, 2] });
+      // On a date axis a sideways bar's length is a span of time, not a date.
+      const sideways = layerOf({ type: 'bar', orientation: 'h', x: [1, 3, 2], y: ['a', 'b', 'c'] });
+
+      expect(read(upright, 'x')).toEqual(['1/15/2024', '1/16/2024', '1/17/2024']);
+      expect(upright.axes?.y?.format).toBeUndefined();
+      expect(sideways.axes?.x?.format).toBeUndefined();
+    });
+
+    it('leaves dates written as strings as they are written', () => {
+      const layer = layerOf({ type: 'scatter', mode: 'lines', x: ['2024-01-15', '2024-01-16'], y: [1, 3] });
+
+      expect(layer.axes?.x?.format).toBeUndefined();
+      expect(read(layer, 'x')).toEqual(['2024-01-15', '2024-01-16']);
+    });
+
+    it('leaves numbers on an axis that is not a date axis alone', () => {
+      const layer = layerOf(
+        { type: 'scatter', mode: 'lines', x: [1, 2, 3], y: [1, 3, 2] },
+        { xaxis: { domain: [0, 1], type: 'linear' }, yaxis: { domain: [0, 1] } },
+      );
+
+      expect(layer.axes?.x?.format).toBeUndefined();
+    });
+  });
+
   describe('gantt traces', () => {
     const DAY = 86400000;
     const MARCH_1 = Date.UTC(2024, 2, 1);
@@ -4230,6 +4305,34 @@ describe('plotly extractor', () => {
       // eslint-disable-next-line no-new-func
       const render = new Function('value', format!.function!) as (v: number) => string;
       expect(render(MARCH_1 / DAY)).toContain('2024');
+    });
+
+    it('writes a date on the clock plotly\'s axis counts in', () => {
+      // Plotly places "2024-03-01" at midnight UTC and draws it as March 1
+      // for every reader. In the reader's own zone that instant is the
+      // evening of Feb 29 anywhere west of Greenwich.
+      const format = ganttLayer().axes?.x?.format;
+      // eslint-disable-next-line no-new-func
+      const render = new Function('value', format!.function!) as (v: number) => string;
+
+      expect(render(MARCH_1 / DAY)).toBe(new Date(MARCH_1).toLocaleDateString(undefined, { timeZone: 'UTC' }));
+      expect(render(MARCH_1 / DAY)).not.toContain('29');
+    });
+
+    it('reads an authored start with a time of day on that clock too', () => {
+      // No calcdata: the authored pair is parsed. Nine in the morning as
+      // written is nine on the axis.
+      const HOUR = 3600000;
+      const layer = ganttLayer(
+        [timelineTrace({ base: ['2024-03-01 09:00', '2024-03-01T13:00'], x: [2 * HOUR, HOUR] })],
+        [[], []],
+      );
+      const nine = Date.UTC(2024, 2, 1, 9) / HOUR;
+
+      expect((layer.data as GanttData).points.slice(0, 2)).toEqual([
+        [{ x: 'Design', start: nine, end: nine + 2 }],
+        [{ x: 'Build', start: nine + 4, end: nine + 5 }],
+      ]);
     });
 
     it('addresses each interval by its own bar', () => {
