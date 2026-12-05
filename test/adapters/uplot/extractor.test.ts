@@ -278,16 +278,21 @@ describe('time scales', () => {
   describe('a chart whose legend writes its x values', () => {
     /**
      * uPlot's default legend template, `{YYYY}-{MM}-{DD} {h}:{mm}{aa}`, over
-     * the fields of a date read in UTC or in the reader's own zone.
+     * the fields of a date read in the reader's own zone, or in the one this
+     * many minutes ahead of UTC. Like uPlot's own formatter, it writes `--`
+     * when it is asked for no point.
      */
-    function legend(zone: 'utc' | 'local') {
-      return (_u: unknown, seconds: number): string => {
-        const at = new Date(seconds * 1000);
-        const utc = zone === 'utc';
-        const hours = utc ? at.getUTCHours() : at.getHours();
+    function legend(zone: number | 'local') {
+      return (_u: unknown, seconds: number, _series: number, index: number | null): string => {
+        if (index === null) {
+          return '--';
+        }
+        const local = zone === 'local';
+        const at = new Date(seconds * 1000 + (local ? 0 : zone * 60_000));
+        const hours = local ? at.getHours() : at.getUTCHours();
         const two = (n: number): string => String(n).padStart(2, '0');
-        return `${utc ? at.getUTCFullYear() : at.getFullYear()}-${two((utc ? at.getUTCMonth() : at.getMonth()) + 1)}-`
-          + `${two(utc ? at.getUTCDate() : at.getDate())} ${hours % 12 || 12}:${two(utc ? at.getUTCMinutes() : at.getMinutes())}`
+        return `${local ? at.getFullYear() : at.getUTCFullYear()}-${two((local ? at.getMonth() : at.getUTCMonth()) + 1)}-`
+          + `${two(local ? at.getDate() : at.getUTCDate())} ${hours % 12 || 12}:${two(local ? at.getMinutes() : at.getUTCMinutes())}`
           + `${hours < 12 ? 'am' : 'pm'}`;
       };
     }
@@ -308,7 +313,7 @@ describe('time scales', () => {
     it('is read in UTC when the legend writes UTC', () => {
       // `tzDate: ts => uPlot.tzDate(new Date(ts * 1e3), 'Etc/UTC')` is not
       // kept on the instance, but the x series' `value` writes through it.
-      const format = layersOf(chartWriting(legend('utc'), noons))[0].axes?.x?.format;
+      const format = layersOf(chartWriting(legend(0), noons))[0].axes?.x?.format;
 
       // In a zone that is UTC itself there is nothing to tell apart.
       expect(format?.dateOptions?.timeZone).toBe(away ? 'UTC' : undefined);
@@ -330,8 +335,41 @@ describe('time scales', () => {
       expect(throwing?.dateOptions).not.toHaveProperty('timeZone');
     });
 
+    it('is read in the reader\'s zone when a function of the page\'s own writes UTC', () => {
+      // A `value` function does not have to go through `tzDate`: the axis of
+      // this chart is drawn in the reader's zone whatever its legend says.
+      const uplots = legend(0);
+      const own = (u: unknown, seconds: number, series: number): string => uplots(u, seconds, series, 0);
+
+      const format = layersOf(chartWriting(own, noons))[0].axes?.x?.format;
+
+      expect(format?.dateOptions).not.toHaveProperty('timeZone');
+    });
+
+    it('is read in UTC when only the last point tells UTC from the reader\'s zone', () => {
+      // In London, fifteen winter points are on UTC's own clock and the one
+      // after the clocks go forward is not. Every zone gets the same answer.
+      const winter = Array.from({ length: 15 }, (_, i) => Date.UTC(2026, 1, 1 + i, 12) / 1000);
+      const xs = [...winter, Date.UTC(2026, 3, 1, 23, 30) / 1000];
+      const apart = xs.some(x => new Date(x * 1000).getTimezoneOffset() !== 0);
+
+      const format = layersOf(chartWriting(legend(0), xs))[0].axes?.x?.format;
+
+      expect(format?.dateOptions?.timeZone).toBe(apart ? 'UTC' : undefined);
+    });
+
+    it('asks for the zone when the legend writes neither UTC nor the reader\'s', () => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      // Nepal's clock, which no test runner's zone shares.
+      const format = layersOf(chartWriting(legend(345), noons))[0].axes?.x?.format;
+
+      expect(format?.dateOptions).not.toHaveProperty('timeZone');
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('timeZone option'));
+      warn.mockRestore();
+    });
+
     it('follows the zone the page names over the one it would find', () => {
-      const format = layersOf(chartWriting(legend('utc'), noons), { timeZone: 'Asia/Seoul' })[0].axes?.x?.format;
+      const format = layersOf(chartWriting(legend(0), noons), { timeZone: 'Asia/Seoul' })[0].axes?.x?.format;
 
       expect(format?.dateOptions?.timeZone).toBe('Asia/Seoul');
     });

@@ -715,9 +715,10 @@ function xReader(
   }
   const scale = options.msPerUnit ?? msPerUnit(xs);
   const ms = xs.map(v => (v === null ? null : v * scale));
+  const zone = drawnTimeZone(options.timeZone) ?? (drawsInUtc(u, xs, scale) ? 'UTC' : undefined);
   return {
     value: k => ms[k] ?? null,
-    axis: { label, format: timeFormat(ms, drawnTimeZone(options.timeZone) ?? (drawsInUtc(u, xs, scale) ? 'UTC' : undefined)) },
+    axis: { label, format: timeFormat(ms, zone) },
   };
 }
 
@@ -760,22 +761,47 @@ function drawnTimeZone(timeZone: string | undefined): string | undefined {
   }
 }
 
-/** A date and time as uPlot's default legend template writes one: `2026-01-12 9:05am`. */
+/**
+ * A date and time as uPlot's default legend template writes one:
+ * `2026-01-12 9:05am` (`{YYYY}-{MM}-{DD} {h}:{mm}{aa}`, checked against uPlot
+ * 1.6.32). A release that changes the template stops matching, and the axis
+ * is then read in the reader's zone, as it was before the zone was looked for.
+ */
 const LEGEND_TIME = /^(\d{4})-(\d{2})-(\d{2}) (\d{1,2}):(\d{2})(am|pm)$/;
+
+/** What uPlot's own legend formatters write when no point is under the cursor. */
+const LEGEND_BLANK = '--';
 
 /** How many x values are compared to decide whether a chart is drawn in UTC. */
 const ZONE_SAMPLES = 8;
+
+/**
+ * Up to `count` of the given indices, evenly spread and always with the first
+ * and the last, which are the two a change of daylight saving time is most
+ * likely to set apart from the rest.
+ */
+function spread(indices: readonly number[], count: number): number[] {
+  if (indices.length <= count) {
+    return [...indices];
+  }
+  return Array.from({ length: count }, (_, i) => indices[Math.round(i * (indices.length - 1) / (count - 1))]);
+}
 
 /**
  * Whether the chart draws its time axis in UTC, as one whose options set
  * `tzDate: ts => uPlot.tzDate(new Date(ts * 1e3), 'Etc/UTC')` does.
  *
  * uPlot does not keep `tzDate`, but the x series' `value` writes a timestamp
- * through it for the legend. Where that reading is the UTC wall clock for
- * every sampled x, and not the reader's own for at least one, the chart is
- * drawn in UTC. Any other zone needs the `timeZone` option: a wall clock
- * says how far a zone is from UTC, not which zone it is. A series with its
- * own `value` template or function is not read.
+ * through it for the legend. Only an x whose UTC wall clock is not the
+ * reader's own can tell the two apart, so those are the ones compared: where
+ * the legend writes the UTC wall clock for each of them, the chart is drawn
+ * in UTC. Any other zone needs the `timeZone` option, and is warned about
+ * when the legend shows one: a wall clock says how far a zone is from UTC,
+ * not which zone it is.
+ *
+ * A `value` function the page wrote is not read, since it does not have to go
+ * through `tzDate`. uPlot's own (its default, or one it builds from a
+ * template string) is known by what it writes for no point at all.
  *
  * @param u - The chart
  * @param xs - The x values, in the chart's own unit
@@ -787,34 +813,53 @@ function drawsInUtc(u: UPlotInstance, xs: readonly (number | null)[], scale: num
   if (typeof write !== 'function') {
     return false;
   }
-  const stride = Math.max(1, Math.floor(xs.length / ZONE_SAMPLES));
-  let apartFromLocal = false;
-  for (let k = 0; k < xs.length; k += stride) {
-    const x = xs[k];
+  const present: number[] = [];
+  const apart: number[] = [];
+  xs.forEach((x, k) => {
     if (x === null) {
-      continue;
+      return;
     }
-    let written: unknown;
-    try {
-      written = write(u, x, 0, k);
-    } catch {
-      return false;
+    present.push(k);
+    if (new Date(x * scale).getTimezoneOffset() !== 0) {
+      apart.push(k);
     }
-    const match = typeof written === 'string' ? LEGEND_TIME.exec(written) : null;
-    if (match === null) {
-      return false;
-    }
-    const [year, month, day, hour, minute] = match.slice(1, 6).map(Number);
-    const clock = [year, month, day, (hour % 12) + (match[6] === 'pm' ? 12 : 0), minute];
-    const at = new Date(x * scale);
-    const utc = [at.getUTCFullYear(), at.getUTCMonth() + 1, at.getUTCDate(), at.getUTCHours(), at.getUTCMinutes()];
-    const local = [at.getFullYear(), at.getMonth() + 1, at.getDate(), at.getHours(), at.getMinutes()];
-    if (clock.some((part, i) => part !== utc[i])) {
-      return false;
-    }
-    apartFromLocal ||= clock.some((part, i) => part !== local[i]);
+  });
+  if (present.length === 0) {
+    return false;
   }
-  return apartFromLocal;
+  try {
+    if (write(u, xs[present[0]], 0, null) !== LEGEND_BLANK) {
+      return false;
+    }
+    // Where the reader is on UTC's own clock there is nothing to tell apart,
+    // but a legend that writes some third zone's still shows.
+    for (const k of spread(apart.length > 0 ? apart : present, ZONE_SAMPLES)) {
+      const x = xs[k] as number;
+      const written: unknown = write(u, x, 0, k);
+      const match = typeof written === 'string' ? LEGEND_TIME.exec(written) : null;
+      if (match === null) {
+        return false;
+      }
+      const [year, month, day, hour, minute] = match.slice(1, 6).map(Number);
+      const clock = [year, month, day, (hour % 12) + (match[6] === 'pm' ? 12 : 0), minute];
+      const at = new Date(x * scale);
+      const utc = [at.getUTCFullYear(), at.getUTCMonth() + 1, at.getUTCDate(), at.getUTCHours(), at.getUTCMinutes()];
+      if (clock.every((part, i) => part === utc[i])) {
+        continue;
+      }
+      const local = [at.getFullYear(), at.getMonth() + 1, at.getDate(), at.getHours(), at.getMinutes()];
+      if (clock.some((part, i) => part !== local[i])) {
+        console.warn(
+          `${WARN_PREFIX} the time axis is drawn in a time zone that is neither UTC nor the reader's own; `
+          + 'pass that zone as the adapter\'s timeZone option so that dates are announced as they are drawn.',
+        );
+      }
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  return apart.length > 0;
 }
 
 /**
