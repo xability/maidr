@@ -1617,7 +1617,9 @@ const READERS_ZONE = new Set(['local', 'system', 'default']);
 /**
  * The time zone a time scale is drawn in, when its date adapter is told one:
  * `adapters.date.zone`, which is the Luxon adapter's option. The other
- * adapters draw in the reader's own zone.
+ * adapters draw in the reader's own zone and ignore the option, so a chart
+ * that sets it for one of them is read in a zone it is not drawn in; the
+ * chart's options do not say which adapter is loaded.
  *
  * @param chart - The chart
  * @param axisId - The time scale
@@ -2947,6 +2949,28 @@ function pointText(
   return undefined;
 }
 
+/**
+ * Where a point sits on a time scale, in epoch milliseconds.
+ *
+ * Chart.js has already parsed the coordinate, whatever it was written as: a
+ * number, a `Date`, or a string its date adapter reads, in the scale's zone
+ * when it is told one. Where there is no parse to read, a `Date` or a string
+ * the browser can read is its instant, and anything else is left as it is.
+ *
+ * @param parsed - What Chart.js parsed the coordinate to
+ * @param written - The coordinate as the dataset holds it
+ * @returns The instant
+ */
+function instantOf(parsed: number | undefined, written: unknown): number {
+  if (typeof parsed === 'number' && Number.isFinite(parsed)) {
+    return parsed;
+  }
+  const instant = written instanceof Date
+    ? written.valueOf()
+    : typeof written === 'string' ? Date.parse(written) : Number.NaN;
+  return Number.isFinite(instant) ? instant : written as number;
+}
+
 function extractScatterLayers(
   chart: ChartJsChart,
   declarations: DatasetDeclarations,
@@ -2954,11 +2978,23 @@ function extractScatterLayers(
   datasetIndices?: LocalDatasetIndices,
 ): MaidrLayer[] {
   const chartWide = chartWidePointDeclaration(pluginOptions);
+  // A time scale plots instants, and one announced as the number it is drawn
+  // at ("When is 1,705,330,800,000") says nothing a reader can place. Such an
+  // axis is read as a date, as a line's is.
+  const timeFormats = {
+    x: isTimeScale(chart, 'x') ? timeScaleFormat(chart, 'x') : undefined,
+    y: isTimeScale(chart, 'y') ? timeScaleFormat(chart, 'y') : undefined,
+  };
+  const timed = { x: timeFormats.x !== undefined, y: timeFormats.y !== undefined };
   return groupPointDatasets(chart, declarations, chartWide).map((group) => {
     const declaration = group.declaration;
     const named = namedPoints(declaration);
     const points = group.indices.flatMap(index =>
-      datasetToScatterPoints(chart.data.datasets[index], named));
+      datasetToScatterPoints(
+        chart.data.datasets[index],
+        named,
+        timed.x || timed.y ? { ...timed, parsed: chart.getDatasetMeta(index)?._parsed ?? [] } : undefined,
+      ));
     reportPointGaps(chart, group, points);
 
     const id = String(group.index);
@@ -2979,8 +3015,8 @@ function extractScatterLayers(
       ...(declaration?.title !== undefined ? { title: declaration.title } : {}),
       ...(name !== undefined ? { name } : {}),
       axes: {
-        x: { label: getAxisLabel(chart, 'x', pluginOptions) },
-        y: { label: getAxisLabel(chart, 'y', pluginOptions) },
+        x: { label: getAxisLabel(chart, 'x', pluginOptions), ...(timeFormats.x ? { format: timeFormats.x } : {}) },
+        y: { label: getAxisLabel(chart, 'y', pluginOptions), ...(timeFormats.y ? { format: timeFormats.y } : {}) },
         // Only when a radius was actually carried. This serves plain scatter
         // too, and a `z` axis on a chart with no third variable would announce
         // a label for something that is not there.
@@ -3055,20 +3091,27 @@ function reportPointGaps(
  *
  * @param dataset - The dataset to read
  * @param declaration - The layer's declaration, when its points carry an identity
+ * @param time - Which axes are time scales, and what Chart.js parsed the dataset to
+ * @param time.x - Whether the x axis is a time scale
+ * @param time.y - Whether the y axis is a time scale
+ * @param time.parsed - What Chart.js parsed each entry of the dataset to
  * @returns The dataset's points, gaps and non-point entries dropped
  */
 function datasetToScatterPoints(
   dataset: ChartJsDataset,
   declaration?: NamedPointDeclaration,
+  time?: { x: boolean; y: boolean; parsed: readonly ChartJsParsedValue[] },
 ): ScatterPoint[] {
   const points: ScatterPoint[] = [];
-  for (const point of dataset.data) {
+  for (const [index, point] of dataset.data.entries()) {
     if (!isPointValue(point))
       continue;
 
+    const x = time?.x ? instantOf(time.parsed[index]?.x, point.x) : point.x;
+    const y = time?.y ? instantOf(time.parsed[index]?.y, point.y) : point.y;
     const position: ScatterPoint = typeof point.r === 'number'
-      ? { x: point.x, y: point.y, z: point.r }
-      : { x: point.x, y: point.y };
+      ? { x, y, z: point.r }
+      : { x, y };
     if (declaration === undefined) {
       points.push(position);
       continue;
