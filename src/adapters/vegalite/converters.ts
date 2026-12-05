@@ -2058,45 +2058,74 @@ function timeUnitColumn(channel?: VegaLiteChannelDef): string | undefined {
   return `${unit}${maxbins}${step}_${field}`;
 }
 
+/** The channels that place a mark, whose time unit is read as an instant. */
+const POSITION_CHANNELS: ReadonlySet<string> = new Set(['x', 'y']);
+
+/** The channels that name a mark's group, whose time unit is read as a name. */
+const GROUP_CHANNELS: readonly (keyof VegaLiteEncoding)[] = ['color', 'fill', 'stroke', 'detail', 'xOffset', 'yOffset'];
+
 /**
- * A layer's rows, each carrying its time unit's value under the field the
- * channel names.
+ * A layer's rows and encoding, with each channel that has a time unit
+ * reading the unit's own column.
  *
- * An aggregate grouped by a time unit (`x: yearmonth(date), y: mean(price)`,
- * the ordinary monthly series) keeps the unit's column and drops the field,
- * so the readers, which look the position up by its field, found nothing: a
- * bar was announced with no position and a line with every point at 0.
+ * Vega-Lite writes a time unit's value to a column of its own
+ * (`month_date`) and draws the mark there. The readers look a channel up by
+ * its field, which is the date as it was given, or nothing at all on an
+ * aggregate, whose rows keep only the unit's column. So a monthly mean was
+ * announced with no position, a box plot by month had a box for every date,
+ * and two channels on one field (`x: month(date)`, `color: year(date)`)
+ * were read as one.
  *
- * Rows that still carry the field are handed back as they came.
+ * A channel that places the mark carries the unit's value as its instant,
+ * which the axis's date format writes. A channel that groups marks has no
+ * axis to write it, so its value is carried as the name the format gives it
+ * ("2012"), under a column of its own: the unit's column may be a position
+ * as well.
  *
  * @param rows - The layer's resolved rows
  * @param encoding - The layer's encoding
- * @returns The rows to read
+ * @returns The rows and the encoding to read them with
  */
 function withTimeUnitColumns(
   rows: Record<string, unknown>[],
   encoding: VegaLiteEncoding,
-): Record<string, unknown>[] {
-  const aliases = [encoding.x, encoding.y]
-    .map((channel): [string, string] | undefined => {
-      const column = timeUnitColumn(channel);
-      return column === undefined || channel?.field === undefined ? undefined : [channel.field, column];
-    })
-    .filter((alias): alias is [string, string] => alias !== undefined);
-  if (aliases.length === 0)
-    return rows;
-  const missing = (row: Record<string, unknown>): [string, string][] =>
-    aliases.filter(([field, column]) => row[field] == null && row[column] != null);
-  if (!rows.some(row => missing(row).length > 0))
-    return rows;
-  return rows.map((row) => {
-    const absent = missing(row);
-    return absent.length === 0
-      ? row
-      // The unit's value is a `Date` in an aggregated row; the readers take a
-      // position as a number or as text, so it is carried as its instant.
-      : { ...row, ...Object.fromEntries(absent.map(([field, column]) => [field, instantOf(row[column]) ?? row[column]])) };
-  });
+): { rows: Record<string, unknown>[]; encoding: VegaLiteEncoding } {
+  const instants = new Set<string>();
+  const names = new Map<string, { column: string; written: Intl.DateTimeFormat }>();
+  const read: Record<string, VegaLiteChannelDef> = {};
+  for (const key of [...POSITION_CHANNELS, ...GROUP_CHANNELS] as (keyof VegaLiteEncoding)[]) {
+    const channel = encoding[key] as VegaLiteChannelDef | undefined;
+    const column = timeUnitColumn(channel);
+    if (channel === undefined || column === undefined || !rows.some(row => row[column] != null))
+      continue;
+    // The label a channel falls back to is its field, which is now a column.
+    const title = channel.title ?? channel.field;
+    if (POSITION_CHANNELS.has(key)) {
+      instants.add(column);
+      read[key] = { ...channel, field: column, title };
+      continue;
+    }
+    const named = `${column} (${key})`;
+    names.set(named, { column, written: new Intl.DateTimeFormat('en-US', temporalFormat(channel)?.dateOptions) });
+    read[key] = { ...channel, field: named, title };
+  }
+  if (Object.keys(read).length === 0)
+    return { rows, encoding };
+  return {
+    encoding: { ...encoding, ...read },
+    rows: rows.map((row) => {
+      const next = { ...row };
+      // The unit's value is a `Date` in an aggregated row; the readers take
+      // a position as a number or as text.
+      for (const column of instants)
+        next[column] = parsedInstant(row[column]) ?? row[column];
+      for (const [named, { column, written }] of names) {
+        const instant = parsedInstant(row[column]);
+        next[named] = instant === null ? row[column] : written.format(instant);
+      }
+      return next;
+    }),
+  };
 }
 
 /** A value Vega has parsed as a time, as epoch milliseconds, or `null`. */
@@ -2171,8 +2200,15 @@ function readTemporalAxes(layer: MaidrLayer): MaidrLayer {
   for (const [key, axis] of Object.entries(axes) as [string, AxisConfig | undefined][]) {
     if (axis?.format?.type !== 'date')
       continue;
-    const read = key === 'x' || key === 'y' ? withInstantsUnder(data, instantKeys(layer, key)) : undefined;
     changed = true;
+    if (layer.type === TraceType.BOX) {
+      // A box is named, not placed: nothing reads its name through the axis.
+      if (key === (layer.orientation === Orientation.HORIZONTAL ? 'y' : 'x'))
+        data = withBoxesNamed(data, axis.format);
+      kept[key] = withoutDateFormat(axis);
+      continue;
+    }
+    const read = key === 'x' || key === 'y' ? withInstantsUnder(data, instantKeys(layer, key)) : undefined;
     if (read === undefined || layer.type === TraceType.HISTOGRAM) {
       kept[key] = withoutDateFormat(axis);
       continue;
@@ -2185,6 +2221,28 @@ function readTemporalAxes(layer: MaidrLayer): MaidrLayer {
       data = { unit: 'ms', ...(data as object) };
   }
   return changed ? { ...layer, axes: kept as MaidrLayer['axes'], data: data as MaidrLayer['data'] } : layer;
+}
+
+/**
+ * A box plot's boxes, each named by the date its category is.
+ *
+ * A box by month carries the month as an instant, which was announced as
+ * its digits ("Month is 1325397600000"). It is named as the axis's format
+ * writes it ("January"), when every box's name is an instant.
+ *
+ * @param data - The layer's boxes
+ * @param format - The category axis's date format
+ * @returns The boxes to emit
+ */
+function withBoxesNamed(data: unknown, format: AxisFormat): unknown {
+  if (!Array.isArray(data))
+    return data;
+  const boxes = data as { z?: unknown }[];
+  const instants = boxes.map(box => instantOf(box.z));
+  if (boxes.length === 0 || instants.includes(null))
+    return data;
+  const written = new Intl.DateTimeFormat('en-US', format.dateOptions);
+  return boxes.map((box, i) => ({ ...box, z: written.format(instants[i] as number) }));
 }
 
 /**
@@ -5203,7 +5261,9 @@ function convertLayerSpec(
     return null;
 
   // Merge parent encoding (from layered spec) with layer encoding.
-  const encoding = withSeriesChannel(mark, {
+  // As the spec declares it until the rows are in hand, and from there as
+  // the rows are read: see `withTimeUnitColumns`.
+  let encoding = withSeriesChannel(mark, {
     ...parentEncoding,
     ...spec.encoding,
   });
@@ -5305,7 +5365,7 @@ function convertLayerSpec(
   const panelFilters = drawnScatter ? place.cellFilters : undefined;
   const panelRows = view && panelFilters ? resolveSceneMarkData(view, place.view, panelFilters, place.cellGroup) : undefined;
   const drawnPanelRows = panelRows && rowsCarryFields(panelRows, columnsReadAsIs(encoding)) ? panelRows : undefined;
-  const rows = withTimeUnitColumns(drawnPanelRows ?? rowsOverride ?? resolveData(
+  const resolved = withTimeUnitColumns(drawnPanelRows ?? rowsOverride ?? resolveData(
     spec,
     index,
     view,
@@ -5316,6 +5376,8 @@ function convertLayerSpec(
     // fall through to the guessing rather than being read as zeros.
     sceneUnits && { units: sceneUnits, requiredFields: requiredFields ?? columnsReadAsIs(encoding) },
   ), encoding);
+  const rows = resolved.rows;
+  encoding = resolved.encoding;
 
   let data: MaidrLayer['data'];
   let selectors: MaidrLayer['selectors'];
