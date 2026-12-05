@@ -1179,6 +1179,38 @@ describe('convertRechartsToMaidr', () => {
       // Wedges sit around a circle, not along an axis — same as a radar.
       expect(layer.orientation).toBeUndefined();
     });
+
+    it('declares a default <Pie>\'s layout: its first spoke half a wedge from 3 o\'clock, counterclockwise', () => {
+      // Three wedges of 120 degrees from 3 o'clock, counterclockwise: the
+      // first spans 3 o'clock back to 11, so its spoke is at 1 o'clock.
+      const layer = convertRechartsToMaidr(polarConfig).subplots[0][0].layers[0];
+
+      expect(layer.startAngle).toBeCloseTo(30, 10);
+      expect(layer.direction).toBe(PieDirection.COUNTERCLOCKWISE);
+    });
+
+    it('puts the clockwise-from-the-top recipe\'s first spoke in the middle of its wedge', () => {
+      // From 12 o'clock clockwise, the first wedge spans 12 to 4 o'clock.
+      const layer = convertRechartsToMaidr({
+        ...polarConfig,
+        pieAngles: { startAngle: 90, endAngle: -270 },
+      }).subplots[0][0].layers[0];
+
+      expect(layer.startAngle).toBeCloseTo(60, 10);
+      expect(layer.direction).toBeUndefined();
+    });
+
+    it('declares the layout on a coxcomb of several series', () => {
+      const layer = convertRechartsToMaidr({
+        ...polarConfig,
+        data: polarConfig.data?.map(row => ({ ...row, wounded: Number(row.deaths) * 2 })),
+        yKeys: ['deaths', 'wounded'],
+      }).subplots[0][0].layers[0];
+
+      expect((layer.data as LinePoint[][]).length).toBe(2);
+      expect(layer.startAngle).toBeCloseTo(30, 10);
+      expect(layer.direction).toBe(PieDirection.COUNTERCLOCKWISE);
+    });
   });
 
   describe('bump chart', () => {
@@ -1697,11 +1729,11 @@ describe('convertRechartsToMaidr', () => {
       expect(layer.forestOptions).toBeUndefined();
     });
 
-    it('targets the scatter symbols', () => {
+    it('targets the intervals, whose caps the bounds are outlined as', () => {
       const layer = convertRechartsToMaidr(forestConfig).subplots[0][0].layers[0];
 
       expect(layer.selectors).toBe(
-        '#maidr-article-meta .recharts-scatter-symbol .recharts-symbols',
+        '#maidr-article-meta .recharts-errorBars .recharts-errorBar',
       );
     });
   });
@@ -2429,11 +2461,11 @@ describe('convertRechartsToMaidr', () => {
       })).toThrow('RechartsAdapter');
     });
 
-    it('generates no selector, since a rung is not a distribution', () => {
+    it('generates no selector without a class name on the segments', () => {
       const layer = convertRechartsToMaidr(boxenConfig).subplots[0][0].layers[0];
 
       // The rungs are stacked <Bar>s: one rectangle per rung per category,
-      // and no class name says which rung is which.
+      // and without boxClassName no class name says which rung is which.
       expect(layer.selectors).toBeUndefined();
       expect(layer.orientation).toBe(Orientation.VERTICAL);
 
@@ -2444,6 +2476,31 @@ describe('convertRechartsToMaidr', () => {
       }).subplots[0][0].layers[0];
       expect(overridden.selectors).toBe('.boxen-outer .recharts-rectangle');
       expect(overridden.orientation).toBe(Orientation.HORIZONTAL);
+    });
+
+    it('names each distribution\'s boxes, a row of the grid each, where the segments carry boxClassName', () => {
+      const layer = convertRechartsToMaidr({
+        ...boxenConfig,
+        data: [distributions[0], { region: 'North', levels: [{ p: 0.25, lo: 1, hi: 2 }] }, distributions[1]],
+        boxenConfig: { ...boxenConfig.boxenConfig, boxClassName: 'boxen-box' },
+      }).subplots[0][0].layers[0];
+
+      // North has no median and is not read, and West is still the chart's
+      // third bar.
+      expect(layer.selectors).toEqual([
+        ['#maidr-article-latency .boxen-box .recharts-bar-rectangle:nth-child(1) .recharts-rectangle'],
+        ['#maidr-article-latency .boxen-box .recharts-bar-rectangle:nth-child(3) .recharts-rectangle'],
+      ]);
+    });
+
+    it('lets selectorOverride win over boxClassName', () => {
+      const layer = convertRechartsToMaidr({
+        ...boxenConfig,
+        boxenConfig: { ...boxenConfig.boxenConfig, boxClassName: 'boxen-box' },
+        selectorOverride: '.boxen-outer .recharts-rectangle',
+      }).subplots[0][0].layers[0];
+
+      expect(layer.selectors).toBe('.boxen-outer .recharts-rectangle');
     });
   });
 

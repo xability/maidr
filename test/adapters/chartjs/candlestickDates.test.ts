@@ -62,9 +62,10 @@ function inZone<T>(hours: number, read: () => T): T {
  * A candlestick chart on a time scale, one candle per instant.
  *
  * @param instants - Each candle's `x`, in epoch milliseconds
+ * @param zone - The zone the scale's date adapter is told, when it is told one
  * @returns A chart shaped the way the extractor expects
  */
-function candlestickChart(instants: number[]): ChartJsChart {
+function candlestickChart(instants: number[], zone?: string): ChartJsChart {
   return {
     canvas: { id: 'test-chart' } as unknown as HTMLCanvasElement,
     data: {
@@ -73,7 +74,7 @@ function candlestickChart(instants: number[]): ChartJsChart {
         data: instants.map(x => ({ x, o: 100, h: 110, l: 95, c: 105 })),
       }],
     },
-    options: { scales: { x: { type: 'time' } } },
+    options: { scales: { x: { type: 'time', ...(zone ? { adapters: { date: { zone } } } : {}) } } },
     config: { type: 'candlestick' },
     getDatasetMeta: () => ({ data: [], type: 'candlestick' }),
     setActiveElements: () => {},
@@ -110,5 +111,14 @@ describe('chart.js candlestick dates', () => {
     const dates = inZone(NEW_YORK, () => candleDates(chart));
 
     expect(dates).toEqual(['2023-12-31', '2024-01-01']);
+  });
+
+  it('reads each candle on the day a chart told a zone draws it', () => {
+    // The same candles on a scale whose Luxon adapter is told UTC, which
+    // draws them on 1 and 2 January wherever the reader is.
+    const chart = candlestickChart([Date.UTC(2024, 0, 1), Date.UTC(2024, 0, 2)], 'UTC');
+
+    expect(inZone(NEW_YORK, () => candleDates(chart))).toEqual(['2024-01-01', '2024-01-02']);
+    expect(inZone(SEOUL, () => candleDates(chart))).toEqual(['2024-01-01', '2024-01-02']);
   });
 });

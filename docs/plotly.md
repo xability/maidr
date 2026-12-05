@@ -125,10 +125,9 @@ These may change without a deprecation period; see [Trace type stability](SCHEMA
 - A line, a step or an area drawn without markers (`mode: 'lines'`) has no
   element per point, so the highlight is a marker MAIDR places on the point
   being read, along the line plotly drew; when every trace of the layer draws
-  markers, it is the point's own marker. A staircase drawn `vhv` without
-  markers is not highlighted: its samples are the ends of its vertical
-  risers and its flat runs lie midway between two levels, so the samples
-  cannot be read off its path.
+  markers, it is the point's own marker. A staircase is marked at its
+  samples whatever its shape: plotly draws `hvh` and `vhv` with three moves
+  to a step, and the sample is the end of the third.
 
 - A pie trace is bound to no axes — Plotly positions it by its own `domain`
   instead — so each pie becomes its own MAIDR subplot rather than joining
@@ -262,6 +261,14 @@ These may change without a deprecation period; see [Trace type stability](SCHEMA
   it emits the layer without selectors, since slice *k* is then not wedge *k*.
   That costs visual highlighting only — audio, text, and braille are unaffected.
   Set `sort: false` to keep both.
+
+### Dates
+
+A date axis is announced the way plotly draws it.
+
+- A date written as a string (`'2024-01-15'`, `'2024-01-15 09:00'`) is announced as written. Plotly draws it at that wall-clock time for every reader.
+- A `Date` object, or epoch milliseconds on an axis of `type: 'date'`, is announced as a date in the reader's own time zone, which is where plotly draws it: "1/15/2024", or "1/15/2024, 9:00 AM" when two points are less than a day apart. This holds for line, step, area and scatter traces, and for the category axis of a bar chart.
+- A timeline's starts and ends are announced on the same clock as its axis, so a task drawn from 9:00 to 12:00 reads that way in every time zone.
 
 ## Declaring a mosaic
 

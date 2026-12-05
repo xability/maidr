@@ -24,6 +24,7 @@ import type { ObjectListViewModel } from '@state/viewModel/objectListViewModel';
 import type { ReviewViewModel } from '@state/viewModel/reviewViewModel';
 import type { RotorNavigationViewModel } from '@state/viewModel/rotorNavigationViewModel';
 import type { SettingsViewModel } from '@state/viewModel/settingsViewModel';
+import type { TactileConnectionViewModel } from '@state/viewModel/tactileConnectionViewModel';
 import type { TextViewModel } from '@state/viewModel/textViewModel';
 
 /**
@@ -92,6 +93,8 @@ export interface CommandContext {
   descriptionViewModel: DescriptionViewModel;
   /** Settings view model for application settings. */
   settingsViewModel: SettingsViewModel;
+  /** Tactile connection view model for connecting the display from the chart. */
+  tactileConnectionViewModel: TactileConnectionViewModel;
   /** Text view model for text display. */
   textViewModel: TextViewModel;
   /** Rotor navigation view model for rotor interface. */

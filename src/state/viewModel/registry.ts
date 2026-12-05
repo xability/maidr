@@ -12,6 +12,7 @@ import type { ReviewViewModel } from '@state/viewModel/reviewViewModel';
 import type { Disposable } from '@type/disposable';
 import type { RotorNavigationViewModel } from './rotorNavigationViewModel';
 import type { SettingsViewModel } from './settingsViewModel';
+import type { TactileConnectionViewModel } from './tactileConnectionViewModel';
 import type { TextViewModel } from './textViewModel';
 
 /**
@@ -30,6 +31,7 @@ export interface ViewModelMap {
   objectList: ObjectListViewModel;
   review: ReviewViewModel;
   settings: SettingsViewModel;
+  tactileConnection: TactileConnectionViewModel;
   text: TextViewModel;
   rotor: RotorNavigationViewModel;
 }

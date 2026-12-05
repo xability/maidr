@@ -2,8 +2,10 @@ import type { ExtremaTarget } from '@type/extrema';
 import type { FormatFunction, GanttData, GanttPoint, MaidrLayer } from '@type/grammar';
 import type { Movable, MovableDirection } from '@type/movable';
 import type { AudioState, BrailleState, DescriptionState, TextState, TraceEmptyState } from '@type/state';
+import type { DurationUnit } from '@util/duration';
 import type { Dimension, NearestPoint } from './abstract';
 import { Orientation } from '@type/grammar';
+import { durationText, namedTimeUnit, unitCount } from '@util/duration';
 import { defaultFormat, FormatUtil } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
@@ -13,6 +15,9 @@ import { AbstractTrace, MAX_DESCRIPTION_TABLE_ROWS } from './abstract';
 import { isMeasured, missingText } from './bar';
 import { extremumAt } from './extremaTarget';
 import { MovableGrid } from './movable';
+
+/** A unit that names the millisecond: what a time scale counts in. */
+const MILLISECONDS = /^(?:ms|milliseconds?)$/i;
 
 /**
  * Strips binary floating-point noise from a subtracted magnitude.
@@ -83,6 +88,19 @@ export class GanttTrace extends AbstractTrace {
   private readonly lanes: GanttPoint[][];
   private readonly lengths: number[][];
   private readonly unit?: string;
+  /**
+   * The unit of time {@link unit} names, when it is an English word for one:
+   * the words the adapters write. Read in the reader's language rather than
+   * as written.
+   */
+  private readonly timeUnit?: DurationUnit;
+  /**
+   * Whether {@link unit} is the millisecond, which is what a time scale
+   * counts in and nobody counts a task in. A length is then read in the unit
+   * it lasts at least one of -- "3 hours", "2 days" -- as a histogram reads a
+   * bin's width, rather than as "10,800,000 milliseconds".
+   */
+  private readonly inMilliseconds: boolean;
   /** Whether an end is the last unit an interval covers. */
   private readonly inclusive: boolean;
   private readonly laneNames: (string | number)[];
@@ -160,6 +178,8 @@ export class GanttTrace extends AbstractTrace {
     const data = layer.data as GanttData;
     this.lanes = data.points;
     this.unit = data.unit?.trim() || undefined;
+    this.timeUnit = this.unit === undefined ? undefined : namedTimeUnit(this.unit);
+    this.inMilliseconds = this.unit !== undefined && MILLISECONDS.test(this.unit);
     this.inclusive = data.inclusive === true;
     this.laneNames = data.lanes ?? [];
     this.firstLane = data.firstLane;
@@ -485,12 +505,7 @@ export class GanttTrace extends AbstractTrace {
         // untouched -- so a length of `1.23456` was spoken in full here and
         // rounded in the description's `Shortest`, `Longest` and Length column,
         // which are the same number under four labels.
-        value: this.unit === undefined
-          ? length
-          : t('model.ganttLengthWithUnit', {
-              value: defaultFormat(length),
-              unit: this.unit,
-            }),
+        value: this.unit === undefined ? length : this.withUnit(length),
       },
       // Which real axis each value came from, so the formatter picks the
       // right per-axis format. It defaults to x/y when absent, which for a
@@ -499,6 +514,28 @@ export class GanttTrace extends AbstractTrace {
       mainAxis: isHorizontal ? 'y' : 'x',
       crossAxis: isHorizontal ? 'x' : 'y',
     };
+  }
+
+  /**
+   * A length with the unit the chart names.
+   *
+   * A unit of time named by an English word -- the `days` and `hours` the
+   * adapters write -- reads in the reader's language, and in the singular for
+   * a length of one: "1 day", "3 Tage". Any other word is the chart's own and
+   * reads as written, after the number. A length in milliseconds reads in the
+   * unit of time it lasts at least one of.
+   *
+   * @param length - The length
+   * @returns The length and its unit
+   */
+  private withUnit(length: number): string {
+    if (this.inMilliseconds) {
+      return durationText(length);
+    }
+    const value = defaultFormat(length);
+    return this.timeUnit === undefined
+      ? t('model.ganttLengthWithUnit', { value, unit: this.unit ?? '' })
+      : unitCount(value, this.timeUnit);
   }
 
   public get description(): DescriptionState {
@@ -523,14 +560,17 @@ export class GanttTrace extends AbstractTrace {
     }
 
     if (intervals.length > 0) {
-      const spanLabel = this.unit === undefined ? '' : ` ${this.unit}`;
       // Guarded before the unit is attached rather than after. A length is
       // `Number(end) - Number(start)`, so a producer sending an unparseable
       // end makes it NaN -- and once the unit has turned that into the string
       // `NaN days` neither the dialog's own non-finite blanking nor the
       // service's rounding can catch it, because both of them test numbers.
-      const withUnit = (value: number): string =>
-        isMeasured(value) ? `${defaultFormat(value)}${spanLabel}` : missingText();
+      const withUnit = (value: number): string => {
+        if (!isMeasured(value)) {
+          return missingText();
+        }
+        return this.unit === undefined ? defaultFormat(value) : this.withUnit(value);
+      };
 
       const from = MathUtil.safeMin(intervals.map(point => Number(point.start)));
       const to = MathUtil.safeMax(intervals.map(point => Number(point.end)));
@@ -576,9 +616,13 @@ export class GanttTrace extends AbstractTrace {
     // The unit belongs in the header rather than in every cell of the column:
     // a length is the one number here that is unit-bearing by definition, and
     // the announcement never says it without one.
-    const lengthHeader = this.unit === undefined
+    // A length in milliseconds names its own unit in every cell, since one
+    // task lasts hours and the next days.
+    const lengthHeader = this.unit === undefined || this.inMilliseconds
       ? t('model.asideLength')
-      : t('model.ganttLengthHeader', { unit: this.unit });
+      : t('model.ganttLengthHeader', {
+          unit: this.timeUnit === undefined ? this.unit : t(this.timeUnit.name),
+        });
     const headers = [
       laneLabel,
       t('model.tableLabel'),
@@ -609,7 +653,9 @@ export class GanttTrace extends AbstractTrace {
             point.label ?? '',
             this.atTime(Number(point.start)),
             this.atTime(Number(point.end)),
-            this.lengths[index][column],
+            this.inMilliseconds && isMeasured(this.lengths[index][column])
+              ? durationText(this.lengths[index][column])
+              : this.lengths[index][column],
           ]),
     );
 
@@ -899,11 +945,12 @@ export class GanttTrace extends AbstractTrace {
       return [];
     }
 
+    const span = this.valueSpan;
     const targets: ExtremaTarget[] = [];
     const collect = (value: number, type: 'max' | 'min', name: string): void => {
       this.lengths.forEach((lane, row) => lane.forEach((length, col) => {
         const point = this.lanes[row]?.[col];
-        if (length !== value || point === undefined) {
+        if (!MathUtil.nearlyEqualInRange(length, value, span) || point === undefined) {
           return;
         }
         const where = point.label

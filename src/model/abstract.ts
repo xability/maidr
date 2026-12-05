@@ -21,6 +21,7 @@ import type {
 import type { Trace } from './plot';
 import { Orientation, TraceType } from '@type/grammar';
 import { chartTypeLabel, ownTypeGuide, ownTypeLabel } from '@util/chartTypeLabel';
+import { markOfPlacedCopy } from '@util/copyPlacement';
 import { FormatUtil } from '@util/format';
 import { t } from '@util/i18n';
 import {
@@ -85,6 +86,30 @@ export function chartGuide(type: TraceType): ChartGuide {
     purpose: t(`guide.${type}.purpose`),
     appearance: t(`guide.${type}.appearance`),
   };
+}
+
+/**
+ * How far down the page a highlight cell is drawn: the middle of its first
+ * mark's box, in screen pixels.
+ *
+ * @param cell - A highlight cell: one mark, or the marks of one point
+ * @returns The middle's y, or undefined for a cell with no mark, or a mark
+ *   with no box -- not laid out yet, or drawn as nothing
+ */
+function verticalCentre(cell: SVGElement[] | SVGElement | null | undefined): number | undefined {
+  const mark = Array.isArray(cell) ? cell[0] : cell;
+  if (!mark) {
+    return undefined;
+  }
+  const box = mark.getBoundingClientRect();
+  // The box of an element that is not laid out: one detached from the page,
+  // one under `display: none`, or any element in jsdom. A mark drawn at the
+  // very top with no size gives it too, and is read as nothing, which costs
+  // only the measurement of that one row.
+  if (box.top === 0 && box.width === 0 && box.height === 0) {
+    return undefined;
+  }
+  return box.top + box.height / 2;
 }
 
 /**
@@ -528,6 +553,200 @@ export abstract class AbstractTrace extends AbstractPlot<TraceState> implements 
   }
 
   /**
+   * What {@link firstCategoryOnTop} last read from the drawing, or `null`
+   * before it has read anything.
+   */
+  private measuredTopFirst: boolean | null = null;
+
+  /**
+   * Whether this trace's grid lists its categories as columns while the
+   * chart draws them one above another: a horizontal bar, dot, lollipop,
+   * funnel, dumbbell or forest chart. Its arrow keys are then turned to follow
+   * the drawing ({@link keyDirection}), as a horizontal box plot's already
+   * were: Up and Down move between the categories, and Left and Right along
+   * one, between the series, ends or sections drawn across it.
+   *
+   * @returns False here; true on the traces of that shape drawn on their side
+   */
+  protected get categoriesRunDown(): boolean {
+    return false;
+  }
+
+  /**
+   * Moves the way the key points on the drawing. See {@link categoriesRunDown}.
+   *
+   * @param direction - The key's direction
+   * @returns Whether the cursor moved
+   */
+  public override moveOnce(direction: MovableDirection): boolean {
+    return super.moveOnce(this.keyDirection(direction));
+  }
+
+  /**
+   * Control and an arrow, by the same rule as {@link moveOnce}: on a chart
+   * drawn on its side, Control + Up and Down go to the top and the bottom
+   * category, and Control + Left and Right to the first and the last series.
+   *
+   * @param direction - The key's direction
+   * @returns Whether the cursor moved
+   */
+  public override moveToExtreme(direction: MovableDirection): boolean {
+    return super.moveToExtreme(this.keyDirection(direction));
+  }
+
+  /**
+   * Movability by the same rule, so check-then-move (autoplay's idiom) agrees
+   * with the move it checks.
+   *
+   * @param target - A direction, or a cell
+   * @returns Whether the move is possible
+   */
+  public override isMovable(target: [number, number] | MovableDirection): boolean {
+    return super.isMovable(Array.isArray(target) ? target : this.keyDirection(target));
+  }
+
+  /**
+   * The rotor's lower and higher value search, Up: on a chart drawn on its
+   * side, along the categories toward the one drawn above, as Up moves.
+   * Elsewhere the rotor reads Up as Right.
+   *
+   * @param mode - Whether a lower or a higher value is sought
+   * @returns Whether the cursor moved
+   */
+  public override moveUpRotor(mode?: 'lower' | 'higher'): boolean {
+    if (!this.categoriesRunDown || mode === undefined) {
+      return super.moveUpRotor(mode);
+    }
+    return this.moveToNextCompareValue(this.firstCategoryOnTop() ? 'left' : 'right', mode);
+  }
+
+  /**
+   * The rotor's search, Down: toward the category drawn below. See
+   * {@link moveUpRotor}.
+   *
+   * @param mode - Whether a lower or a higher value is sought
+   * @returns Whether the cursor moved
+   */
+  public override moveDownRotor(mode?: 'lower' | 'higher'): boolean {
+    if (!this.categoriesRunDown || mode === undefined) {
+      return super.moveDownRotor(mode);
+    }
+    return this.moveToNextCompareValue(this.firstCategoryOnTop() ? 'right' : 'left', mode);
+  }
+
+  /**
+   * The rotor, Left: on a chart drawn on its side, the plain move along the
+   * category, as a horizontal box plot's rotor moves along its box. The
+   * search runs along the categories, which Up and Down walk there.
+   *
+   * @param mode - Whether a lower or a higher value is sought
+   * @returns Whether the cursor moved. False at the end of the category -- on
+   *   a chart of one series, always -- so the rotor says there is nothing
+   *   further that way; it reported true, and the rotor said nothing.
+   */
+  public override moveLeftRotor(mode?: 'lower' | 'higher'): boolean {
+    if (!this.categoriesRunDown) {
+      return super.moveLeftRotor(mode);
+    }
+    return this.moveOnce('BACKWARD');
+  }
+
+  /**
+   * The rotor, Right. See {@link moveLeftRotor}.
+   *
+   * @param mode - Whether a lower or a higher value is sought
+   * @returns Whether the cursor moved, false at the end of the category
+   */
+  public override moveRightRotor(mode?: 'lower' | 'higher'): boolean {
+    if (!this.categoriesRunDown) {
+      return super.moveRightRotor(mode);
+    }
+    return this.moveOnce('FORWARD');
+  }
+
+  /**
+   * The direction to move the grid for a key, which is the key's own except
+   * on a trace whose categories run down the page. There the grid's columns
+   * are drawn one above another and its rows across them, so Up and Down step
+   * the columns, toward the category drawn above or below, and Right and
+   * Left step the rows. On a horizontal bar chart Right and Left moved down
+   * and up the page between the bars, and Up and Down said there was no more
+   * data: the other way round from a horizontal box plot or violin.
+   *
+   * @param direction - The key's direction
+   * @returns The direction to move the grid in
+   */
+  protected keyDirection(direction: MovableDirection): MovableDirection {
+    if (!this.categoriesRunDown) {
+      return direction;
+    }
+    // `MovableDirection` is these four and no more, so the switch is
+    // exhaustive: a fifth member would leave a path returning nothing, which
+    // the declared return type fails the build on.
+    switch (direction) {
+      case 'UPWARD':
+        return this.firstCategoryOnTop() ? 'BACKWARD' : 'FORWARD';
+      case 'DOWNWARD':
+        return this.firstCategoryOnTop() ? 'FORWARD' : 'BACKWARD';
+      case 'FORWARD':
+        return 'UPWARD';
+      case 'BACKWARD':
+        return 'DOWNWARD';
+    }
+  }
+
+  /**
+   * Whether the first category is drawn above the last.
+   *
+   * Producers list a horizontal chart's categories both ways: matplotlib,
+   * ggplot2, base R and Plotly draw the first at the bottom, and Highcharts,
+   * ApexCharts, Vega-Lite, seaborn and most hand-drawn charts at the top. So
+   * it is measured, as a Gantt chart measures its lanes, from the marks the
+   * highlight holds: in the first row that has two, the first category's mark
+   * is above the last one's, or below it. Measured on every vertical key,
+   * an autoplay step included, rather than once. That is two boxes a key,
+   * however many categories the chart has: the two marks are found from the
+   * ends of the row, and the read forces at most the layout the highlight's
+   * move would cause before the next paint. An answer kept from the first key
+   * was kept from a chart not yet laid out, or one since re-rendered the
+   * other way round, and a cache would have to be cleared on every redraw and
+   * resize to avoid that.
+   *
+   * Where nothing can be measured now, the last measurement holds, so a
+   * chart hidden for a moment does not turn the keys round under the reader.
+   * Where nothing has ever been measured -- a chart drawn to a canvas, one
+   * with no highlight, one not laid out yet, or one category -- the layer's
+   * {@link MaidrLayer.firstCategory} says where the first is drawn. Without
+   * it, the first is taken to be at the bottom, as row 0 of a grid is, and Up
+   * moves to the next.
+   *
+   * @returns True when the first category is drawn at the top
+   */
+  protected firstCategoryOnTop(): boolean {
+    for (const row of this.highlightValues ?? []) {
+      let start = 0;
+      let end = row.length - 1;
+      while (start < end && !row[start]) {
+        start++;
+      }
+      while (end > start && !row[end]) {
+        end--;
+      }
+      if (start >= end) {
+        continue;
+      }
+      const first = verticalCentre(row[start]);
+      const last = verticalCentre(row[end]);
+      if (first === undefined || last === undefined || first === last) {
+        continue;
+      }
+      this.measuredTopFirst = first < last;
+      return this.measuredTopFirst;
+    }
+    return this.measuredTopFirst ?? (this.layer.firstCategory === 'top');
+  }
+
+  /**
    * The x axis's name, falling back to a generic one the layer authored none.
    *
    * A getter rather than a field set in the constructor: the fallback is a
@@ -575,11 +794,15 @@ export abstract class AbstractTrace extends AbstractPlot<TraceState> implements 
    * Null rather than the default format when nothing was declared, so a chart
    * nobody formatted reads as it did, which is the rule the table follows.
    *
+   * Taken from {@link FormatUtil.axisFormat}, as the announcements and the
+   * table take theirs, so a histogram's bin edges read with the same decimals
+   * in all three.
+   *
    * @param axis - The axis whose format to read
    * @returns The format, or null when the layer declared none
    */
   protected authoredFormat(axis: AxisType): FormatFunction | null {
-    const format = this.layer.axes?.[axis]?.format;
+    const format = FormatUtil.axisFormat(this.layer, axis);
     return format === undefined
       ? null
       : FormatUtil.wrapFormat(FormatUtil.resolveFormat(format));
@@ -805,6 +1028,15 @@ export abstract class AbstractTrace extends AbstractPlot<TraceState> implements 
           const marked = this.originalMarkedBy(element);
           if (marked !== null) {
             elements.push(marked);
+            continue;
+          }
+
+          // A clone its chart's adapter placed away from its mark, after the
+          // chart's own groups, is paired through the record kept when it was
+          // placed: its previous sibling is whatever was placed before it.
+          const placed = markOfPlacedCopy(element);
+          if (placed !== null) {
+            elements.push(placed as SVGElement);
             continue;
           }
 
@@ -1064,6 +1296,33 @@ export abstract class AbstractTrace extends AbstractPlot<TraceState> implements 
   }
 
   /**
+   * How far the layer's measured values spread: its largest less its
+   * smallest, or 0 with fewer than two. The scale at which `[`, `]` and the
+   * Go To dialog read two values as one extreme
+   * (`MathUtil.nearlyEqualInRange`).
+   *
+   * Read from {@link values}, the numbers the layer is sounded and brailled
+   * from; a trace whose extrema rank something else says so by overriding it.
+   *
+   * @returns The span, never negative
+   */
+  public get valueSpan(): number {
+    let min = Infinity;
+    let max = -Infinity;
+    for (const row of this.values) {
+      for (const cell of row) {
+        for (const value of Array.isArray(cell) ? cell : [cell]) {
+          if (typeof value === 'number' && Number.isFinite(value)) {
+            min = Math.min(min, value);
+            max = Math.max(max, value);
+          }
+        }
+      }
+    }
+    return max > min ? max - min : 0;
+  }
+
+  /**
    * Base implementation for navigateToExtrema
    * Subclasses must override to provide actual implementation
    * @param _target The extrema target to navigate to
@@ -1274,9 +1533,15 @@ export abstract class AbstractTrace extends AbstractPlot<TraceState> implements 
    * which the refusal says after it says there is nothing to go to. Null
    * where the layer has extrema, or has none only because of its data.
    *
+   * Asked with the extreme a bracket key wants, a layer that has one of the
+   * two by design and not the other can say why for the one it lacks, as a
+   * ROC curve does for `[`. `G`, which lists both, asks without one.
+   *
+   * @param _extreme - The extreme `[` (`'min'`) or `]` (`'max'`) asked for,
+   *   or nothing for the layer as a whole
    * @returns The reason, or null
    */
-  public noExtremaReason(): string | null {
+  public noExtremaReason(_extreme?: 'min' | 'max'): string | null {
     return null;
   }
 
@@ -1376,6 +1641,52 @@ export abstract class AbstractTrace extends AbstractPlot<TraceState> implements 
     const isAt = (point: unknown): boolean =>
       typeof point === 'object' && point !== null && (point as { x?: unknown }).x === xValue;
     return points.some(row => (Array.isArray(row) ? row.some(isAt) : isAt(row)));
+  }
+
+  /**
+   * How this layer's x axis writes an x: through the format the layer
+   * declares for it, or null where it declares none.
+   *
+   * A layer switch carries a number this way to a layer that holds the same
+   * place as text (see `Subplot.carriedXValue`).
+   *
+   * @param xValue - An x of this layer's
+   * @returns Its reading, or null
+   */
+  public xReading(xValue: XValue): string | null {
+    const format = this.authoredFormat('x');
+    return format === null ? null : format(xValue);
+  }
+
+  /**
+   * The x of this layer's that its axis writes as `reading`: the first in
+   * the order the points are held, or null where the layer declares no x
+   * format or none of its x reads that way.
+   *
+   * A layer switch carries text this way to a layer that holds the same
+   * place as a number its axis formats (see `Subplot.carriedXValue`).
+   *
+   * @param reading - The text another layer holds the place as
+   * @returns The x, or null
+   */
+  public xValueReadAs(reading: string): XValue | null {
+    const format = this.authoredFormat('x');
+    if (format === null || !this.hasPointsArray()) {
+      return null;
+    }
+    const points = this.getPointsArray();
+    if (!this.isValidPointsArray(points)) {
+      return null;
+    }
+    for (const row of points) {
+      for (const point of Array.isArray(row) ? row : [row]) {
+        const x = typeof point === 'object' && point !== null ? (point as { x?: unknown }).x : undefined;
+        if ((typeof x === 'number' || typeof x === 'string') && format(x) === reading) {
+          return x;
+        }
+      }
+    }
+    return null;
   }
 
   /**

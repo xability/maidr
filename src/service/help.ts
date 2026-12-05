@@ -121,6 +121,7 @@ const SECTION_ORDER: Readonly<Record<Exclude<HelpSectionId, 'other'>, readonly s
     'TACTILE_ZOOM_IN',
     'TACTILE_ZOOM_OUT',
     'TACTILE_RESET_ZOOM',
+    'TOGGLE_TACTILE_CONNECTION',
   ],
 };
 

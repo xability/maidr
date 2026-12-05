@@ -20,6 +20,7 @@
 
 import type { FieldRef, MaidrTraceDeclaration, ManhattanDeclaration, PercentileBandDeclaration, PrCurveDeclaration, ScatterDeclaration, VolcanoDeclaration } from '../../type/declaration';
 import type {
+  AxisFormat,
   BarPoint,
   BoxPoint,
   CandlestickPoint,
@@ -60,6 +61,7 @@ import type {
 import type { DeclarationContext } from '../shared/traceDeclaration';
 import type { ChartJsChart, ChartJsDataset, ChartJsDataValue, ChartJsGeoValue, ChartJsGraphValue, ChartJsParsedValue, ChartJsPointValue, ChartJsRangeBound, ChartJsSankeyValue, ChartJsTreemapValue, MaidrPluginOptions } from './types';
 import { Orientation, TraceType } from '../../type/grammar';
+import { readTimesOfDay } from '../shared/timeOfDay';
 import { resolveFieldRef, validateDeclaration, warnUnresolvedRef } from '../shared/traceDeclaration';
 import { isJoinedSets } from '../shared/venn';
 
@@ -132,7 +134,7 @@ export function extractChartData(
       maidr: {
         id: `maidr-chartjs-${chart.canvas.id || 'chart'}-${nextId++}`,
         ...titled,
-        subplots: paneled.subplots,
+        subplots: readTimesOfDay(paneled.subplots),
         ...(onNavigate ? { onNavigate } : {}),
       },
       layerDatasetIndices: paneled.layerDatasetIndices,
@@ -146,7 +148,7 @@ export function extractChartData(
     maidr: {
       id: `maidr-chartjs-${chart.canvas.id || 'chart'}-${nextId++}`,
       ...titled,
-      subplots: [[{ layers }]],
+      subplots: readTimesOfDay([[{ layers }]]),
       ...(onNavigate ? { onNavigate } : {}),
     },
     layerDatasetIndices: singleSubplotDatasetIndices(chart, layers, localDatasets),
@@ -446,8 +448,8 @@ function extractPanelSubplots(
 
   // y-stacks become N rows × 1 col with rows BOTTOM-FIRST (see
   // orderPanelsByGeometry): row 0 is the bottom panel, so the core's
-  // Up Arrow (row+1) moves visually up. Panel numbering consequently
-  // announces bottom-up ("Subplot 1" = bottom panel). x-stacks become
+  // Up Arrow (row+1) moves visually up. The core numbers the panels from
+  // the top all the same ("Subplot 1" = top panel). x-stacks become
   // 1 row × N cols in left-to-right reading order.
   const subplots = layout.axisKind === 'y'
     ? panelSubplots.map(subplot => [subplot])
@@ -656,13 +658,23 @@ function isCandlestickValue(v: ChartJsDataValue): v is { x: number | string; o: 
  * format as a `YYYY-MM-DD` date; otherwise pass through.
  *
  * The date is the one in the reader's own time zone, because that is the zone
- * Chart.js's date adapters draw a time scale in. `toISOString()` gave the UTC
- * date instead: a candle built at local midnight, as Luxon's `fromISO` builds
- * one, was announced a day early east of UTC.
+ * Chart.js's date adapters draw a time scale in unless they are told another.
+ * `toISOString()` gave the UTC date instead: a candle built at local midnight,
+ * as Luxon's `fromISO` builds one, was announced a day early east of UTC.
+ *
+ * @param value - The candle's x
+ * @param timeZone - The zone the scale's date adapter is told, when it is told one
+ * @returns The date, or the value as text when it is not an instant
  */
-function formatCandlestickValue(value: unknown): string {
+function formatCandlestickValue(value: unknown, timeZone?: string): string {
   if (typeof value === 'number' && Number.isFinite(value) && value > 1e11) {
     const date = new Date(value);
+    if (timeZone !== undefined) {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+        .formatToParts(date);
+      const part = (type: string): string => parts.find(p => p.type === type)?.value ?? '';
+      return `${part('year')}-${part('month')}-${part('day')}`;
+    }
     const month = String(date.getMonth() + 1).padStart(2, '0');
     const day = String(date.getDate()).padStart(2, '0');
     return `${date.getFullYear()}-${month}-${day}`;
@@ -1285,6 +1297,22 @@ export function drawnCategoryPositions(chart: ChartJsChart, count: number): numb
 }
 
 /**
+ * The keys a category layer drawn on its side carries: its orientation, and
+ * where its first category is drawn. A category axis on the left is drawn
+ * from the top, and every such layer here lists its categories in the order
+ * they are drawn ({@link drawnCategoryPositions}), so the first is the
+ * topmost whether or not the axis is reversed. MAIDR cannot measure a canvas
+ * to find that out, and without `firstCategory` took the first to be at the
+ * bottom: Up walked down the chart.
+ *
+ * @param isHorizontal - Whether the chart is drawn with `indexAxis: 'y'`
+ * @returns The keys, or none for an upright chart
+ */
+function sidewaysCategories(isHorizontal: boolean): Pick<MaidrLayer, 'orientation' | 'firstCategory'> {
+  return isHorizontal ? { orientation: Orientation.HORIZONTAL, firstCategory: 'top' } : {};
+}
+
+/**
  * Builds a one-value-per-category layer from a single dataset.
  *
  * Serves the mark variants that differ only in what is drawn at the category:
@@ -1321,7 +1349,7 @@ function singleDatasetToBarLayer(
     // layer switch announces it. It is never the layer's `title`, which
     // MAIDR reads as the chart's: that is `plugins.title`'s text.
     name: datasetName(dataset),
-    ...(isHorizontal ? { orientation: Orientation.HORIZONTAL } : {}),
+    ...sidewaysCategories(isHorizontal),
     axes: {
       x: { label: getAxisLabel(chart, 'x', pluginOptions) },
       y: { label: getAxisLabel(chart, 'y', pluginOptions) },
@@ -1364,7 +1392,7 @@ function extractSegmentedBarLayers(
     {
       id: '0',
       type: traceType,
-      ...(isHorizontal ? { orientation: Orientation.HORIZONTAL } : {}),
+      ...sidewaysCategories(isHorizontal),
       axes: {
         x: { label: getAxisLabel(chart, 'x', pluginOptions) },
         y: { label: getAxisLabel(chart, 'y', pluginOptions) },
@@ -1488,7 +1516,7 @@ function extractDumbbellLayer(
     id: '0',
     type: TraceType.DUMBBELL,
     name: datasetName(dataset),
-    ...(isHorizontal ? { orientation: Orientation.HORIZONTAL } : {}),
+    ...sidewaysCategories(isHorizontal),
     axes: {
       x: { label: getAxisLabel(chart, 'x', pluginOptions) },
       y: { label: getAxisLabel(chart, 'y', pluginOptions) },
@@ -1583,6 +1611,55 @@ function isTimeScale(chart: ChartJsChart, axisId: string): boolean {
   return type === 'time' || type === 'timeseries';
 }
 
+/** The names Luxon gives the reader's own zone. */
+const READERS_ZONE = new Set(['local', 'system', 'default']);
+
+/**
+ * The time zone a time scale is drawn in, when its date adapter is told one:
+ * `adapters.date.zone`, which is the Luxon adapter's option. The other
+ * adapters draw in the reader's own zone and ignore the option, so a chart
+ * that sets it for one of them is read in a zone it is not drawn in; the
+ * chart's options do not say which adapter is loaded.
+ *
+ * @param chart - The chart
+ * @param axisId - The time scale
+ * @returns A zone a date can be written in, or `undefined` for the reader's
+ */
+function timeScaleZone(chart: ChartJsChart, axisId: string): string | undefined {
+  const option = chart.options.scales?.[axisId]?.adapters?.date?.zone;
+  // Luxon takes a name or one of its own `Zone` objects, which carry theirs.
+  const name = typeof option === 'object' && option !== null ? (option as { name?: unknown }).name : option;
+  if (typeof name !== 'string' || READERS_ZONE.has(name.toLowerCase())) {
+    return undefined;
+  }
+  // Luxon writes a fixed offset as "UTC+3" or "UTC-5:30"; `Intl` as "+03:00".
+  const offset = /^utc([+-])(\d{1,2})(?::(\d{2}))?$/i.exec(name);
+  const zone = offset ? `${offset[1]}${offset[2].padStart(2, '0')}:${offset[3] ?? '00'}` : name;
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone;
+  } catch {
+    warn(
+      `the time scale "${axisId}" is drawn in the zone "${name}", which this browser cannot write a date in; `
+      + 'its dates are announced in the reader\'s own zone.',
+    );
+    return undefined;
+  }
+}
+
+/**
+ * The format a time scale's instants are announced in: a date, in the zone
+ * the scale draws them in. Read in the reader's own zone, a chart drawn in
+ * UTC announced each midnight as the day before anywhere west of Greenwich.
+ *
+ * @param chart - The chart
+ * @param axisId - The time scale
+ * @returns The format
+ */
+function timeScaleFormat(chart: ChartJsChart, axisId: string): AxisFormat {
+  const timeZone = timeScaleZone(chart, axisId);
+  return timeZone === undefined ? { type: 'date' } : { type: 'date', dateOptions: { timeZone } };
+}
+
 function extractGanttLayer(
   chart: ChartJsChart,
   pluginOptions?: MaidrPluginOptions,
@@ -1641,7 +1718,7 @@ function extractGanttLayer(
   // carries a date format that renders both ends of the span.
   const intervalAxis = {
     label: getAxisLabel(chart, valueAxis, pluginOptions),
-    ...(isTimeScale(chart, valueAxis) ? { format: { type: 'date' as const } } : {}),
+    ...(isTimeScale(chart, valueAxis) ? { format: timeScaleFormat(chart, valueAxis) } : {}),
   };
   const laneAxis = { label: getAxisLabel(chart, isHorizontal ? 'y' : 'x', pluginOptions) };
 
@@ -2486,15 +2563,29 @@ function extractLineLayers(
   // categorical case is unaffected: a label, where there is one, still names
   // the position.
   const continuousX = categoryAxis(chart) === 'x' && !isCategoryScale(chart, 'x');
+  // A time scale parses its coordinates to epoch milliseconds, and one
+  // announced raw says nothing a reader can place -- so the axis names the
+  // rendering, as a Gantt's interval axis does.
+  const timeFormat = continuousX && isTimeScale(chart, 'x') ? timeScaleFormat(chart, 'x') : undefined;
+  // A date adapter told a zone reads a date written without one in that
+  // zone ("2024-01-15T09:00" is nine in the morning there), and the date
+  // format would read the same text in the reader's. So on such a scale a
+  // point is named by the instant Chart.js parsed it to, which is where it
+  // is drawn.
+  const zoned = timeFormat?.dateOptions?.timeZone !== undefined;
   const linePoints = (dataset: ChartJsDataset, dsIdx: number): LinePoint[] => {
     const points: LinePoint[] = [];
+    const parsed = zoned ? chart.getDatasetMeta(dsIdx)?._parsed ?? [] : [];
     for (const i of drawnCategoryPositions(chart, dataset.data.length)) {
       const value = dataset.data[i];
       const num = toFiniteNumber(value);
       if (num === null)
         continue;
+      const instant = parsed[i]?.x;
       points.push({
-        x: labels[i] ?? (continuousX && isPointValue(value) ? value.x : i),
+        x: typeof instant === 'number' && Number.isFinite(instant)
+          ? instant
+          : labels[i] ?? (continuousX && isPointValue(value) ? value.x : i),
         y: num,
         z: dataset.label ?? `Line ${dsIdx + 1}`,
       });
@@ -2527,10 +2618,7 @@ function extractLineLayers(
   const axes = {
     x: {
       label: getAxisLabel(chart, 'x', pluginOptions),
-      // A time scale parses its coordinates to epoch milliseconds, and one
-      // announced raw says nothing a reader can place -- so the axis names
-      // the rendering, as a Gantt's interval axis does.
-      ...(continuousX && isTimeScale(chart, 'x') ? { format: { type: 'date' as const } } : {}),
+      ...(timeFormat ? { format: timeFormat } : {}),
     },
     y: { label: getAxisLabel(chart, 'y', pluginOptions) },
   };
@@ -2861,6 +2949,28 @@ function pointText(
   return undefined;
 }
 
+/**
+ * Where a point sits on a time scale, in epoch milliseconds.
+ *
+ * Chart.js has already parsed the coordinate, whatever it was written as: a
+ * number, a `Date`, or a string its date adapter reads, in the scale's zone
+ * when it is told one. Where there is no parse to read, a `Date` or a string
+ * the browser can read is its instant, and anything else is left as it is.
+ *
+ * @param parsed - What Chart.js parsed the coordinate to
+ * @param written - The coordinate as the dataset holds it
+ * @returns The instant
+ */
+function instantOf(parsed: number | undefined, written: unknown): number {
+  if (typeof parsed === 'number' && Number.isFinite(parsed)) {
+    return parsed;
+  }
+  const instant = written instanceof Date
+    ? written.valueOf()
+    : typeof written === 'string' ? Date.parse(written) : Number.NaN;
+  return Number.isFinite(instant) ? instant : written as number;
+}
+
 function extractScatterLayers(
   chart: ChartJsChart,
   declarations: DatasetDeclarations,
@@ -2868,11 +2978,23 @@ function extractScatterLayers(
   datasetIndices?: LocalDatasetIndices,
 ): MaidrLayer[] {
   const chartWide = chartWidePointDeclaration(pluginOptions);
+  // A time scale plots instants, and one announced as the number it is drawn
+  // at ("When is 1,705,330,800,000") says nothing a reader can place. Such an
+  // axis is read as a date, as a line's is.
+  const timeFormats = {
+    x: isTimeScale(chart, 'x') ? timeScaleFormat(chart, 'x') : undefined,
+    y: isTimeScale(chart, 'y') ? timeScaleFormat(chart, 'y') : undefined,
+  };
+  const timed = { x: timeFormats.x !== undefined, y: timeFormats.y !== undefined };
   return groupPointDatasets(chart, declarations, chartWide).map((group) => {
     const declaration = group.declaration;
     const named = namedPoints(declaration);
     const points = group.indices.flatMap(index =>
-      datasetToScatterPoints(chart.data.datasets[index], named));
+      datasetToScatterPoints(
+        chart.data.datasets[index],
+        named,
+        timed.x || timed.y ? { ...timed, parsed: chart.getDatasetMeta(index)?._parsed ?? [] } : undefined,
+      ));
     reportPointGaps(chart, group, points);
 
     const id = String(group.index);
@@ -2893,8 +3015,8 @@ function extractScatterLayers(
       ...(declaration?.title !== undefined ? { title: declaration.title } : {}),
       ...(name !== undefined ? { name } : {}),
       axes: {
-        x: { label: getAxisLabel(chart, 'x', pluginOptions) },
-        y: { label: getAxisLabel(chart, 'y', pluginOptions) },
+        x: { label: getAxisLabel(chart, 'x', pluginOptions), ...(timeFormats.x ? { format: timeFormats.x } : {}) },
+        y: { label: getAxisLabel(chart, 'y', pluginOptions), ...(timeFormats.y ? { format: timeFormats.y } : {}) },
         // Only when a radius was actually carried. This serves plain scatter
         // too, and a `z` axis on a chart with no third variable would announce
         // a label for something that is not there.
@@ -2969,20 +3091,27 @@ function reportPointGaps(
  *
  * @param dataset - The dataset to read
  * @param declaration - The layer's declaration, when its points carry an identity
+ * @param time - Which axes are time scales, and what Chart.js parsed the dataset to
+ * @param time.x - Whether the x axis is a time scale
+ * @param time.y - Whether the y axis is a time scale
+ * @param time.parsed - What Chart.js parsed each entry of the dataset to
  * @returns The dataset's points, gaps and non-point entries dropped
  */
 function datasetToScatterPoints(
   dataset: ChartJsDataset,
   declaration?: NamedPointDeclaration,
+  time?: { x: boolean; y: boolean; parsed: readonly ChartJsParsedValue[] },
 ): ScatterPoint[] {
   const points: ScatterPoint[] = [];
-  for (const point of dataset.data) {
+  for (const [index, point] of dataset.data.entries()) {
     if (!isPointValue(point))
       continue;
 
+    const x = time?.x ? instantOf(time.parsed[index]?.x, point.x) : point.x;
+    const y = time?.y ? instantOf(time.parsed[index]?.y, point.y) : point.y;
     const position: ScatterPoint = typeof point.r === 'number'
-      ? { x: point.x, y: point.y, z: point.r }
-      : { x: point.x, y: point.y };
+      ? { x, y, z: point.r }
+      : { x, y };
     if (declaration === undefined) {
       points.push(position);
       continue;
@@ -3362,7 +3491,12 @@ function extractErrorBarLayers(
       ...(chart.data.datasets.length === 1 && chart.data.datasets[0]?.label !== undefined
         ? { name: datasetName(chart.data.datasets[0]) }
         : {}),
-      ...(isHorizontal ? { orientation: Orientation.HORIZONTAL } : {}),
+      // Named categories are drawn from the top, as every sideways layer's
+      // are. A scatter's positions are numbers on a value axis, where the
+      // first one written can be drawn anywhere, so nothing is said.
+      ...(labels.length > 0
+        ? sidewaysCategories(isHorizontal)
+        : isHorizontal ? { orientation: Orientation.HORIZONTAL } : {}),
       axes: {
         x: { label: getAxisLabel(chart, 'x', pluginOptions) },
         y: { label: getAxisLabel(chart, 'y', pluginOptions) },
@@ -3587,12 +3721,13 @@ function extractCandlestickLayers(
   pluginOptions?: MaidrPluginOptions,
 ): MaidrLayer[] {
   const candlestickData: CandlestickPoint[] = [];
+  const timeZone = timeScaleZone(chart, 'x');
 
   for (const dataset of chart.data.datasets) {
     for (const point of dataset.data) {
       if (isCandlestickValue(point)) {
         candlestickData.push({
-          value: formatCandlestickValue(point.x),
+          value: formatCandlestickValue(point.x, timeZone),
           open: point.o,
           high: point.h,
           low: point.l,

@@ -731,6 +731,8 @@ function describeChart(
 const OPENS_DIALOG = 'opens a dialog only the reader can operate';
 /** Why an agent cannot run a command that opens a text field. */
 const OPENS_FIELD = 'opens a text field only the reader can operate';
+/** Why an agent cannot connect or disconnect a tactile display. */
+const OPENS_DEVICE_PICKER = 'opens the browser\'s device picker or a dialog, which only the reader can operate';
 /** Why an agent cannot run a command that starts a two-key shortcut. */
 const STARTS_CHORD = 'starts a two-key shortcut only the reader can finish';
 
@@ -809,6 +811,7 @@ export const AGENT_COMMANDS: readonly AgentCommand[] = [
   { id: 'tactile_zoom_in', key: 'TACTILE_ZOOM_IN' },
   { id: 'tactile_zoom_out', key: 'TACTILE_ZOOM_OUT' },
   { id: 'tactile_reset_zoom', key: 'TACTILE_RESET_ZOOM' },
+  { id: 'toggle_tactile_connection', key: 'TOGGLE_TACTILE_CONNECTION', reason: OPENS_DEVICE_PICKER },
 ];
 
 /** The commands, by the id an agent names them with. */

@@ -63,9 +63,10 @@ import type { RechartsAdapterConfig, RechartsChartType, RechartsLayerConfig, Rec
 import { toCategoryShares } from '@adapters/shared/normalize';
 import { clockFromCounterclockwiseOf3, pieGeometry } from '@adapters/shared/pieGeometry';
 import { cssEscape } from '@adapters/shared/selectorUtil';
+import { readTimesOfDay } from '@adapters/shared/timeOfDay';
 import { resolveFieldRef, validateDeclaration } from '@adapters/shared/traceDeclaration';
 import { Orientation, TraceType } from '@type/grammar';
-import { getPanelClassSelector, getRechartsSelector, reversedBarSelectors, ridgeSelectors, seriesDotSelectors } from './selectors';
+import { boxenBoxSelectors, getPanelClassSelector, getRechartsSelector, reversedBarSelectors, ridgeSelectors, seriesDotSelectors } from './selectors';
 
 /**
  * What a layer carries when its marks run opposite to its payload.
@@ -98,7 +99,8 @@ export function convertRechartsToMaidr(config: RechartsAdapterConfig): Maidr {
     title: config.title,
     subtitle: config.subtitle,
     caption: config.caption,
-    subplots: [[subplot]],
+    // Instants less than a day apart are told apart by their time of day.
+    subplots: readTimesOfDay([[subplot]]),
   };
 }
 
@@ -165,7 +167,7 @@ function buildSubplotMaidr(config: RechartsAdapterConfig): Maidr {
     title: config.title,
     subtitle: config.subtitle,
     caption: config.caption,
-    subplots,
+    subplots: readTimesOfDay(subplots),
   };
 }
 
@@ -206,6 +208,8 @@ function buildPanelSubplot(
     // Declared, never read off the panels' axes (see `MaidrRecharts`), so a
     // grid of bump charts says it once for all of them.
     firstPlace: config.firstPlace,
+    // Declared for the grid, as `firstPlace` is: the panels' axes are not read.
+    timeAxis: config.timeAxis,
     // Each panel's own axis, not the grid's: a panel draws its own chart, so
     // one verdict for all of them would read the first panel's axis onto every
     // other (#1017).
@@ -260,10 +264,110 @@ function buildPanelSubplot(
  *                     panel's container (subplot mode only)
  */
 function buildLayers(config: RechartsAdapterConfig, panelScope?: string): MaidrLayer[] {
-  if (config.layers) {
-    return buildComposedLayers(config, panelScope);
+  const { rows, dated } = withInstants(config.data, config.xKey);
+  const read = rows === config.data ? config : { ...config, data: rows };
+  const layers = read.layers
+    ? buildComposedLayers(read, panelScope)
+    : buildSimpleLayers(read, panelScope);
+  return dated || config.timeAxis === true ? layers.map(withDateAxis) : layers;
+}
+
+/** Whether a value is a `Date` that names an instant. */
+function isInstant(value: unknown): value is Date {
+  return value instanceof Date && !Number.isNaN(value.getTime());
+}
+
+/**
+ * The rows with every `Date` as its instant, and whether `xKey` holds one in
+ * every row.
+ *
+ * A time series may give its times as `Date` objects, which Recharts places
+ * on a time scale as it places numbers. The builders read a position as a
+ * number or a name, so a line read every such point at 0, a scatter folded
+ * them into one point, and a bar announced each `Date`'s `toString()`.
+ *
+ * @param data - The rows the chart is drawn from
+ * @param xKey - The key the positions are under
+ * @returns The rows to read, and whether the positions are all dates
+ */
+function withInstants(
+  data: RechartsAdapterConfig['data'],
+  xKey: string | undefined,
+): { rows: RechartsAdapterConfig['data']; dated: boolean } {
+  if (!data || !data.some(row => Object.values(row ?? {}).some(isInstant)))
+    return { rows: data, dated: false };
+  // Recharts draws around a row that is missing, so one is handed on as it
+  // came and has no say in whether the positions are dates.
+  const rows = data.map(row => row == null
+    ? row
+    : Object.fromEntries(
+        Object.entries(row).map(([key, value]) => [key, isInstant(value) ? value.getTime() : value]),
+      ));
+  const dated = xKey !== undefined && data.every(row => row == null || isInstant(row[xKey]));
+  return { rows, dated };
+}
+
+/** The layers that place `xKey` along their `x`. */
+const PLACED_ALONG_X: ReadonlySet<TraceType> = new Set([
+  TraceType.LINE,
+  TraceType.STEP,
+  TraceType.AREA,
+  TraceType.STACKED_AREA,
+  TraceType.NORMALIZED_AREA,
+  TraceType.SCATTER,
+]);
+
+/** The layers that stand `xKey` on their category axis, which may be either. */
+const PLACED_ON_CATEGORY_AXIS: ReadonlySet<TraceType> = new Set([
+  TraceType.BAR,
+  TraceType.STACKED,
+  TraceType.DODGED,
+  TraceType.NORMALIZED,
+]);
+
+/**
+ * A layer whose positions are instants, with a date format on the axis that
+ * carries them. They are announced as dates in the reader's own time zone,
+ * which is where a time scale draws them.
+ *
+ * A layer of another type, one whose axis already has a format, and one whose
+ * positions are not all numbers are left as they were.
+ *
+ * @param layer - The layer as it was built
+ * @returns The same layer, its time axis formatted
+ */
+function withDateAxis(layer: MaidrLayer): MaidrLayer {
+  const key = PLACED_ALONG_X.has(layer.type)
+    ? 'x'
+    : PLACED_ON_CATEGORY_AXIS.has(layer.type)
+      ? (layer.orientation === Orientation.HORIZONTAL ? 'y' : 'x')
+      : undefined;
+  if (key === undefined || layer.axes?.[key]?.format !== undefined)
+    return layer;
+  const positions: unknown[] = [];
+  collectUnder(layer.data, key, positions);
+  if (positions.length === 0 || !positions.every(value => typeof value === 'number' && Number.isFinite(value)))
+    return layer;
+  return { ...layer, axes: { ...layer.axes, [key]: { ...layer.axes?.[key], format: { type: 'date' } } } };
+}
+
+/**
+ * Gathers every value a layer's data holds under a key, however deeply the
+ * points are nested.
+ *
+ * @param data - The layer's data, or any part of it
+ * @param key - The key
+ * @param found - Where the values are gathered
+ */
+function collectUnder(data: unknown, key: string, found: unknown[]): void {
+  if (Array.isArray(data)) {
+    data.forEach(item => collectUnder(item, key, found));
+    return;
   }
-  return buildSimpleLayers(config, panelScope);
+  if (data === null || typeof data !== 'object')
+    return;
+  if (key in data)
+    found.push((data as Record<string, unknown>)[key]);
 }
 
 /**
@@ -1370,10 +1474,13 @@ function groupIntoHexbinRows(bins: HexbinBin[]): HexbinBin[][] {
  * numbers are not all finite is dropped rather than announced as a quantile
  * the data never computed.
  *
- * No selector is generated. A rung is a rectangle rather than a distribution,
- * `BoxenTrace` wants exactly one element per distribution, and no class name
- * identifies the outermost rung — so a chart that wants highlighting puts a
- * `className` on that one `<Bar>` and passes it as `selectorOverride`.
+ * A distribution's boxes are one rectangle in each segment `<Bar>`, and no
+ * element holds them. Where every segment carries `boxClassName`, each
+ * distribution's row of the selector grid names its rectangles, so each stop
+ * outlines its own box (see `boxenBoxSelectors`); the row is the
+ * distribution's place in the data, which is its place in the chart's.
+ * Otherwise no selector is generated, and a chart that wants a highlight
+ * passes one as `selectorOverride`.
  */
 function buildBoxenLayer(
   data: Record<string, unknown>[],
@@ -1387,16 +1494,19 @@ function buildBoxenLayer(
   chartId?: string,
   panelScope?: string,
 ): MaidrLayer {
-  const { xKey: categoryKey, medianKey, levelsKey, lowerOutliersKey, upperOutliersKey } = boxenConfig ?? {};
+  const { xKey: categoryKey, medianKey, levelsKey, lowerOutliersKey, upperOutliersKey, boxClassName } = boxenConfig ?? {};
 
   const points: BoxenPoint[] = [];
-  for (const item of data) {
+  // Where each distribution kept is drawn among the chart's bars.
+  const places: number[] = [];
+  for (const [place, item] of data.entries()) {
     const median = toOptionalNumber(resolveFieldRef(item, medianKey, 'median'));
     // The median is the middle of the ladder and a navigable position in its
     // own right. A distribution without one has no centre to walk out from.
     if (median === undefined) {
       continue;
     }
+    places.push(place);
 
     const point: BoxenPoint = {
       z: toText(item[categoryKey ?? xKey]) ?? '',
@@ -1426,7 +1536,10 @@ function buildBoxenLayer(
   return {
     id: '0',
     type: TraceType.BOXEN,
-    selectors: selectorOverride ?? getRechartsSelector(chartType, undefined, chartId, panelScope),
+    selectors: selectorOverride
+      ?? (boxClassName === undefined
+        ? getRechartsSelector(chartType, undefined, chartId, panelScope)
+        : boxenBoxSelectors(boxClassName, places, chartId, panelScope)),
     orientation: resolved,
     axes: barAxes(xLabel, yLabel, resolved === Orientation.HORIZONTAL),
     data: points,
@@ -2589,6 +2702,18 @@ function layerOptions(
       const start = config.pieAngles?.startAngle ?? 0;
       const end = config.pieAngles?.endAngle ?? 360;
       return pieGeometry(clockFromCounterclockwiseOf3(start), end < start);
+    }
+    // A coxcomb is a `<Pie>` too, laid out on the same terms, but a polar
+    // area's `startAngle` is where its first spoke points -- the middle of
+    // its first wedge -- and the `<Pie>` names that wedge's edge. The wedges
+    // are equal, so the middle is half of one wedge's share of the sweep on,
+    // a sweep Recharts caps at a full turn.
+    case 'polar_area': {
+      const start = config.pieAngles?.startAngle ?? 0;
+      const end = config.pieAngles?.endAngle ?? 360;
+      const sweep = Math.sign(end - start) * Math.min(Math.abs(end - start), 360);
+      const wedges = Math.max(config.data?.length ?? 0, 1);
+      return pieGeometry(clockFromCounterclockwiseOf3(start + sweep / (2 * wedges)), end < start);
     }
     // A step and an area both carry the convention their riser is drawn with —
     // an area because `AreaTrace` reads `stepDirection` to reconcile the extra

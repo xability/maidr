@@ -72,6 +72,7 @@ export const keybinding = {
   'keybinding.toggleMonitorMode': 'मॉनिटर मोड चालू या बंद करें, लाइव चार्ट के लिए',
   'keybinding.toggleReviewMode': 'समीक्षा मोड चालू या बंद करें',
   'keybinding.toggleSonificationMode': 'सोनिफिकेशन मोड बदलें',
+  'keybinding.toggleTactileConnection': 'स्पर्श डिस्प्ले कनेक्ट या डिस्कनेक्ट करें',
   'keybinding.toggleTextMode': 'टेक्स्ट मोड बदलें',
   'keybinding.turnOffReferenceComparison': 'संदर्भ तुलना बंद करें',
   'keybinding.zoomInTactileDisplay': 'स्पर्श डिस्प्ले ज़ूम इन करें',

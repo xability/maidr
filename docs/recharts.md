@@ -76,8 +76,9 @@ function AccessibleBarChart() {
 | `xLabel` | `string` | No | X-axis label. |
 | `yLabel` | `string` | No | Y-axis label. |
 | `orientation` | `Orientation` | No | Bar orientation. Defaults to vertical. |
+| `timeAxis` | `boolean` | No | Whether `xKey`'s values are epoch milliseconds drawn on a time scale, to be announced as dates. Read off `<XAxis scale="time">` in `children` when not given (simple and composed mode only). See [Time series](#time-series). |
 | `stepDirection` | `StepDirection` | No | Which way a step curve's riser goes, for `step` and the area types. Read off the `<Line type>` / `<Area type>` in `children` when not given (simple and composed mode only). |
-| `pieAngles` | `RechartsPieAngles` | No | A `<Pie>`'s `startAngle` / `endAngle`, in Recharts' own degrees counterclockwise from 3 o'clock (defaults 0 and 360). Read off the `<Pie>` in `children` when not given (simple and composed mode only). MAIDR walks a pie clockwise, so the layer declares which way the wedges were laid out and where the ring begins, and the trace turns the walk round to match. |
+| `pieAngles` | `RechartsPieAngles` | No | A `<Pie>`'s `startAngle` / `endAngle`, in Recharts' own degrees counterclockwise from 3 o'clock (defaults 0 and 360). Read off the `<Pie>` in `children` when not given (simple and composed mode only). MAIDR walks a pie clockwise, so the layer declares which way the wedges were laid out and where the ring begins, and the trace turns the walk round to match. A `polar_area` coxcomb, also a `<Pie>`, is read the same way. |
 | `fillKeys` | `string[]` | No | Display names for series in stacked/dodged/normalized charts. Maps 1:1 with `yKeys`. |
 | `binConfig` | `HistogramBinConfig` | Histogram only | Bin range configuration for histograms. |
 | `flowConfig` | `FlowLinkConfig` | Alluvial only | Target key and the `nodes` half of the `<Sankey>` data. |
@@ -90,7 +91,7 @@ function AccessibleBarChart() {
 | `parallelConfig` | `ParallelAxesConfig` | Parallel only | The axes in draw order, naming the raw fields, and the observation's label key. |
 | `ridgelineConfig` | `RidgelineCurveConfig` | Ridgeline only | Group key, value key, and the density key — the density BEFORE the ridge offset. |
 | `hexbinConfig` | `HexbinLatticeConfig` | Hexbin | Bin centre, count and lattice row keys. |
-| `boxenConfig` | `BoxenLadderConfig` | Boxen | Median, ladder and outlier keys. |
+| `boxenConfig` | `BoxenLadderConfig` | Boxen | Median, ladder and outlier keys, and the class name the ladder's segments carry. |
 | `selectorOverride` | `string` | No | Custom CSS selector for SVG highlighting (see Advanced section). |
 
 ## Configuration Modes
@@ -138,6 +139,15 @@ Each layer's `name` is what Page Up and Page Down announce on reaching it ("Laye
 ### Subplot Mode (Multi-Panel)
 
 Use `subplots` when your figure is a grid of small multiples (faceted charts). See [Multi-Panel (Faceted) Charts](#multi-panel-faceted-charts) below.
+
+## Time series
+
+A chart whose positions are instants is announced in dates, in the reader's own time zone, which is where a time scale draws them: "1/15/2024", or "1/15/2024, 9:00 AM" when two points are less than a day apart.
+
+- **Epoch milliseconds on a time scale.** `<XAxis dataKey="t" type="number" scale="time" />` tells Recharts the numbers are instants, and `<MaidrRecharts>` reads it there. With the hook, or a scale function of your own, pass `timeAxis`. A `scale="utc"` axis is not read this way, since it draws in UTC and the dates here are written in the reader's zone.
+- **`Date` objects.** Rows that give `xKey` as `Date`s are read as dates without anything more.
+
+This holds for line, step, area and scatter charts and for the category axis of a bar chart. Without either, a number is announced as a number: a `tickFormatter` prints the axis and is not read. A gantt's intervals are a separate case and take epoch milliseconds only; see [Gantt](#gantt-chart-experimental).
 
 ## Supported Chart Types
 
@@ -715,7 +725,7 @@ const data = [
 
 Note which field goes where. The `<Pie dataKey>` is the constant that makes every wedge the same **angle**; `yKeys` names the measure, which is the **radius**. Point `yKeys` at the pie's `dataKey` and every spoke announces the same number.
 
-MAIDR reads this exactly as it reads a radar — the two differ in the mark, not in what a reader navigates — so each wedge is panned to its position around the circle. Highlighting targets the pie's sectors, and carries the pie's one caveat: Recharts draws no sector at all for a zero-value slice, and a count mismatch turns highlighting off for the layer while audio, text and braille still describe every spoke.
+MAIDR reads this exactly as it reads a radar — the two differ in the mark, not in what a reader navigates — so each wedge is panned to its position around the circle, and Right steps to the next wedge clockwise, as it does round a pie. The `<Pie>`'s `startAngle` and `endAngle` are read for that, as they are for a pie: left at Recharts' defaults, the wedges run counterclockwise from 3 o'clock, so Right starts at the last wedge, the first one clockwise of 3 o'clock, and ends at the first. Highlighting targets the pie's sectors, and carries the pie's one caveat: Recharts draws no sector at all for a zero-value slice, and a count mismatch turns highlighting off for the layer while audio, text and braille still describe every spoke.
 
 A `<RadialBarChart>` is **not** this chart. It puts the categories on concentric rings and encodes the value as the sweep angle, which is a different figure with a different reading.
 
@@ -935,7 +945,7 @@ const data = [
 
 The bounds are independently optional: a one-sided interval is a real chart, and a missing half is left off rather than defaulted to the estimate.
 
-Highlighting targets the whiskers, because the estimate's own mark may be a bar, a line dot or a scatter symbol depending on what you nested the `<ErrorBar>` in — pass the host's selector as `selectorOverride` to highlight that instead. Note that Recharts draws **no whisker at all** for a sample whose error value is zero or missing; MAIDR then sees fewer marks than samples and turns highlighting off for the layer rather than mis-aligning it.
+Highlighting targets the whiskers, because the estimate's own mark may be a bar, a line dot or a scatter symbol depending on what you nested the `<ErrorBar>` in — pass the host's selector as `selectorOverride` to highlight that instead. Each bound outlines its own cap of the whisker, the lower bound the cap at the low end and the upper bound the cap at the high end, and the estimate outlines the whole whisker. On a value axis drawn reversed (`<YAxis reversed>`, or `<XAxis reversed>` when the intervals run across the chart), or where the intervals cannot tell which way the axis grows — a single sample, or each interval inside the next — every section outlines the whole whisker instead. Note that Recharts draws **no whisker at all** for a sample whose error value is zero or missing; MAIDR then sees fewer marks than samples and turns highlighting off for the layer rather than mis-aligning it.
 
 #### Forest Plot [experimental]
 
@@ -977,6 +987,8 @@ const studies = [
 - The pooled summary is marked by `pooledKey` (a flag column) or `pooledIndex` (its row). It is not one more study, and announcing it as one invites a reader to count it among them.
 
 Row order is the drawn order, with the pooled row wherever the chart puts it. Keep the `orientation` horizontal: the rows are studies and the values run across.
+
+Highlighting targets the intervals, as it does on an error bar: each bound outlines its own cap of the `<ErrorBar>`, and the estimate outlines the whole interval. The scatter symbol, whose area is the weight, is not outlined. Pass its selector as `selectorOverride` to outline it instead, at every section.
 
 #### Alluvial and Sankey Diagrams [experimental]
 
@@ -1130,7 +1142,7 @@ const data = [
 
 The two names are the content of the comparison. Announced as "start" and "end", a chart of life expectancy in 1990 against 2020 tells a reader which dot they are on and not which year it is — which is the one thing the legend gives a sighted reader for free. MAIDR derives the change rather than taking it from the data, so a row that declined (Russia, above) is announced as a decrease without anything extra declared.
 
-Highlighting pairs one element with each **row**, not with each dot: a chart draws one connector per row, so both ends highlight the same element. A dumbbell drawn as a `<ScatterChart>` with two `<Scatter>`s draws two symbols per row instead and needs a `selectorOverride` naming the connector shape.
+Highlighting pairs one element with each **row**, not with each dot: a chart draws one connector per row, and each end is marked where its value is drawn on it. A dumbbell drawn as a `<ScatterChart>` with two `<Scatter>`s draws two symbols per row instead and needs a `selectorOverride` naming the connector shape.
 
 #### Gantt Chart [experimental]
 
@@ -1466,8 +1478,7 @@ const distributions = [
   data={distributions}
   chartType="boxen"
   xKey="region"
-  boxenConfig={{ upperOutliersKey: 'slow' }}
-  selectorOverride="#maidr-article-boxen-example .boxen-centre .recharts-rectangle"
+  boxenConfig={{ upperOutliersKey: 'slow', boxClassName: 'boxen-box' }}
   xLabel="Region"
   yLabel="Response time (ms)"
 >
@@ -1475,8 +1486,8 @@ const distributions = [
     <XAxis dataKey="region" />
     <YAxis />
     <Bar dataKey="base" stackId="ladder" fill="transparent" />
-    <Bar dataKey="seg0" stackId="ladder" fill="#dcdcf0" />
-    {/* ... one <Bar> per gap between consecutive ladder positions ... */}
+    <Bar dataKey="seg0" stackId="ladder" fill="#dcdcf0" className="boxen-box" />
+    {/* ... one <Bar className="boxen-box"> per gap between consecutive ladder positions ... */}
   </BarChart>
 </MaidrRecharts>
 ```
@@ -1487,7 +1498,7 @@ A rung whose three numbers are not all finite is dropped rather than announced a
 
 Name outliers only where the chart draws them. `lowerOutliersKey` and `upperOutliersKey` name the values beyond the deepest rung, and each is read out in the description and listed in its table. The stacked `<Bar>`s above draw none: `slow` is there to show the key, and a chart that declares it draws its points too, for instance as a `<Scatter>` in a `<ComposedChart>` whose axis reaches them. The boxen example draws no outliers and declares none.
 
-No highlight selector is generated. A rung is a rectangle and a distribution is not, and no class name says which rung is which — so a chart that wants highlighting puts a `className` on the single `<Bar>` that can stand for the whole distribution and passes it as `selectorOverride`, as above.
+Each position outlines the box it is read off. Give every segment `<Bar>` one class name, but not the transparent base, and pass it as `boxenConfig.boxClassName`, as above. A distribution's rectangles in those segments, stacked from the base, are its boxes, lowest value first, whichever way the axis runs. A rung outlines the box it is the outer edge of, and the median the box just above it. Declare the segments in the order they stack, and draw one bar per row of `data`, in the same order: a box is found by its row's place among the bars, so a chart whose rows differ from `data` outlines another region's boxes. A region whose segments draw any number of boxes other than one per gap of its ladder outlines its middle box at every stop. A segment of no height, where two positions share a value, draws no box. Without `boxClassName`, no selector is generated; a chart can pass `selectorOverride` instead, such as a `className` on a single segment for one highlight per region. A `selectorOverride` wins over `boxClassName`.
 
 ## Multi-Panel (Faceted) Charts
 

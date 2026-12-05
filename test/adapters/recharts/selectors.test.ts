@@ -1,4 +1,4 @@
-import { getRechartsSelector, seriesDotSelectors } from '@adapters/recharts/selectors';
+import { boxenBoxSelectors, getRechartsSelector, seriesDotSelectors } from '@adapters/recharts/selectors';
 
 describe('getRechartsSelector', () => {
   describe('single series (no seriesIndex)', () => {
@@ -57,12 +57,16 @@ describe('getRechartsSelector', () => {
       expect(getRechartsSelector('survival')).toBe('.recharts-line-dots .recharts-line-dot');
     });
 
-    it('returns scoped scatter symbol selector for volcano, manhattan and forest types', () => {
-      // The first two are literally scatters; a forest plot is a
-      // <ScatterChart> whose symbols carry the study weights.
+    it('returns scoped scatter symbol selector for volcano and manhattan types', () => {
+      // Both are literally scatters.
       expect(getRechartsSelector('volcano')).toBe('.recharts-scatter-symbol .recharts-symbols');
       expect(getRechartsSelector('manhattan')).toBe('.recharts-scatter-symbol .recharts-symbols');
-      expect(getRechartsSelector('forest')).toBe('.recharts-scatter-symbol .recharts-symbols');
+    });
+
+    it('targets a forest plot\'s intervals, so each bound is outlined as its own cap', () => {
+      // A forest plot is a <ScatterChart> with an <ErrorBar direction="x">.
+      // Its scatter symbol was the outline at both bounds, which lie outside it.
+      expect(getRechartsSelector('forest')).toBe('.recharts-errorBars .recharts-errorBar');
     });
 
     it('returns scoped trapezoid selector for funnel type', () => {
@@ -181,5 +185,20 @@ describe('seriesDotSelectors', () => {
 
   it('names nothing for a chart type that draws no dots', () => {
     expect(seriesDotSelectors('polar_area', ['a'], ['a'])).toBeUndefined();
+  });
+});
+
+describe('boxenBoxSelectors', () => {
+  it('names each distribution\'s rectangle in every segment carrying the class, one row each', () => {
+    expect(boxenBoxSelectors('boxen-box', [0, 2])).toEqual([
+      ['.boxen-box .recharts-bar-rectangle:nth-child(1) .recharts-rectangle'],
+      ['.boxen-box .recharts-bar-rectangle:nth-child(3) .recharts-rectangle'],
+    ]);
+  });
+
+  it('scopes each row to the chart and its panel, and escapes the class name', () => {
+    expect(boxenBoxSelectors('box:a', [0], 'chart', '.maidr-panel-0-1')).toEqual([
+      ['#maidr-article-chart .maidr-panel-0-1 .box\\:a .recharts-bar-rectangle:nth-child(1) .recharts-rectangle'],
+    ]);
   });
 });

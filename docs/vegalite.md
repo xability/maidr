@@ -85,6 +85,8 @@ The Vega-Lite adapter:
 
 Because Vega-Lite renders **asynchronously** through `vegaEmbed()`, the adapter must be called from inside the `vegaEmbed(...).then(...)` callback (or after `await vegaEmbed(...)`), once the SVG and the compiled view are both available.
 
+Vega-Lite names what a view compiles to after the view: a layer's marks are `layer_0_marks`, a concat child's panel is `concat_1_group`. A view that declares a `name` is compiled under that name instead, and so is everything inside it. Altair 6.1 names the view of a compound chart that carries its selection, so `alt.layer(points.interactive(), line)` draws its points under `view_<hash>_0_marks`. The adapter names the marks, panels and scales it reads the same way, so a named view is outlined and read like any other.
+
 ## Supported Chart Types
 
 ### Stable chart types
@@ -100,6 +102,7 @@ Because Vega-Lite renders **asynchronously** through `vegaEmbed()`, the adapter 
 | `line`, `trail`, `area` | `interpolate: 'step'`, `'step-before'`, `'step-after'` | Step | [vegalite-bindline.html](https://github.com/xability/maidr/blob/main/examples/vegalite-bindline.html) |
 | `line`, `trail` | a `regression` or `loess` transform | Smooth | — |
 | `point`, `circle`, `square`, `tick` | — | Scatter | [vegalite-bindscatter.html](https://github.com/xability/maidr/blob/main/examples/vegalite-bindscatter.html) |
+| `point`, `circle`, `square`, `tick` | a nominal or ordinal `color`/`fill` field | Scatter, a layer per colour group | — |
 | `rect` | — | Heatmap | [vegalite-bindheatmap.html](https://github.com/xability/maidr/blob/main/examples/vegalite-bindheatmap.html) |
 | `boxplot` | — | Box plot (vertical & horizontal) | [vegalite-bindbox.html](https://github.com/xability/maidr/blob/main/examples/vegalite-bindbox.html) |
 | `arc` | `theta` encoding | Pie (`mark.innerRadius` makes it a doughnut) | [vegalite-pie.html](https://github.com/xability/maidr/blob/main/examples/vegalite-pie.html) |
@@ -137,6 +140,8 @@ unchanged. The varying width is the one thing lost — a line point carries a
 coordinate pair and no thickness — which is a second encoding of something a
 reader already reaches by navigating.
 
+A scatter coloured by a nominal or ordinal field is read as one layer per colour group, so PageUp and PageDown move from group to group. The groups come in the order the legend lists them, which is the colour scale's domain on a compiled view. Each is named as the legend labels it, a null value as "null", and takes the legend's title as its z axis. Its points are outlined once `embed()` or `bindVegaLite()` has marked them in the drawn chart; a schema converted on its own with `vegaLiteToMaidr()` reads the groups without an outline. A colour along a continuous scale shades the points rather than grouping them, so that scatter stays one layer, as does one its spec declares with `usermeta.maidr`.
+
 An `arc` mark is only a pie when it has a `theta` encoding: `theta` is the channel carrying the slice magnitudes, and an `arc` without one has no values to sonify, announce, or take percentages of. Such a spec is left unbound rather than announced as a pie whose numbers MAIDR would have to invent. An `arc` whose `radius` reads a data field is a polar area instead, where the wedge's length is the magnitude and its angle only says which category it is.
 
 Two of these charts have no mark of their own in Vega-Lite and are authored as a pair of layers: a lollipop is a `rule` from the baseline plus its dots, and a dumbbell is a connector plus two dots per category (Vega-Lite's own "Ranged Dot Plot"). MAIDR collapses each pair into one trace, so the stem's magnitude and the gap between a pair are announced rather than dropped. The two ends of a dumbbell are named from the colour field — "1995" and "2000" rather than "start" and "end" — since those names are the whole content of the comparison. A `line` connector has to say what it joins, by naming the category in `detail` the way the Ranged Dot Plot does: a `line` under a dot layer without one is the ordinary line-with-markers idiom, and a two-series version of it would otherwise be read as a comparison of its two series.
@@ -149,13 +154,26 @@ An interquartile band drawn with its median is a third such pair: an `errorband`
 
 A `text` mark is read two ways, and which one applies is decided by what else is in the spec rather than by an option. On its own it is a labelled scatter — the countries-against-GDP figure — and both positional channels have to be continuous for that: a `text` on a categorical axis is a value written over a bar or into a heatmap cell, and the mark beside it already announces that number, so reading it as well would announce every count twice. Inside a `layer:`, a `text` layer whose `x` and `y` read the *same fields* as a sibling layer is that layer's labels: it is absorbed rather than read, and its `text` channel is handed to the layer it labels, which keeps its own trace type. The match is on the fields, not on the order of the layers or where the glyphs land. Only a scatter ends up carrying the names, since a scatter point is the one thing in the grammar that holds one — labels written over a bar or a line are handed over and ignored, leaving those layers' payloads unchanged. A `text` mark with no `text` channel has nothing to say either way: standing alone it is left unread, and over another layer it is still absorbed but adds no names.
 
-A layer can itself be a layered spec, as Altair's `alt.layer(bars + labels, target)` is: the bars and the labels on them layered once, and that layer layered again with the target line. Its layers are read as layers of the chart, each with the encoding and transforms of every layer above it, and highlighted under the classes Vega-Lite draws them with, `layer_0_layer_0_marks` for the first layer of the first. A `text` layer among them labels a sibling as at the top level. A lollipop, a dumbbell, a median band and a fan are paired only among the top-level layers, so inside a nested layer each of their marks is read on its own. [vegalite-nested-layer.html](https://github.com/xability/maidr/blob/main/examples/vegalite-nested-layer.html) draws one.
+A layer can itself be a layered spec, as Altair's `alt.layer(bars + labels, target)` is: the bars and the labels on them layered once, and that layer layered again with the target line. Its layers are read as layers of the chart, each with the encoding and transforms of every layer above it, and highlighted under the classes Vega-Lite draws them with, `layer_0_layer_0_marks` for the first layer of the first. A `text` layer among them labels a sibling as at the top level. A lollipop, a dumbbell, a median band and a fan are paired among them as among the top-level layers, and so are the layers of a concat child, of a facet's panel and of a repeated cell. [vegalite-nested-layer.html](https://github.com/xability/maidr/blob/main/examples/vegalite-nested-layer.html) draws one.
 
 A `geoshape` mark is the one mark that names itself: it draws geography and nothing else compiles to it, so a map needs no annotation to be recognised. It is only a *choropleth* once a value shades it, which is why a `color` or `fill` field is required — a `geoshape` with neither is the outline layer such a map is usually drawn on top of, carries no data, and is left unread rather than announced as a chart with no values.
 
 A ranged bar — gantt or waterfall — needs the axis opposite its two bounds typed in the spec as `nominal` or `ordinal`. A type Vega-Lite infers from the data is written down nowhere MAIDR can read it, and without one the bar reads as an ordinary bar whose magnitude is its lower bound alone, so MAIDR warns to the console when it sees a two-bound bar with an untyped category axis.
 
 Highlighting is withheld, rather than pointed at the wrong element, in two cases: an `errorband` draws every sample into a single `<path>`, and a gantt whose lanes are interleaved in the data cannot be sliced back apart in DOM order. Both still sonify and announce normally.
+
+### Dates and times
+
+A channel of `type: 'temporal'`, or one with a `timeUnit`, is announced in dates rather than as the epoch milliseconds Vega-Lite carries it as.
+
+- Without a time unit a value reads as a date ("1/15/2024"), with the time of day when two values are less than a day apart ("1/15/2024, 9:00 AM").
+- A time unit names the fields it keeps: `yearmonth` reads "Jan 2024", `yearmonthdate` "Jan 15, 2024", `month` "January", `day` "Monday", `hours` "9 AM". A unit with a part there is no date field for (a quarter, a week) reads as the whole date.
+- The date is written in the zone the axis is drawn in: the reader's own, or UTC on a `scale: { type: 'utc' }` or under a `utc…` time unit. Vega-Lite reads a date written without a time (`"2024-01-15"`) as midnight UTC and draws it in the reader's zone, so west of Greenwich it is drawn, and announced, on the evening before. Write the time as well (`"2024-01-15T00:00:00"`) or use a `utc` scale to keep the day.
+- A channel with a time unit is read from the unit's own column, where the mark is drawn: `x: month(date)` with `y: mean(price)` reads a point for each month, a box plot by month has a box for each month, named as the month, and `x: month(date)` with `color: year(date)` reads a line for each year, named as the year ("2012").
+- A gantt whose bars run between two times reads each as a date and its length as a span of time ("1/1/2024 through 1/5/2024, Length is 4 days").
+- A ridgeline whose rows are a temporal field names each ridge by its date, or by the fields of the row's time unit ("July").
+
+This needs the compiled view (`embed` and `bindVegaLite` pass it): the spec's own inline values are still text and are announced as written, a year (`"2024"`) included.
 
 ## Code Examples
 

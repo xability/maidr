@@ -61,6 +61,7 @@ import type {
   PolarSeries,
 } from './types';
 import { Orientation, PieDirection, TraceType } from '../../type/grammar';
+import { readTimesOfDay } from '../shared/timeOfDay';
 import { readDeclarationSlot, resolveFieldRef, warnUnresolvedRef, warnWrongConstruct } from '../shared/traceDeclaration';
 import {
   barGroupSelector,
@@ -118,7 +119,105 @@ export function extractPlotlyData(element: HTMLElement): Maidr | null {
     return null;
   }
 
-  return { id, title, subplots: subplotGrid };
+  // Instants less than a day apart are told apart by their time of day.
+  return { id, title, subplots: readTimesOfDay(subplotGrid) };
+}
+
+/** The layers whose `x` and `y` are both positions on the panel's axes. */
+const PLACED_ON_BOTH_AXES: ReadonlySet<TraceType> = new Set([
+  TraceType.LINE,
+  TraceType.STEP,
+  TraceType.AREA,
+  TraceType.STACKED_AREA,
+  TraceType.NORMALIZED_AREA,
+  TraceType.SCATTER,
+]);
+
+/**
+ * The layers that stand a category on one axis and measure along the other.
+ * Only the category is a position: on a date axis a bar's length is a span of
+ * time, not a date.
+ */
+const PLACED_ON_CATEGORY_AXIS: ReadonlySet<TraceType> = new Set([
+  TraceType.BAR,
+  TraceType.STACKED,
+  TraceType.DODGED,
+  TraceType.NORMALIZED,
+]);
+
+/**
+ * A layer, with the instants on its date axes announced as dates.
+ *
+ * A page written in JavaScript hands plotly its dates as `Date` objects as
+ * often as strings, and plotly also takes epoch milliseconds on an axis of
+ * `type: 'date'`. It draws both in the reader's own time zone. A string was
+ * announced as written ("2024-01-15 09:00"), but a `Date` as its `toString()`
+ * ("Mon Jan 15 2024 09:00:00 GMT-0600 (Central Standard Time)") and a number
+ * as itself ("1,705,330,800,000").
+ *
+ * Where every position a layer holds on a date axis is a `Date` or a number,
+ * the points carry the instants and the axis a date format. A layer with a
+ * date written as a string is left as it was.
+ *
+ * @param layer - The layer as its extractor built it
+ * @param group - The panel it is drawn on
+ * @param layout - The figure's layout
+ * @returns The same layer, its date axes formatted
+ */
+function withDateAxes(layer: MaidrLayer, group: SubplotGroup, layout: PlotlyFullLayout): MaidrLayer {
+  const keys: ('x' | 'y')[] = PLACED_ON_BOTH_AXES.has(layer.type)
+    ? ['x', 'y']
+    : PLACED_ON_CATEGORY_AXIS.has(layer.type)
+      ? [layer.orientation === Orientation.HORIZONTAL ? 'y' : 'x']
+      : [];
+  let axes = layer.axes;
+  for (const key of keys) {
+    const axis = getAxis(layout, key === 'x' ? group.xAxisId : group.yAxisId);
+    if (axis?.type !== 'date' || axes?.[key]?.format !== undefined)
+      continue;
+    const holders: Record<string, unknown>[] = [];
+    collectHolders(layer.data, key, holders);
+    const instants = holders.map(holder => instantOf(holder[key]));
+    if (instants.length === 0 || instants.includes(null))
+      continue;
+    holders.forEach((holder, index) => {
+      holder[key] = instants[index];
+    });
+    axes = { ...axes, [key]: { ...axes?.[key], format: { type: 'date' } } };
+  }
+  return axes === layer.axes ? layer : { ...layer, axes };
+}
+
+/**
+ * Gathers every object in a layer's data that holds a value under a key,
+ * however deeply the points are nested.
+ *
+ * @param data - The layer's data, or any part of it
+ * @param key - The key
+ * @param found - Where the objects are gathered
+ */
+function collectHolders(data: unknown, key: string, found: Record<string, unknown>[]): void {
+  if (Array.isArray(data)) {
+    data.forEach(item => collectHolders(item, key, found));
+    return;
+  }
+  if (data === null || typeof data !== 'object')
+    return;
+  const holder = data as Record<string, unknown>;
+  if (key in holder)
+    found.push(holder);
+}
+
+/**
+ * A position on a date axis as epoch milliseconds, when it is a `Date` or a
+ * number; `null` for anything else, a date written as a string among them.
+ *
+ * @param value - The position
+ * @returns The instant, or `null`
+ */
+function instantOf(value: unknown): number | null {
+  const instant = value instanceof Date ? value.getTime() : value;
+  return typeof instant === 'number' && Number.isFinite(instant) ? instant : null;
 }
 
 /**
@@ -718,7 +817,7 @@ function buildSubplotGrid(
   const panels: PanelEntry[] = [];
 
   for (const [, group] of subplotMap) {
-    const layers = buildSubplotLayers(group, layout, gd);
+    const layers = buildSubplotLayers(group, layout, gd).map(layer => withDateAxes(layer, group, layout));
     if (layers.length > 0) {
       panels.push({ group, subplot: { layers } });
     }
@@ -2237,6 +2336,9 @@ function ganttEnds(
   return { start, end: start + length };
 }
 
+/** A date with a time of day and no zone: `2024-01-05 09:00`, `2024-01-05T09:00:30.5`. */
+const ZONELESS_DATE_TIME = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
+
 /**
  * Parses an authored instant into milliseconds.
  *
@@ -2251,7 +2353,11 @@ function ganttInstant(value: number | string | undefined): number | null {
     return null;
   if (typeof value === 'number')
     return Number.isFinite(value) ? value : null;
-  const parsed = Date.parse(value);
+  // Plotly's axis counts a date that names no zone on UTC's clock, time of
+  // day included. `Date.parse` does that for a date alone and reads one with
+  // a time in the reader's zone, so the zone is named for it.
+  const text = ZONELESS_DATE_TIME.test(value) ? `${value.replace(' ', 'T')}Z` : value;
+  const parsed = Date.parse(text);
   return Number.isNaN(parsed) ? null : parsed;
 }
 
@@ -2384,11 +2490,16 @@ function extractGanttLayer(
   // Positions are scaled milliseconds, which no reader wants read out. The
   // format takes them back to the instant they name — as a date alone for a
   // schedule measured in days, where the time of day is always midnight.
+  //
+  // Written in UTC, because that is the clock plotly's date axis counts in:
+  // it places "2024-01-05" at midnight UTC and draws it as Jan 5 for every
+  // reader. Written in the reader's own zone, that was Jan 4 anywhere west
+  // of Greenwich.
   const rendered = scale?.unit === 'days' ? 'toLocaleDateString' : 'toLocaleString';
   const axes: MaidrLayer['axes'] = {
     x: {
       ...(xLabel ? { label: xLabel } : {}),
-      format: { function: `return new Date(value * ${scale?.ms ?? 1}).${rendered}();` },
+      format: { function: `return new Date(value * ${scale?.ms ?? 1}).${rendered}(undefined, { timeZone: 'UTC' });` },
     },
   };
   if (yLabel)

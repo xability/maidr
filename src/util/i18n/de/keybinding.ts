@@ -72,6 +72,7 @@ export const keybinding = {
   'keybinding.toggleMonitorMode': 'Überwachungsmodus umschalten (Live-Diagramme)',
   'keybinding.toggleReviewMode': 'Überprüfungsmodus umschalten',
   'keybinding.toggleSonificationMode': 'Sonifikationsmodus umschalten',
+  'keybinding.toggleTactileConnection': 'Taktiles Display verbinden oder trennen',
   'keybinding.toggleTextMode': 'Textmodus umschalten',
   'keybinding.turnOffReferenceComparison': 'Referenzvergleich ausschalten',
   'keybinding.zoomInTactileDisplay': 'Auf dem taktilen Display hineinzoomen',

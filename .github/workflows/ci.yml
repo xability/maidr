@@ -4,6 +4,11 @@ on:
   workflow_dispatch:
   pull_request:
 
+# Only the latest revision of each PR needs CI; manual runs stay independent.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
       contents: read
 
@@ -292,6 +297,42 @@ jobs:
 
       - name: Run unit tests
         run: npm test
+        # West of Greenwich, with daylight saving time, and named by no test,
+        # so a test that passes only in UTC fails here. See "Dates and time
+        # zones" in .claude/rules/testing.md.
+        env:
+          TZ: America/Denver
+
+  # The same suite on the other side of Greenwich. A date built at midnight
+  # UTC is the evening before in Denver and the same morning here, so a test
+  # that assumes the reader is behind UTC passes above and fails in this job.
+  # Kolkata is half an hour off the hour as well, which a test that rounds an
+  # offset to whole hours does not survive.
+  unit-test-east:
+    name: Unit Tests (east of Greenwich)
+    runs-on: ubuntu-latest
+    needs: [lint]
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+        env:
+          TZ: Asia/Kolkata
 
   type-check:
     name: Type Check

@@ -1,6 +1,8 @@
 import type { BoxSelector, CandlestickSelector, SegmentedPoint } from '@type/grammar';
+import type { StackLayout } from './stackLayout';
 import type { VictoryLayerInfo } from './types';
 import { Orientation } from '@type/grammar';
+import { stackInStep, stackLayout, stackReadByCategory } from './stackLayout';
 
 /**
  * Data-attribute prefix used to tag Victory-rendered SVG elements so that
@@ -163,8 +165,9 @@ export function clearTaggedElements(container: HTMLElement): void {
  *                     original single-panel attribute naming
  * @returns Whatever names this layer's marks: one CSS selector for a series
  *          the model can walk positionally, a `string[]` when the marks have
- *          to be named one by one, a `string[][]` grid naming each segment of
- *          a stack, or the structured selector a box or a candle needs.
+ *          to be named one by one, a `[series][category]` grid naming each
+ *          segment of a stack (null where a point is drawn no bar), or the
+ *          structured selector a box or a candle needs.
  *          `undefined` if the elements could not be matched, in which case
  *          highlighting degrades gracefully.
  */
@@ -175,7 +178,7 @@ export function tagLayerElements(
   claimed: Set<Element>,
   scope: string,
   panelIndex: number | null = null,
-): string | string[] | string[][] | BoxSelector[] | CandlestickSelector | undefined {
+): string | string[] | (string | null)[][] | BoxSelector[] | CandlestickSelector | undefined {
   const attrName = victoryAttr(panelIndex, String(layerIndex));
   const { victoryType, data } = layer;
 
@@ -238,22 +241,45 @@ function tagDiscreteElements(
   attrName: string,
   claimed: Set<Element>,
   scope: string,
-): string | string[] | string[][] | undefined {
+): string | string[] | (string | null)[][] | undefined {
   const candidates = Array.from(
     svg.querySelectorAll('path[role="presentation"]'),
   ).filter(el => !claimed.has(el) && !isMaidrOwned(el));
 
-  // Victory renders exactly one element per data point.
-  // Take the first `dataCount` unclaimed elements.
-  const matched = candidates.slice(0, layer.dataCount);
-
-  if (matched.length !== layer.dataCount) {
+  // Victory renders one element per data point, except in a stack, which
+  // draws every series out to the categories of all of them. Take the first
+  // that many unclaimed elements -- or, in a stack with children that draw
+  // none of its series, the bars of the children that draw them.
+  const stack = layer.data.kind === 'segmented' ? stackLayout(layer.data.points) : null;
+  if (layer.data.kind === 'segmented' && stack === null) {
     return undefined;
   }
-  if (layer.data.kind === 'segmented' && !stackPairsWithBars(layer.data.points, matched.length)) {
+  const count = stack ? stack.slots.length * stack.categories.length : layer.dataCount;
+  const byChild = stack && layer.stackDraws ? stackBarsByChild(candidates, layer.stackDraws, stack) : undefined;
+  if (byChild === null) {
+    return undefined;
+  }
+  const matched = byChild ? byChild.series.flatMap(bars => bars ?? []) : candidates.slice(0, count);
+
+  if (!byChild && matched.length !== count) {
+    return undefined;
+  }
+  const seriesBars = stack ? byChild?.series ?? barsInTurn(matched, stack) : null;
+  if (
+    stack
+    && seriesBars
+    && layer.data.kind === 'segmented'
+    && (byChild || !stackInStep(stack))
+    && !stackDrawnAsLaidOut(seriesBars, stack, layer.data.points, layer.orientation === Orientation.HORIZONTAL)
+  ) {
     return undefined;
   }
 
+  // The bars of the children that draw no series are the stack's too, and
+  // are left to no later layer.
+  for (const el of byChild?.drawn ?? []) {
+    claimed.add(el);
+  }
   for (const el of matched) {
     // A reversed layer names its marks one by one below, and the shared
     // attribute would then be a second, wrongly-ordered way to select them.
@@ -297,65 +323,185 @@ function tagDiscreteElements(
   // every series with another series' segments of the same bars, so each
   // segment is named in a grid instead. (Stacks are not in
   // `REVERSIBLE_KINDS`, so no stack reaches the reversed branch above.)
-  if (layer.data.kind === 'segmented') {
-    return tagStackSegments(matched, layer.data.points, attrName, scope);
+  if (stack && seriesBars) {
+    return tagStackSegments(seriesBars, stack, attrName, scope);
   }
 
   return `${scope}[${attrName}]`;
 }
 
 /**
- * Whether a stack's bars pair one to one with its points.
+ * Each series' bars, in category order, from a stack's bars in document
+ * order.
  *
- * `VictoryStack` fills every series out to the categories of all of them,
- * drawing a bar of no height for each category a series lacks (victory-stack
- * `fillData`). A stack whose series do not hold the same categories in the
- * same order therefore draws bars that are no point of the layer, and no
- * position pairs the bars with the points: such a stack is left without a
- * highlight rather than outlined on other segments.
+ * `VictoryStack` reverses the render order of its children so the topmost
+ * series paints last, which puts the series in the DOM back to front, each
+ * one's bars in category order: the reversal {@link tagStackedAreaElements}
+ * undoes for the bands of a stacked area.
  *
- * @param series - The layer's points, one row per series
- * @param bars   - How many bars were matched for the layer
- * @returns True when every series has one bar per category, in step
+ * @param bars   - The stack's bars, in document order
+ * @param layout - Where each point is drawn
+ * @returns One list of bars per series, in series order
  */
-function stackPairsWithBars(series: SegmentedPoint[][], bars: number): boolean {
-  const categories = (series[0] ?? []).map(point => String(point.x));
-  return bars === series.length * categories.length
-    && series.every(row => row.length === categories.length
-      && row.every((point, col) => String(point.x) === categories[col]));
+function barsInTurn(bars: Element[], layout: StackLayout): Element[][] {
+  const categories = layout.categories.length;
+  return layout.slots.map((_, s) => {
+    const first = (layout.slots.length - 1 - s) * categories;
+    return bars.slice(first, first + categories);
+  });
+}
+
+/**
+ * The bars of a stack some of whose children draw none of its series
+ * ({@link VictoryLayerInfo.stackDraws}), found by the child that draws each
+ * series.
+ *
+ * Victory draws each child's bars in a group of their own and renders the
+ * children back to front, so the stack's groups are the first so many
+ * parents of the unclaimed bars, its last child's first. The bars a child
+ * draws for no series -- the slivers of Victory's sample data, for one --
+ * are skipped, rather than taken for the first series' as the first so many
+ * bars took them. A series whose data Victory hands to a child that draws no
+ * marks has no bars at all.
+ *
+ * @param candidates - The unclaimed bars, in document order
+ * @param draws      - Which series each child that draws marks draws
+ * @param layout     - Where each point is drawn
+ * @returns Each series' bars in category order, null for a series with no
+ *   bars, and every bar the stack draws; null when the stack's groups are
+ *   not found, or a series' group holds other than a bar per category
+ */
+function stackBarsByChild(
+  candidates: Element[],
+  draws: readonly (number | null)[],
+  layout: StackLayout,
+): { series: (Element[] | null)[]; drawn: Element[] } | null {
+  const groups = new Map<Element, Element[]>();
+  for (const bar of candidates) {
+    const parent = bar.parentElement;
+    const group = parent ? groups.get(parent) : undefined;
+    if (group) {
+      group.push(bar);
+      continue;
+    }
+    if (!parent || groups.size === draws.length) {
+      break;
+    }
+    groups.set(parent, [bar]);
+  }
+  const drawn = [...groups.values()];
+  if (drawn.length !== draws.length) {
+    return null;
+  }
+
+  const series = layout.slots.map((_, s) => {
+    const child = draws.indexOf(s);
+    return child < 0 ? null : drawn[draws.length - 1 - child];
+  });
+  if (series.some(bars => bars !== null && bars.length !== layout.categories.length)) {
+    return null;
+  }
+  return { series, drawn: drawn.flat() };
+}
+
+/**
+ * Whether a stack's bars are drawn as {@link stackLayout} laid its points
+ * out: no bar where a series has no point, and a bar where it has a point
+ * that is a number other than zero.
+ *
+ * The layout follows how Victory places categories along the axis, and an
+ * axis given categories of its own places them otherwise. Read against the
+ * bars, such a stack is left without a highlight rather than outlined on
+ * other segments. Only a stack that is not {@link stackInStep}, or whose
+ * bars were found child by child ({@link stackBarsByChild}), is read against
+ * them: any other pairs its bars with its points in order, and is tagged as
+ * it was before ragged stacks were.
+ *
+ * @param seriesBars - Each series' bars in category order, null for none
+ * @param layout     - Where each point is drawn
+ * @param series     - The layer's points, one row per series
+ * @param horizontal - Whether the bars run across the page
+ * @returns True when every bar has the length its place calls for
+ */
+function stackDrawnAsLaidOut(
+  seriesBars: (Element[] | null)[],
+  layout: StackLayout,
+  series: SegmentedPoint[][],
+  horizontal: boolean,
+): boolean {
+  const categories = layout.categories.length;
+  return layout.slots.every((row, s) => {
+    const bars = seriesBars[s];
+    if (bars === null) {
+      return true;
+    }
+    const pointAt = new Map(row.flatMap((slot, i) => (slot === null ? [] : [[slot, series[s][i]] as const])));
+    for (let slot = 0; slot < categories; slot++) {
+      const point = pointAt.get(slot);
+      // Within float noise of nothing: a filled bar starts and ends where
+      // the series below it does.
+      const hasLength = barLength(bars[slot], horizontal) > 1e-9;
+      const value = Number(point?.y);
+      if (point === undefined ? hasLength : Number.isFinite(value) && value !== 0 && !hasLength) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
+/**
+ * How long a Victory bar is drawn along its value axis, read from the
+ * corners its `d` moves and draws to.
+ *
+ * @param bar        - The bar's `<path>`
+ * @param horizontal - Whether the bar runs across the page
+ * @returns The length, in user units
+ */
+function barLength(bar: Element, horizontal: boolean): number {
+  const number = String.raw`(-?[\d.]+(?:e[-+]?\d+)?)`;
+  const corners = Array.from((bar.getAttribute('d') ?? '').matchAll(new RegExp(String.raw`[ML]\s*${number}[\s,]+${number}`, 'gi')))
+    .map(match => Number.parseFloat(match[horizontal ? 1 : 2]));
+  return corners.length === 0 ? 0 : Math.max(...corners) - Math.min(...corners);
 }
 
 /**
  * Names each segment of a stacked bar layer, as a `[series][category]` grid
- * in payload order.
+ * in payload order, null where Victory draws no bar for a point.
  *
- * `VictoryStack` reverses the render order of its children so the topmost
- * series paints last, which puts the series in the DOM back to front, each
- * one's bars in data order: the reversal {@link tagStackedAreaElements} undoes
- * for the bands of a stacked area.
+ * The payload of a stack read by category ({@link stackReadByCategory}) has
+ * a place at every category of every series, and so has the grid: a series'
+ * bar at each category it is drawn at, null at a gap and at a point Victory
+ * passes over. Otherwise it has a cell per point. A series Victory draws no
+ * bars for is null throughout.
  *
- * @param bars     - The layer's bars, in document order
- * @param series   - The layer's points, one row per series, bottom first
- * @param attrName - The layer's tracking attribute name
- * @param scope    - Per-chart (and per-panel) CSS scope prefix
+ * @param seriesBars - Each series' bars in category order, null for none
+ * @param layout     - Where each point is drawn
+ * @param attrName   - The layer's tracking attribute name
+ * @param scope      - Per-chart (and per-panel) CSS scope prefix
  * @returns One selector per segment, each matching that segment alone
  */
 function tagStackSegments(
-  bars: Element[],
-  series: SegmentedPoint[][],
+  seriesBars: (Element[] | null)[],
+  layout: StackLayout,
   attrName: string,
   scope: string,
-): string[][] {
-  const grid = series.map(() => new Array<string>());
-  let next = 0;
-  for (let row = series.length - 1; row >= 0; row--) {
-    for (let col = 0; col < series[row].length; col++) {
-      const segmentAttr = `${attrName}-segment-${row}-${col}`;
-      bars[next++].setAttribute(segmentAttr, '');
-      grid[row].push(`${scope}[${segmentAttr}]`);
+): (string | null)[][] {
+  const { slots } = layout;
+  const name = (s: number, slot: number | null, col: number): string | null => {
+    const bar = slot === null ? undefined : seriesBars[s]?.[slot];
+    if (!bar) {
+      return null;
     }
+    const segmentAttr = `${attrName}-segment-${s}-${col}`;
+    bar.setAttribute(segmentAttr, '');
+    return `${scope}[${segmentAttr}]`;
+  };
+  if (stackReadByCategory(layout)) {
+    return slots.map((row, s) => layout.categories.map((_, place) =>
+      name(s, row.includes(place) ? place : null, place)));
   }
-  return grid;
+  return slots.map((row, s) => row.map((slot, col) => name(s, slot, col)));
 }
 
 /**

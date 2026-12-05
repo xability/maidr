@@ -677,6 +677,15 @@ export class Candlestick extends AbstractTrace {
    * rather than `row`/`col`, so those are mapped from the requested position
    * and restored alongside the cursor.
    *
+   * `row` names the section in `sections` order, as it does for
+   * {@link moveToIndex}. The getters read `this.row` as something else: the
+   * section's value-sorted place in its candle, which is how the highlight
+   * grid and the pan are laid out (see {@link updateVisualSegmentPosition}).
+   * So the base class is handed that place, which is the row `moveToIndex`
+   * leaves the cursor on. Handing `row` on as it came paired the section
+   * asked for with the one ranked at that index instead: the close, row 4,
+   * with the highest-valued segment of the candle, its high.
+   *
    * @param row - The row of the position to compute state for
    * @param col - The column of the position to compute state for
    * @returns The trace state at the requested position
@@ -694,7 +703,10 @@ export class Candlestick extends AbstractTrace {
         = computeIndexAndSegment(row, col, this.sections);
       this.currentPointIndex = pointIndex;
       this.currentSegmentType = segmentType;
-      return super.getStateAt(row, col);
+      // A position the chart does not have has no place to look up, and is
+      // handed on as it came, so the base class answers it as before.
+      const sortedRow = this.sortedSegmentsByPoint[pointIndex]?.indexOf(segmentType) ?? -1;
+      return super.getStateAt(sortedRow === -1 ? row : sortedRow, col);
     } finally {
       // The base-class finally (inside super.getStateAt) restores
       // row/col/isInitialEntry and lowers the guard; this finally restores
@@ -923,6 +935,25 @@ export class Candlestick extends AbstractTrace {
    */
   protected get values(): number[][] {
     return this.candleValues;
+  }
+
+  /**
+   * The range `[`, `]` and the Go To dialog compare the cursor's section
+   * within: the prices' for an open, a high, a low or a close, and
+   * volatility's own for volatility -- the registers each is sounded on.
+   *
+   * The grid holds both, and volatility, an order of magnitude below the
+   * prices, stretched its span from the lowest price down to the narrowest
+   * candle: on a chart priced in the billions, highs a unit apart tied, and
+   * so did ranges a unit apart, where a billionth of the prices' range is a
+   * tenth of a unit.
+   *
+   * @returns The span, never negative
+   */
+  public override get valueSpan(): number {
+    const segment = this.currentSegmentType ?? this.sections[0];
+    const { min, max } = segment === 'volatility' ? this.volatilityRange : this.priceRange;
+    return Number.isFinite(min) && Number.isFinite(max) && max > min ? max - min : 0;
   }
 
   protected get audio(): AudioState {
@@ -1378,14 +1409,17 @@ export class Candlestick extends AbstractTrace {
       }));
       // Find all maximum values (there could be multiple candles with the same max volatility)
       const maxVolatility = Math.max(...volatilityValues.map(v => v.value));
+      const minVolatility = Math.min(...volatilityValues.map(v => v.value));
+      // Within a billionth of the layer's range, as every layer ties its
+      // extremes (`MathUtil.nearlyEqualInRange`).
+      const volatilitySpan = this.valueSpan;
       const maxVolatilityIndices = volatilityValues
-        .filter(v => v.value === maxVolatility)
+        .filter(v => MathUtil.nearlyEqualInRange(v.value, maxVolatility, volatilitySpan))
         .map(v => v.index);
 
       // Find all minimum values
-      const minVolatility = Math.min(...volatilityValues.map(v => v.value));
       const minVolatilityIndices = volatilityValues
-        .filter(v => v.value === minVolatility)
+        .filter(v => MathUtil.nearlyEqualInRange(v.value, minVolatility, volatilitySpan))
         .map(v => v.index);
 
       // Add all max volatility targets
@@ -1424,14 +1458,15 @@ export class Candlestick extends AbstractTrace {
       }));
       // Find all maximum values
       const maxValue = Math.max(...segmentValues.map(v => v.value));
+      const minValue = Math.min(...segmentValues.map(v => v.value));
+      const segmentSpan = this.valueSpan;
       const maxIndices = segmentValues
-        .filter(v => v.value === maxValue)
+        .filter(v => MathUtil.nearlyEqualInRange(v.value, maxValue, segmentSpan))
         .map(v => v.index);
 
       // Find all minimum values
-      const minValue = Math.min(...segmentValues.map(v => v.value));
       const minIndices = segmentValues
-        .filter(v => v.value === minValue)
+        .filter(v => MathUtil.nearlyEqualInRange(v.value, minValue, segmentSpan))
         .map(v => v.index);
 
       // Add all max targets

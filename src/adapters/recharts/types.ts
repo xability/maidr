@@ -689,6 +689,16 @@ export interface BoxenLadderConfig {
   lowerOutliersKey?: string;
   /** Key holding the values above the deepest rung. */
   upperOutliersKey?: string;
+  /**
+   * A class name every segment `<Bar>` of the ladder carries, and the
+   * transparent base does not. With it, each stop outlines the box it is
+   * read off: the segments' rectangles at a distribution's place, stacked
+   * from the base, are its boxes, lowest value first.
+   *
+   * Without it no selector is generated, and a chart that wants a highlight
+   * passes one as `selectorOverride`. A `selectorOverride` wins over it.
+   */
+  boxClassName?: string;
 }
 
 /**
@@ -1230,12 +1240,26 @@ export interface RechartsAdapterConfig {
   chartType?: RechartsChartType;
 
   /**
+   * Whether `xKey`'s values are instants: epoch milliseconds drawn on a time
+   * scale (`<XAxis scale="time" />`), which is how Recharts plots a time
+   * series. They are then announced as dates, in the reader's own time zone,
+   * rather than as "1,705,298,400,000".
+   *
+   * {@link MaidrRecharts} reads it off the `scale` of the axis that carries
+   * `xKey` in its own children, so a chart need not say it twice; set it for
+   * a scale of the chart's own, or when using the hook, which sees no
+   * children. Rows that give `xKey` as `Date` objects are read as dates
+   * without it.
+   */
+  timeAxis?: boolean;
+
+  /**
    * Whether the axis carrying the categories is drawn from its far end.
    *
    * Not a prop an author sets: {@link MaidrRecharts} derives it by reading
-   * `reversed` off the `<XAxis>` / `<YAxis>` inside its own children, which is
-   * where Recharts states it and where the converter cannot otherwise see it
-   * (#1017).
+   * `reversed` off the `<XAxis>` / `<YAxis>` inside its own children that the
+   * series are drawn on, which is where Recharts states it and where the
+   * converter cannot otherwise see it (#1017).
    */
   categoryAxisReversed?: boolean;
 
@@ -1274,7 +1298,8 @@ export interface RechartsAdapterConfig {
    * which way the wedges were laid out and where the ring begins, and the
    * trace turns the walk round to match; the `startAngle={90}
    * endAngle={-270}` recipe for a clockwise pie from 12 o'clock reads as
-   * exactly that.
+   * exactly that. A `polar_area` is read the same way, its coxcomb being a
+   * `<Pie>` as well, with its first spoke in the middle of the first wedge.
    *
    * Read off the `<Pie>` in `children` by {@link MaidrRecharts} when not
    * given, in simple and composed mode; through {@link useRechartsAdapter}

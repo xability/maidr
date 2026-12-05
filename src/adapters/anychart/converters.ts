@@ -915,6 +915,12 @@ const PACK_RADIUS_TOLERANCE = 0.01;
 const PANEL_ATTR = 'data-maidr-anychart-panel';
 
 /**
+ * Marks each half of a whisker path the box stamper split in two (see
+ * {@link splitTwoSegmentPath}), naming the path it was split from.
+ */
+const SPLIT_FROM_ATTR = 'data-maidr-anychart-split-from';
+
+/**
  * Identifies one panel (subplot cell) of a multi-panel AnyChart figure.
  * `undefined` everywhere a panel context is accepted means "single-panel
  * mode" — selectors and stamped attribute values then keep their original,
@@ -1081,6 +1087,21 @@ function resolveSelector(
  * over (see {@link restampOnRedraw}).
  */
 const MAIDR_COPY_SELECTOR = '[data-maidr-owned]';
+
+/**
+ * The shapes under `root` that match `selector`, without MAIDR's own copies
+ * of them (see {@link MAIDR_COPY_SELECTOR}). Every stamper finds its shapes
+ * through this or passes over the copies itself, so stamping a chart again
+ * while the reader is in it counts what AnyChart drew and nothing else.
+ *
+ * @param root - Where to look
+ * @param selector - Which shapes
+ * @returns The shapes, in document order
+ */
+function queryMarks<T extends Element = SVGElement>(root: ParentNode, selector: string): T[] {
+  return Array.from(root.querySelectorAll<T>(selector))
+    .filter(element => element.closest(MAIDR_COPY_SELECTOR) === null);
+}
 
 /**
  * Collect bar-shape candidate elements from a single root, applying the
@@ -1766,8 +1787,7 @@ function collectIqCandidates(
   svgArea: number,
 ): IqCandidate[] {
   const out: IqCandidate[] = [];
-  const shapes = svg.querySelectorAll<SVGElement>('rect, path');
-  for (const el of Array.from(shapes)) {
+  for (const el of queryMarks(svg, 'rect, path')) {
     if (el.closest('defs, clipPath'))
       continue;
     let bbox: DOMRect | null = null;
@@ -1879,8 +1899,7 @@ function findMedianElement(
   svg: SVGElement,
   iq: IqCandidate,
 ): SVGElement | null {
-  const shapes = svg.querySelectorAll<SVGElement>('path, line');
-  for (const el of Array.from(shapes)) {
+  for (const el of queryMarks(svg, 'path, line')) {
     // Skip elements already claimed by a previous box. Without this guard
     // the scan can re-return a median that was already stamped (because
     // x-center/y-band overlap between boxes is possible).
@@ -1974,7 +1993,7 @@ function splitTwoSegmentPath(path: SVGElement): SVGElement[] {
     if (wrapperId !== null)
       clone.setAttribute('data-ac-wrapper-id', wrapperId);
     // Mark provenance so the split is identifiable in DevTools.
-    clone.setAttribute('data-maidr-anychart-split-from', path.id || '');
+    clone.setAttribute(SPLIT_FROM_ATTR, path.id || '');
     parent.insertBefore(clone, path);
     clones.push(clone);
   }
@@ -2030,9 +2049,7 @@ function findWhiskerElements(
   iq: IqCandidate,
 ): Array<{ el: SVGElement; isUpper: boolean }> {
   const out: Array<{ el: SVGElement; isUpper: boolean }> = [];
-  const shapes = svg.querySelectorAll<SVGElement>('path, line');
-
-  for (const el of Array.from(shapes)) {
+  for (const el of queryMarks(svg, 'path, line')) {
     // Skip elements already stamped by a previous box (IQR bodies, prior
     // whisker/median scans, or split clones). Without this guard, a box's
     // whisker scan can match siblings owned by an earlier box and prevent
@@ -2164,7 +2181,7 @@ function stampBoxAttributes(
     } catch {
       continue;
     }
-    if (seriesType !== 'box')
+    if (seriesType !== 'box' || !isDrawnSeries(series))
       continue;
 
     const rows = extractRawRows(series);
@@ -2282,9 +2299,7 @@ function findHeatmapCellLayer(svg: SVGElement): Element {
     // candlestick / future trace types.
     if (!layer.hasAttribute('clip-path'))
       continue;
-    const cells = layer.querySelectorAll(
-      'path[id^="ac_rect_"], rect[id^="ac_rect_"]',
-    );
+    const cells = queryMarks(layer, 'path[id^="ac_rect_"], rect[id^="ac_rect_"]');
     if (cells.length > bestCount) {
       bestCount = cells.length;
       bestLayer = layer;
@@ -2357,9 +2372,7 @@ function stampHeatmapAttributes(
   // sub-pixel) and eliminating cross-layer leakage from plot backgrounds,
   // axes, legend swatches, and the AnyChart watermark.
   const cellLayer = findHeatmapCellLayer(svg);
-  const shapes = cellLayer.querySelectorAll<SVGElement>(
-    'path[id^="ac_rect_"], rect[id^="ac_rect_"]',
-  );
+  const shapes = queryMarks(cellLayer, 'path[id^="ac_rect_"], rect[id^="ac_rect_"]');
 
   const cellCandidates: SVGElement[] = [];
   for (const el of Array.from(shapes)) {
@@ -2471,7 +2484,7 @@ function findCandlestickPathLayer(svg: SVGElement): Element | null {
     // rect + tick + gridline paths) can outnumber the actual candles.
     if (!layer.hasAttribute('clip-path'))
       continue;
-    const paths = layer.querySelectorAll('path[id^="ac_path_"]');
+    const paths = queryMarks(layer, 'path[id^="ac_path_"]');
     if (paths.length > bestCount) {
       bestCount = paths.length;
       bestLayer = layer;
@@ -2515,7 +2528,7 @@ function stampCandlestickAttributes(
     if (!series)
       continue;
     try {
-      if (series.seriesType() === 'candlestick')
+      if (series.seriesType() === 'candlestick' && isDrawnSeries(series))
         candlestickSeriesIndices.push(s);
     } catch {
       // ignore series that don't expose seriesType()
@@ -2534,9 +2547,7 @@ function stampCandlestickAttributes(
     );
     return;
   }
-  const paths = candleLayer.querySelectorAll<SVGElement>(
-    'path[id^="ac_path_"]',
-  );
+  const paths = queryMarks(candleLayer, 'path[id^="ac_path_"]');
 
   const pathCandidates: SVGElement[] = [];
   for (const path of Array.from(paths)) {
@@ -2989,9 +3000,7 @@ function findArcMarkLayer(svg: SVGElement): Element | null {
   let bestLayer: Element | null = null;
   let bestCount = 0;
   for (const layer of Array.from(layers)) {
-    const wedges = Array.from(
-      layer.querySelectorAll<SVGElement>('path[id^="ac_path_"]'),
-    ).filter(hasArcCommand);
+    const wedges = queryMarks(layer, 'path[id^="ac_path_"]').filter(hasArcCommand);
     if (wedges.length > bestCount) {
       bestCount = wedges.length;
       bestLayer = layer;
@@ -3115,46 +3124,35 @@ function stampChartAttributes(
   }
 }
 
-/**
- * The stampers run again each time AnyChart draws a chart again: the ones
- * that pair each series with its marks, a legend click being what shows and
- * hides a series. {@link resolveStampers} keeps them in this order, so the
- * line stamper still finds the bars already claimed.
- */
-const REDRAW_STAMPERS: ReadonlySet<typeof stampPieAttributes> = new Set([
-  stampBarAttributes,
-  stampLineAttributes,
-  stampScatterAttributes,
-]);
-
 /** The charts that already stamp again on every draw. */
 const restampedCharts = new WeakSet<AnyChartInstance>();
 
 /**
- * Stamp a chart's series marks again whenever AnyChart draws it again.
+ * Stamp a chart again, from scratch, whenever AnyChart draws it again.
  *
  * The adapter stamps a chart when it is bound, and AnyChart draws it again
  * when a legend item is clicked, its container resizes or its data changes.
  * Measured on AnyChart 8.13, a redraw keeps the shapes it drew before, stamps
- * and all, and a series hidden with a legend click and shown again gets its
- * own shapes back. A series that was hidden when the chart was bound is drawn
- * with new shapes, so MAIDR could never outline it. Each stamper leaves a
- * stamped shape as it is, so stamping again after every draw stamps only the
- * new shapes. MAIDR reads the stamps when the reader next enters the chart.
+ * and all, and moves them where the new drawing puts them; a series hidden
+ * when the chart was bound is drawn with new shapes when it is shown. So each
+ * draw takes the stamps off (see {@link clearStamps}) and runs every stamper
+ * for the chart again, as binding did, and the stamps say what the drawing
+ * now holds rather than what it held when the chart was bound. MAIDR reads
+ * them when it next builds the chart: at once, through `afterRestamp`, or
+ * when the reader next enters the chart.
  *
  * @param chart - The bound chart
  * @param svg - Its SVG
  * @param stampPrefix - The panel prefix, on a multi-panel figure
+ * @param afterRestamp - What to do once the chart is stamped again
  */
 function restampOnRedraw(
   chart: AnyChartInstance,
   svg: SVGElement,
   stampPrefix = '',
+  afterRestamp?: () => void,
 ): void {
   if (typeof chart.listen !== 'function' || restampedCharts.has(chart))
-    return;
-  const stampers = resolveStampers(chart).filter(([, stamp]) => REDRAW_STAMPERS.has(stamp));
-  if (stampers.length === 0)
     return;
   restampedCharts.add(chart);
   chart.listen('chartdraw', () => {
@@ -3164,14 +3162,113 @@ function restampOnRedraw(
     // stamps the chart.
     if (!hasSize(svg))
       return;
-    for (const [kind, stamp] of stampers) {
-      try {
-        stamp(chart, svg, stampPrefix);
-      } catch (err) {
-        console.warn(`[maidr/anychart] Failed to stamp ${kind} attributes after a redraw:`, err);
-      }
-    }
+    clearStamps(svg);
+    stampChartAttributes(chart, svg, stampPrefix);
+    afterRestamp?.();
   });
+}
+
+/** Every attribute a stamper writes on a mark. */
+const MARK_STAMP_ATTRS = [
+  BAR_ATTR,
+  LINE_ATTR,
+  BOX_ATTR,
+  BOX_PART_ATTR,
+  POINT_ATTR,
+  HEATMAP_ATTR,
+  CANDLESTICK_ATTR,
+  PIE_ATTR,
+  FUNNEL_ATTR,
+  WORD_CLOUD_ATTR,
+  SANKEY_ATTR,
+  WATERFALL_ATTR,
+  MOSAIC_ATTR,
+  RADAR_ATTR,
+  DUMBBELL_ATTR,
+  CHOROPLETH_ATTR,
+  GANTT_ATTR,
+  SUNBURST_ATTR,
+  PACK_ATTR,
+] as const;
+
+/** Every element carrying one of {@link MARK_STAMP_ATTRS}. */
+const STAMPED_SELECTOR = MARK_STAMP_ATTRS.map(attribute => `[${attribute}]`).join(', ');
+
+/**
+ * Take a chart's stamps off, so that {@link stampChartAttributes} stamps it
+ * as AnyChart now draws it.
+ *
+ * Each shape's stamps are removed, and each whisker the box stamper split in
+ * two (see {@link splitTwoSegmentPath}) is joined again: its halves are taken
+ * out and the path AnyChart drew is shown.
+ *
+ * MAIDR's own copies of the marks lose their stamps too, and are otherwise
+ * left as they are, for MAIDR to remove. MAIDR holds each copy it made
+ * itself, not by its stamp, and a copy still stamped when MAIDR takes in the
+ * redrawn chart -- the outline of the mark the reader is on -- matches the
+ * layer's selector as one mark more than the layer has points, so the layer
+ * lost its highlight.
+ *
+ * @param svg - A chart's SVG
+ */
+function clearStamps(svg: SVGElement): void {
+  for (const half of queryMarks(svg, `[${SPLIT_FROM_ATTR}]`)) {
+    const id = half.getAttribute(SPLIT_FROM_ATTR);
+    const whole = id
+      ? Array.from(half.parentElement?.children ?? []).find(sibling => sibling.id === id)
+      : undefined;
+    if (whole?.getAttribute('visibility') === 'hidden')
+      whole.removeAttribute('visibility');
+    half.remove();
+  }
+  for (const element of Array.from(svg.querySelectorAll(STAMPED_SELECTOR))) {
+    for (const attribute of MARK_STAMP_ATTRS)
+      element.removeAttribute(attribute);
+  }
+}
+
+/**
+ * What hands MAIDR a chart's data again, as AnyChart now draws it, after
+ * each redraw.
+ *
+ * Through `window.maidrLive.setData`, the core's in-place update, as the
+ * ApexCharts adapter hands over each redraw: MAIDR rebuilds its layers from
+ * the new data and the stamps the redraw left, and a chart bound with
+ * `live: true` does that while the reader is in it. A series hidden with a
+ * click on its legend item is then no longer read, and the outline follows
+ * marks the redraw moved. Nothing is read or handed over until MAIDR is
+ * mounted on the chart: the data it is mounted with is the chart's own.
+ *
+ * A redraw that reads as the data MAIDR already holds is handed over only
+ * while the reader is in the chart, where it has moved the marks the outline
+ * follows. MAIDR puts a reader who comes back to a chart where they left it,
+ * unless its data was replaced while they were away, so handing over a
+ * redraw that changed nothing -- one for a resize -- would cost them their
+ * place.
+ *
+ * @param bound - The data the chart was bound with
+ * @param read - Reads the chart's data, as it is now drawn
+ * @returns What to call after each redraw, with the chart's SVG
+ */
+function followRedraws(bound: Maidr, read: () => Maidr | null): (svg: SVGElement) => void {
+  let held = JSON.stringify(bound);
+  return (svg) => {
+    const figure = svg.ownerDocument.getElementById(`maidr-figure-${bound.id}`);
+    if (!figure?.contains(svg))
+      return;
+    const live = (globalThis as { maidrLive?: { setData?: (data: Maidr) => boolean } }).maidrLive;
+    if (typeof live?.setData !== 'function')
+      return;
+    const drawn = read();
+    if (!drawn)
+      return;
+    const maidr: Maidr = { ...drawn, live: true };
+    const json = JSON.stringify(maidr);
+    if (json === held && !figure.contains(svg.ownerDocument.activeElement))
+      return;
+    held = json;
+    live.setData(maidr);
+  };
 }
 
 /**
@@ -3209,9 +3306,7 @@ function stampPieAttributes(
   }
 
   const candidates: SVGElement[] = [];
-  for (const path of Array.from(
-    wedgeLayer.querySelectorAll<SVGElement>('path[id^="ac_path_"]'),
-  )) {
+  for (const path of queryMarks(wedgeLayer, 'path[id^="ac_path_"]')) {
     // Idempotency — skip wedges stamped on a prior bind.
     if (path.hasAttribute(PIE_ATTR))
       continue;
@@ -3320,9 +3415,8 @@ function isFilledDataPath(path: SVGElement): boolean {
  * @returns Its own `ac_path_*` paths, in document order
  */
 function ownLayerPaths(layer: Element): SVGElement[] {
-  return Array.from(
-    layer.querySelectorAll<SVGElement>('path[id^="ac_path_"]'),
-  ).filter(path => path.closest('g[id^="ac_layer_"], svg') === layer);
+  return queryMarks(layer, 'path[id^="ac_path_"]')
+    .filter(path => path.closest('g[id^="ac_layer_"], svg') === layer);
 }
 
 /**
@@ -3456,18 +3550,31 @@ function stampFunnelAttributes(
  *
  * A word carries its own identity instead. Each term is drawn as one visible
  * `<text>` element holding that term, so the pairing is a text match and needs
- * no ordering assumption at all. The match ignores case: measured on AnyChart
- * 8.13, a cloud draws every word in lower case, "Screen Reader" as "screen
- * reader", and matched exactly, a term written with a capital found no word.
- * Two terms that differ only in case are drawn alike, match two words each,
- * and are not placed. AnyChart writes every word a second
- * time, in a layer of its own at an `opacity` of one millionth, to catch the
- * pointer; that copy is passed over (see {@link MIN_VISIBLE_OPACITY}), or every
- * term would match two elements. A term that does not match exactly one
- * visible element is a term this function cannot place, and since
- * `WordCloudTrace` drops the highlight for a partial resolution anyway,
- * nothing is stamped in that case — a half-stamped cloud would cost the same
- * highlight while looking, in the DOM, like it had worked.
+ * no ordering assumption at all. The match ignores case the way AnyChart does
+ * (see {@link foldCloudWord}): measured on AnyChart 8.13, a cloud draws every
+ * word in lower case, "Screen Reader" as "screen reader", and matched exactly,
+ * a term written with a capital found no word.
+ *
+ * Two terms that differ only in case are drawn alike, so their text cannot
+ * tell them apart. Measured on AnyChart 8.13, a cloud is laid out heaviest
+ * word first, with ties in data order, and the visible words are written in
+ * that order, so the terms drawn alike take their words in that same order.
+ * Before, each of them matched two words, and the whole cloud was left
+ * without a highlight. The order is checked against the page rather than
+ * trusted: AnyChart sizes a word by its weight, so a heavier term's word has
+ * to be drawn larger and terms of one weight at one size (see
+ * {@link sizedByWeight}). Where they are not, a version of AnyChart that
+ * writes the words in another order would have each term outlined on the
+ * other's word, so the cloud is left without a highlight, as before, and the
+ * console says why.
+ *
+ * AnyChart writes every word a second time, in a layer of its own at an
+ * `opacity` of one millionth, to catch the pointer; that copy is passed over
+ * (see {@link MIN_VISIBLE_OPACITY}), or every term would match two elements.
+ * Terms that do not match as many visible words as there are of them cannot
+ * be placed, and since `WordCloudTrace` drops the highlight for a partial
+ * resolution anyway, nothing is stamped in that case — a half-stamped cloud
+ * would cost the same highlight while looking, in the DOM, like it had worked.
  *
  * On any other chart type this is a no-op.
  */
@@ -3479,44 +3586,155 @@ function stampWordCloudAttributes(
   if (!isWordCloudChart(chart))
     return;
 
-  const terms = readChartRows(chart)
-    .filter(isDrawnDatum)
-    .map(row => asString(row.x ?? row.name ?? row._index));
+  const rows = readChartRows(chart).filter(isDrawnDatum);
+  const terms = rows.map(row => asString(row.x ?? row.name ?? row._index));
   if (terms.length === 0)
     return;
 
   // Index the rendered glyphs by their text so each term is looked up rather
   // than counted off. `<text>` elements outside the cloud — a colour range's
-  // tick labels, the chart title — simply never match a term.
-  const byText = new Map<string, SVGElement[]>();
-  for (const text of Array.from(svg.querySelectorAll<SVGElement>('text'))) {
-    if (text.hasAttribute(WORD_CLOUD_ATTR) || isNearlyInvisible(text))
-      continue;
-    const label = (text.textContent ?? '').trim().toLowerCase();
-    const drawn = byText.get(label);
-    if (drawn)
-      drawn.push(text);
-    else
-      byText.set(label, [text]);
-  }
+  // tick labels, the chart title — simply never match a term, and MAIDR's
+  // own copies are passed over (see {@link queryMarks}). Each list is in
+  // document order, the order AnyChart wrote the words in.
+  const byText = groupBy(
+    queryMarks(svg, 'text')
+      .filter(text => !text.hasAttribute(WORD_CLOUD_ATTR) && !isNearlyInvisible(text)),
+    text => foldCloudWord(text.textContent ?? ''),
+  );
+  // The terms drawn as each word, in data order.
+  const termsByText = groupBy(terms.map((_, i) => i), i => foldCloudWord(terms[i]));
 
   const glyphs: SVGElement[] = [];
-  for (const term of terms) {
-    const matches = byText.get(term.toLowerCase()) ?? [];
-    if (matches.length !== 1) {
+  for (const [word, indices] of termsByText) {
+    const drawn = byText.get(word) ?? [];
+    const named = listTerms(indices.map(i => terms[i]));
+    if (drawn.length !== indices.length) {
+      const expected = indices.length === 1
+        ? 'exactly one rendered word for the term'
+        : `${indices.length} rendered words for the terms`;
       console.warn(
-        `[maidr/anychart] Expected exactly one rendered word for the term `
-        + `"${term}" but found ${matches.length}. Highlighting is disabled for `
-        + 'this chart; pass an explicit `selectors` entry to override.',
+        `[maidr/anychart] Expected ${expected} ${named} but found ${drawn.length}. `
+        + 'Highlighting is disabled for this chart; pass an explicit `selectors` entry to override.',
       );
       return;
     }
-    glyphs.push(matches[0]);
+    // Heaviest first, ties in data order: the order AnyChart drew them in.
+    const ordered = [...indices].sort((a, b) => (cloudWeight(rows[b]) - cloudWeight(rows[a])) || (a - b));
+    if (indices.length > 1 && !sizedByWeight(ordered.map(i => cloudWeight(rows[i])), drawn.map(drawnWordSize))) {
+      console.warn(
+        `[maidr/anychart] The terms ${named} are drawn alike, at sizes that do not follow their weights, `
+        + 'so which word is which is unknown. Highlighting is disabled for this chart; '
+        + 'pass an explicit `selectors` entry to override.',
+      );
+      return;
+    }
+    ordered.forEach((termIndex, k) => {
+      glyphs[termIndex] = drawn[k];
+    });
   }
 
   glyphs.forEach((glyph, i) => {
     glyph.setAttribute(WORD_CLOUD_ATTR, `${stampPrefix}0-${i}`);
   });
+}
+
+/**
+ * A tag cloud word as AnyChart draws it, for matching a term to its word.
+ *
+ * AnyChart lowercases each word with `String.prototype.toLowerCase()` before
+ * it draws it, and so does this. That mapping is the same whatever the page's
+ * language, unlike `toLocaleLowerCase()`: "İstanbul" becomes "i̇stanbul", an
+ * "i" followed by a combining dot above, on a Turkish page as on any other. A
+ * collator that ignored case would also equate words AnyChart draws apart,
+ * such as "résumé" and "resume" at its base strength, or answer differently
+ * from page to page.
+ *
+ * @param word - A term, or the text of a drawn word
+ * @returns The word in the case AnyChart draws it in
+ */
+function foldCloudWord(word: string): string {
+  return word.trim().toLowerCase();
+}
+
+/**
+ * The weight a tag cloud lays a row out by, read as {@link isDrawnDatum}
+ * reads it, so every row drawn has one.
+ *
+ * @param row - A row of the cloud's data
+ * @returns The row's value
+ */
+function cloudWeight(row: Record<string, unknown>): number {
+  return Number(row.value ?? row.y);
+}
+
+/**
+ * The size a tag cloud word is drawn at, in pixels.
+ *
+ * AnyChart writes it as a bare number in the `font-size` attribute. Any other
+ * value there, one in `em` say, is read from the computed style instead,
+ * which gives it in pixels.
+ *
+ * @param text - A drawn word
+ * @returns Its font size, or NaN when it says none
+ */
+function drawnWordSize(text: SVGElement): number {
+  const written = /^\s*(\d+(?:\.\d+)?)(?:px)?\s*$/.exec(text.getAttribute('font-size') ?? '');
+  if (written)
+    return Number(written[1]);
+  return Number.parseFloat((text.ownerDocument.defaultView ?? window).getComputedStyle(text).fontSize);
+}
+
+/**
+ * Whether words, paired in order with terms drawn alike, are sized the way
+ * those terms are weighted: each word smaller than the one before it where
+ * its term weighs less, and the same size where it weighs the same.
+ *
+ * @param weights - The terms' weights, heaviest first
+ * @param sizes - The sizes of the words paired with them, in the same order
+ * @returns False where a size does not follow its weight, or is unknown
+ */
+function sizedByWeight(weights: readonly number[], sizes: readonly number[]): boolean {
+  return weights.every((weight, k) => {
+    if (!Number.isFinite(sizes[k]))
+      return false;
+    if (k === 0)
+      return true;
+    return weight < weights[k - 1] ? sizes[k] < sizes[k - 1] : sizes[k] === sizes[k - 1];
+  });
+}
+
+/**
+ * Terms named for a warning: each in quotes, the last joined with "and".
+ *
+ * @param terms - The terms
+ * @returns The list
+ */
+function listTerms(terms: readonly string[]): string {
+  const quoted = terms.map(term => `"${term}"`);
+  return quoted.length < 2
+    ? quoted.join('')
+    : `${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1]}`;
+}
+
+/**
+ * Group items by a key, keeping each group, and the groups, in the order the
+ * items come in.
+ *
+ * @param items - The items
+ * @param keyOf - Each item's key
+ * @returns The groups, by key
+ */
+function groupBy<T>(items: T[], keyOf: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    const group = groups.get(key);
+    if (group)
+      group.push(item);
+    else
+      groups.set(key, [item]);
+  }
+  return groups;
 }
 
 // ---------------------------------------------------------------------------
@@ -3747,13 +3965,11 @@ function collectFilledDataPaths(svg: SVGElement): SVGElement[] {
   // Scoped to the layers when there are any, and to the whole SVG when the
   // rendering has no AnyChart layer structure at all — the same fallback every
   // single-layer lookup here ends with.
-  const scoped = svg.querySelectorAll<SVGElement>(
-    'g[id^="ac_layer_"] path[id^="ac_path_"]',
-  );
+  const scoped = queryMarks(svg, 'g[id^="ac_layer_"] path[id^="ac_path_"]');
   const paths = scoped.length > 0
     ? scoped
-    : svg.querySelectorAll<SVGElement>('path[id^="ac_path_"]');
-  return Array.from(paths).filter(isFilledDataPath);
+    : queryMarks(svg, 'path[id^="ac_path_"]');
+  return paths.filter(isFilledDataPath);
 }
 
 /**
@@ -3908,9 +4124,7 @@ function stampRadarAttributes(
     return;
   }
 
-  const candidates = Array.from(
-    markLayer.querySelectorAll<SVGElement>('path[id^="ac_path_"]'),
-  ).filter(path =>
+  const candidates = queryMarks(markLayer, 'path[id^="ac_path_"]').filter(path =>
     // Idempotency — skip marks stamped on a prior bind.
     !path.hasAttribute(RADAR_ATTR) && hasArcCommand(path) && isFilledDataPath(path));
 
@@ -3931,6 +4145,22 @@ function stampRadarAttributes(
 // ---------------------------------------------------------------------------
 // Dumbbell attribute stamping
 // ---------------------------------------------------------------------------
+
+/**
+ * Whether AnyChart draws a series: not when it was hidden with
+ * `enabled(false)` or by a click on its legend item. A series that cannot
+ * say is taken to be drawn.
+ *
+ * @param series - Any series
+ * @returns False for a hidden series
+ */
+function isDrawnSeries(series: AnyChartSeries): boolean {
+  try {
+    return series.enabled?.() !== false;
+  } catch {
+    return true;
+  }
+}
 
 /**
  * The chart's series of one AnyChart type, with their chart-wide indices.
@@ -4008,7 +4238,8 @@ function stampDumbbellAttributes(
   svg: SVGElement,
   stampPrefix = '',
 ): void {
-  const entries = collectSeriesOfType(chart, RANGE_SERIES_TYPES);
+  const entries = collectSeriesOfType(chart, RANGE_SERIES_TYPES)
+    .filter(({ series }) => isDrawnSeries(series));
   if (entries.length === 0)
     return;
 
@@ -4654,9 +4885,8 @@ function stampPackAttributes(
   if (!layout)
     return;
 
-  const circles = Array.from(
-    svg.querySelectorAll<SVGElement>('circle'),
-  ).filter(circle => Number.isFinite(readCircleRadius(circle)));
+  const circles = queryMarks(svg, 'circle')
+    .filter(circle => Number.isFinite(readCircleRadius(circle)));
 
   if (circles.length !== layout.nodes.length || !packRadiiAgree(layout, circles)) {
     console.warn(
@@ -5668,7 +5898,16 @@ function buildChoroplethLayer(
  * the numbers a funnel is read for — computing them here would put the same
  * arithmetic in every adapter and give a reader two sources for one figure.
  *
- * A pyramid is emitted unchanged, in draw order. Its widest stage is at the
+ * The layer lies on its side, as AnyChart draws it: the stages are stacked
+ * one above another, as a horizontal layer's categories are, so Up and Down
+ * move between them. Declared upright, Left and Right walked them, across a
+ * drawing that runs up and down the page. The count is the point's `x`, where
+ * a horizontal layer keeps its magnitude, though AnyChart draws it as the
+ * segment's height rather than its width. Which end the first stage is drawn
+ * at is measured from the stamped segments, so the layer needs no
+ * `firstCategory`.
+ *
+ * A pyramid is emitted the same way, in draw order. Its widest stage is at the
  * bottom rather than the top, but the rows still arrive in the order AnyChart
  * consumed them, which is the order the stages follow one another in.
  *
@@ -5685,10 +5924,10 @@ function buildFunnelLayer(
   const data: BarPoint[] = rows
     .filter(isDrawnDatum)
     .map(r => ({
+      x: asNumber(r.value ?? r.y),
       // A funnel's default data mapping is `name` / `value`, unlike the pie's
       // `x` / `value`, so `name` is preferred here and `x` is the fallback.
-      x: asString(r.name ?? r.x ?? r._index),
-      y: asNumber(r.value ?? r.y),
+      y: asString(r.name ?? r.x ?? r._index),
     }));
 
   // Default selector targets the attribute stamped by
@@ -5698,6 +5937,7 @@ function buildFunnelLayer(
   return {
     id: '0',
     type: TraceType.FUNNEL,
+    orientation: Orientation.HORIZONTAL,
     selectors: selectors ?? defaultSelector,
     data,
   };
@@ -6074,7 +6314,7 @@ function readDrawnSankeyColumns(
 
   const names = new Set(flows.flatMap(flow => [String(flow.source), String(flow.target)]));
   const nodes: Array<{ name: string; x: number; y: number }> = [];
-  for (const text of Array.from(svg.querySelectorAll<SVGElement>('text'))) {
+  for (const text of queryMarks(svg, 'text')) {
     const name = (text.textContent ?? '').trim();
     if (!names.has(name))
       continue;
@@ -6251,7 +6491,8 @@ interface WaterfallStep {
 function collectWaterfallSeries(
   chart: AnyChartInstance,
 ): Array<{ series: AnyChartSeries; index: number }> {
-  return collectSeriesOfType(chart, WATERFALL_SERIES_TYPES);
+  return collectSeriesOfType(chart, WATERFALL_SERIES_TYPES)
+    .filter(({ series }) => isDrawnSeries(series));
 }
 
 /**
@@ -6386,7 +6627,8 @@ interface MosaicTable {
 function collectMosaicSeries(
   chart: AnyChartInstance,
 ): Array<{ series: AnyChartSeries; index: number }> {
-  return collectSeriesOfType(chart, MOSAIC_SERIES_TYPES);
+  return collectSeriesOfType(chart, MOSAIC_SERIES_TYPES)
+    .filter(({ series }) => isDrawnSeries(series));
 }
 
 /**
@@ -6568,7 +6810,8 @@ function collectDivergingSeries(
   if (options?.diverging !== true)
     return [];
 
-  const entries = collectSeriesOfType(chart, DIVERGING_SERIES_TYPES);
+  const entries = collectSeriesOfType(chart, DIVERGING_SERIES_TYPES)
+    .filter(({ series }) => isDrawnSeries(series));
   if (entries.length >= 2)
     return entries;
 
@@ -6752,8 +6995,9 @@ const PIE_AXIS_FALLBACKS = { x: 'Label', y: 'Value' };
 /**
  * What a funnel's two dimensions are called when the chart names neither. Like
  * a pie, a funnel is bound to no axis, so there is no axis title to extract.
+ * It lies on its side, so the count is its `x` and the stage its `y`.
  */
-const FUNNEL_AXIS_FALLBACKS = { x: 'Stage', y: 'Count' };
+const FUNNEL_AXIS_FALLBACKS = { x: 'Count', y: 'Stage' };
 
 /**
  * What a tag cloud's two dimensions are called when the chart names neither.
@@ -6860,7 +7104,10 @@ function buildSubplot(
     // its category `x`: `LineTrace` has no orientation and its points were
     // not exchanged. A gantt declares `horz` on a chart type of its own,
     // which is not one of these, so its `Date` / `Task` pair is left alone.
-    const swap = horizontal && layer.orientation === Orientation.HORIZONTAL;
+    // A funnel is bound to no axis and lies on its side whatever the chart
+    // type, so its own orientation decides.
+    const swap = layer.orientation === Orientation.HORIZONTAL
+      && (horizontal || layer.type === TraceType.FUNNEL);
     const x = (swap ? yAxisLabel : xAxisLabel) ?? fallbacks?.x;
     const y = (swap ? xAxisLabel : yAxisLabel) ?? fallbacks?.y;
     if (!x && !y)
@@ -7114,6 +7361,11 @@ function buildSubplot(
   for (let i = 0; i < seriesCount; i++) {
     const series = chart.getSeriesAt(i);
     if (!series)
+      continue;
+
+    // A series hidden with `enabled(false)`, or by a click on its legend
+    // item, is not drawn, so it is not read either.
+    if (!isDrawnSeries(series))
       continue;
 
     if (divergingIndices.has(i) || fanBands.has(i))
@@ -7609,6 +7861,10 @@ const boundGroupData = new WeakMap<Element, Maidr>();
  * container has already been bound, the existing {@link Maidr} data is
  * returned without re-dispatching the initialisation event.
  *
+ * The chart is bound with `live: true` and followed from then on: each time
+ * AnyChart draws it again, it is stamped again and MAIDR is handed its data
+ * again (see {@link restampOnRedraw} and {@link followRedraws}).
+ *
  * @param chart - A drawn AnyChart chart instance.
  * @param options - Optional overrides.
  * @returns The generated {@link Maidr} object, or `null` on failure.
@@ -7633,15 +7889,21 @@ export function bindAnyChart(
     return null;
   }
 
-  const maidr = anyChartToMaidr(chart, {
+  const converted = anyChartToMaidr(chart, {
     ...options,
     id: options?.id ?? container.id ?? 'anychart-maidr',
   });
 
-  if (!maidr) {
+  if (!converted) {
     console.warn('[maidr/anychart] Could not extract data from AnyChart chart.');
     return null;
   }
+  // Bound live, so that MAIDR applies the chart's data again while the reader
+  // is in it, each time AnyChart draws the chart again (see
+  // {@link followRedraws}). Live data also offers monitor mode (M),
+  // which has nothing to announce here: a redraw replaces the data rather
+  // than appending to it.
+  const maidr: Maidr = { ...converted, live: true };
 
   // Enable markers on line-like series so per-point highlight attributes
   // have DOM elements to attach to. If any series was mutated, force a
@@ -7685,7 +7947,8 @@ export function bindAnyChart(
   // text / braille modalities work even when highlight cannot.
   whenChartRendered(chart, container, (svg) => {
     stampChartAttributes(chart, svg);
-    restampOnRedraw(chart, svg);
+    const handOver = followRedraws(maidr, () => anyChartToMaidr(chart, { ...options, id: maidr.id }));
+    restampOnRedraw(chart, svg, '', () => handOver(svg));
 
     const host = ensureHostWrapper(svg, container);
     if (boundElements.has(host))
@@ -7941,13 +8204,14 @@ function stampPanelAttributes(
   chart: AnyChartInstance,
   svg: SVGElement,
   token: string,
+  afterRestamp?: () => void,
 ): void {
   if (!svg.hasAttribute(PANEL_ATTR))
     svg.setAttribute(PANEL_ATTR, token);
 
   const prefix = `${token}:`;
   stampChartAttributes(chart, svg, prefix);
-  restampOnRedraw(chart, svg, prefix);
+  restampOnRedraw(chart, svg, prefix, afterRestamp);
 }
 
 /**
@@ -8020,11 +8284,13 @@ export function bindAnyCharts(
     return null;
   }
 
-  const { maidr, panels } = buildMaidrFromGrid(grid, options);
-  if (!maidr) {
+  const { maidr: converted, panels } = buildMaidrFromGrid(grid, options);
+  if (!converted) {
     console.warn('[maidr/anychart] Could not extract data from the AnyChart charts.');
     return null;
   }
+  // Bound live, as {@link bindAnyChart} binds a chart.
+  const maidr: Maidr = { ...converted, live: true };
 
   // Enable line markers per chart (same best-effort flow as bindAnyChart).
   for (const chart of flatCharts) {
@@ -8081,6 +8347,8 @@ export function bindAnyCharts(
     );
   };
 
+  // One for the figure, whichever of its panels AnyChart draws again.
+  const handOver = followRedraws(maidr, () => buildMaidrFromGrid(grid, { ...options, id: maidr.id }).maidr);
   for (const { chart, token } of panels) {
     const container = containerByChart.get(chart);
     if (!container) {
@@ -8089,7 +8357,7 @@ export function bindAnyCharts(
       continue;
     }
     whenChartRendered(chart, container, (svg) => {
-      stampPanelAttributes(chart, svg, token);
+      stampPanelAttributes(chart, svg, token, () => handOver(svg));
       finalize();
     });
   }

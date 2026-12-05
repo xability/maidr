@@ -15,12 +15,15 @@
  * as a chart that announces correctly and highlights nothing.
  */
 
-import type { ErrorBarPoint, HistogramPoint, MaidrLayer } from '@type/grammar';
+import type { NotificationService } from '@service/notification';
+import type { ErrorBarPoint, HistogramPoint, MaidrLayer, SegmentedPoint } from '@type/grammar';
+import type { TraceState } from '@type/state';
 import type { ReactElement } from 'react';
 import { extractVictoryLayers, toMaidrLayer } from '@adapters/victory/converters';
 import { tagLayerElements } from '@adapters/victory/selectors';
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 import { TraceFactory } from '@model/factory';
+import { TextService } from '@service/text';
 import { TraceType } from '@type/grammar';
 import { JSDOM } from 'jsdom';
 import { createElement } from 'react';
@@ -33,6 +36,7 @@ import {
   VictoryErrorBar,
   VictoryGroup,
   VictoryHistogram,
+  VictoryLabel,
   VictoryLine,
   VictoryPolarAxis,
   VictoryScatter,
@@ -423,6 +427,54 @@ describe('victory polar area', () => {
     // a mark from it.
     expect(wedges.every(wedge => wedge.hasAttribute('transform'))).toBe(true);
   });
+
+  it.each([
+    { what: 'as Victory draws it by default, counterclockwise from 3 o\'clock', chart: {} },
+    { what: 'drawn clockwise from 12 o\'clock', chart: { startAngle: 90, endAngle: -270 } },
+  ])('pans each wedge where it is drawn, and Right moves clockwise round them, $what', ({ chart }) => {
+    const compass = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    const { doc, layers } = renderAndTag(createElement(
+      VictoryChart,
+      { polar: true, ...chart },
+      createElement(VictoryPolarAxis, { key: 'axis' }),
+      createElement(VictoryBar, { key: 'bar', data: compass.map((x, i) => ({ x, y: 10 + i })) }),
+    ));
+    // Where each wedge is drawn: the middle of its arc, in degrees clockwise
+    // from 12 o'clock about the centre it is translated to.
+    const [wedges] = resolveSeries(doc, layers[0]);
+    const drawnAt = new Map(compass.map((name, i) => [name, wedgeClockAngle(wedges[i])]));
+
+    const walk = withPageDocument(doc.body, () => {
+      const trace = TraceFactory.create(layers[0]);
+      const read = compass.map((_, col) => {
+        trace.moveToIndex(0, col);
+        const { state } = trace;
+        if (state.empty || state.type !== 'trace')
+          throw new Error('Expected a populated trace state');
+        const { x, cols } = state.audio.panning;
+        return { name: String(state.text.main.value), pan: (x / (cols - 1)) * 2 - 1 };
+      });
+      trace.dispose();
+      return read;
+    });
+
+    for (const { name, pan } of walk)
+      expect(pan).toBeCloseTo(Math.sin((drawnAt.get(name) as number) * Math.PI / 180), 6);
+    // Each step on is the next wedge clockwise, a turn's share round.
+    const angles = walk.map(({ name }) => drawnAt.get(name) as number);
+    for (let i = 1; i < angles.length; i++)
+      expect((angles[i] - angles[i - 1] + 360) % 360).toBeCloseTo(45, 6);
+  });
+
+  /** Degrees clockwise from 12 o'clock of the middle of a Victory wedge's arc. */
+  function wedgeClockAngle(wedge: Element): number {
+    // `M x0,y0 A rx,ry,rotation,large,sweep,x1,y1 L 0,0 z`, about the origin.
+    const n = Array.from((wedge.getAttribute('d') ?? '').matchAll(/-?[\d.]+(?:e[-+]?\d+)?/gi), m => Number(m[0]));
+    const clock = (x: number, y: number): number => ((Math.atan2(x, -y) * 180) / Math.PI + 360) % 360;
+    const [from, to] = [clock(n[0], n[1]), clock(n[7], n[8])];
+    const middle = (from + to) / 2;
+    return Math.abs(from - to) > 180 ? (middle + 180) % 360 : middle;
+  }
 });
 
 describe('victory dot plot', () => {
@@ -543,13 +595,15 @@ describe('victory stacked bar', () => {
     }
   });
 
-  it('outlines nothing on a stack whose series miss a category, rather than another segment', () => {
-    // Product B has no Q2. `VictoryStack` fills it in with a bar of no
-    // height, so B is drawn with three bars for its two points, and no
-    // position pairs the bars with the points any more.
-    const { doc, layers } = renderAndTag(createElement(
+  /** A stack of Product A over every quarter and Product B over the ones given. */
+  function quarters(
+    productB: { x: string; y: number }[],
+    chart: Record<string, unknown> | null = null,
+    bars: Record<string, unknown> = {},
+  ): ReactElement {
+    return createElement(
       VictoryChart,
-      null,
+      chart,
       createElement(
         VictoryStack,
         null,
@@ -557,19 +611,392 @@ describe('victory stacked bar', () => {
           key: 'a',
           name: 'Product A',
           data: [{ x: 'Q1', y: 2400 }, { x: 'Q2', y: 3100 }, { x: 'Q3', y: 2200 }],
+          ...bars,
         }),
-        createElement(VictoryBar, {
-          key: 'b',
-          name: 'Product B',
-          data: [{ x: 'Q1', y: 1800 }, { x: 'Q3', y: 1700 }],
-        }),
+        createElement(VictoryBar, { key: 'b', name: 'Product B', data: productB, ...bars }),
       ),
-    ));
+    );
+  }
+
+  /** What the text service announces for a state. */
+  function announce(state: TraceState): string {
+    const text = new TextService({ notify: jest.fn() } as unknown as NotificationService);
+    const listener = jest.fn();
+    const disposable = text.onChange(listener);
+    text.update(state);
+    disposable.dispose();
+    return (listener.mock.calls[0][0] as { value: string }).value;
+  }
+
+  it('outlines the segment being read on a stack whose series miss a category', () => {
+    // Product B has no Q2. `VictoryStack` fills it in with a bar of no
+    // height, so B is drawn with three bars for its two points, and its
+    // second point, Q3, is its third bar.
+    const { doc, layers } = renderAndTag(quarters([{ x: 'Q1', y: 1800 }, { x: 'Q3', y: 1700 }]));
 
     expect(doc.querySelectorAll('path[role="presentation"]')).toHaveLength(6);
     expect(layers[0].type).toBe(TraceType.STACKED);
-    expect(layers[0].data).toHaveLength(2);
+    const [aQ1, aQ2, aQ3, bQ1, bQ3] = withPageDocument(doc.body, () => {
+      const trace = TraceFactory.create(layers[0]);
+      const read = [[0, 0], [0, 1], [0, 2], [1, 0], [1, 2]].map(([series, point]) => {
+        trace.moveToIndex(series, point);
+        const { state } = trace;
+        const element = state.empty || state.type !== 'trace' || state.highlight.empty
+          ? null
+          : state.highlight.elements;
+        const bar = Array.isArray(element) ? element[0] : element;
+        return { ...barExtent(bar), ...barSpanX(bar) };
+      });
+      trace.dispose();
+      return read;
+    });
+
+    // B's Q3 stands on A's Q3, in its column, as tall as its own value.
+    expect(bQ3.left).toBeCloseTo(aQ3.left, 6);
+    expect(bQ3.bottom).toBeCloseTo(aQ3.bottom - aQ3.height, 6);
+    expect(bQ3.height / aQ3.height).toBeCloseTo(1700 / 2200, 2);
+    expect(bQ1.height / aQ1.height).toBeCloseTo(1800 / 2400, 2);
+    expect(aQ2.height / aQ1.height).toBeCloseTo(3100 / 2400, 2);
+  });
+
+  it('outlines the segment being read on a horizontal stack whose series miss a category', () => {
+    const { doc, layers } = renderAndTag(quarters([{ x: 'Q1', y: 1800 }, { x: 'Q3', y: 1700 }], { horizontal: true }));
+    const grid = layers[0].selectors as (string | null)[][];
+
+    // B's Q2 is a gap, turned round with the rest of its series.
+    expect((layers[0].data as SegmentedPoint[][])[1]).toEqual([
+      { x: 1800, y: 'Q1', z: 'Product B' },
+      { x: Number.NaN, y: 'Q2', z: 'Product B' },
+      { x: 1700, y: 'Q3', z: 'Product B' },
+    ]);
+    expect(grid[1][1]).toBeNull();
+    // B's Q3 runs on from the end of A's Q3, in its row, as long as its value.
+    const [aQ3, bQ3] = [grid[0][2], grid[1][2]].map(selector => doc.querySelector(selector as string));
+    expect(barSpanX(bQ3).left).toBeCloseTo(barSpanX(aQ3).right, 6);
+    expect(barExtent(bQ3).bottom).toBeCloseTo(barExtent(aQ3).bottom, 6);
+    expect(barSpanX(bQ3).width / barSpanX(aQ3).width).toBeCloseTo(1700 / 2200, 2);
+  });
+
+  it('outlines no bar for a point Victory draws none for, and the rest where they are', () => {
+    // Product B lists Q3 before Q1. `VictoryStack` walks each series along
+    // the axis in step, so it draws B's Q3 and passes over its Q1.
+    const { doc, layers } = renderAndTag(quarters([{ x: 'Q3', y: 1700 }, { x: 'Q1', y: 1800 }]));
+    const grid = layers[0].selectors as (string | null)[][];
+
+    // Read by quarter: B's Q1, which Victory passes over, its missing Q2, and its Q3.
+    expect((layers[0].data as SegmentedPoint[][])[1].map(point => point.y)).toEqual([1800, Number.NaN, 1700]);
+    expect(grid[1].slice(0, 2)).toEqual([null, null]);
+    const [bQ3] = Array.from(doc.querySelectorAll(grid[1][2] as string));
+    const [aQ3] = Array.from(doc.querySelectorAll(grid[0][2] as string));
+    expect(barSpanX(bQ3).left).toBeCloseTo(barSpanX(aQ3).left, 6);
+    expect(barExtent(bQ3).bottom).toBeCloseTo(barExtent(aQ3).bottom - barExtent(aQ3).height, 6);
+  });
+
+  it.each([
+    // The keys that move along the stack: Up and Down on a vertical one, and
+    // Right and Left on one drawn on its side, whose categories Up and Down
+    // walk instead.
+    { what: 'vertical', chart: null, along: 'UPWARD', back: 'DOWNWARD' },
+    { what: 'horizontal', chart: { horizontal: true }, along: 'FORWARD', back: 'BACKWARD' },
+  ] as const)('keeps the move along a $what stack whose series miss one in the category being read', ({ chart, along, back }) => {
+    // Product B has no Q2. Up from Product A at Q2 reached B's next point,
+    // Q3, and the outline went to the Q3 column with it. A horizontal stack
+    // is padded before its points are turned round, gaps and all.
+    const { doc, layers } = renderAndTag(quarters([{ x: 'Q1', y: 1800 }, { x: 'Q3', y: 1700 }], chart));
+
+    const [up, down, sum] = withPageDocument(doc.body, () => {
+      const trace = TraceFactory.create(layers[0]);
+      const read = (): { quarter: string; value: number; series: string; outlined: boolean } => {
+        const { state } = trace;
+        if (state.empty || state.type !== 'trace')
+          throw new Error('Expected a populated trace state');
+        return {
+          quarter: String(state.text.main.value),
+          value: Number(state.text.cross?.value),
+          series: String(state.text.z?.value),
+          outlined: !state.highlight.empty && (state.highlight.elements as Element).getAttribute('d') !== null,
+        };
+      };
+      trace.moveToIndex(0, 1);
+      trace.moveOnce(along);
+      const onB = read();
+      trace.moveOnce(back);
+      const onA = read();
+      trace.moveOnce(along);
+      trace.moveOnce(along);
+      const total = read();
+      trace.dispose();
+      return [onB, onA, total];
+    });
+
+    // A gap, which the text service reads as missing, with nothing outlined.
+    expect(up).toEqual({ quarter: 'Q2', value: Number.NaN, series: 'Product B', outlined: false });
+    expect(down).toEqual(expect.objectContaining({ quarter: 'Q2', value: 3100, series: 'Product A', outlined: true }));
+    // The quarter's total counts the bars it has, not B's Q3.
+    expect(sum).toEqual(expect.objectContaining({ quarter: 'Q2', value: 3100 }));
+  });
+
+  it('names a series that has no name the same at a gap as at its bars', () => {
+    // Unnamed series are numbered. Product B, the second, has no Q1, so its
+    // first point is a gap, and the extremes name a series by its first point.
+    const { doc, layers } = renderAndTag(quarters([{ x: 'Q2', y: 2700 }, { x: 'Q3', y: 1700 }], null, { name: undefined }));
+
+    const read = withPageDocument(doc.body, () => {
+      const trace = TraceFactory.create(layers[0]);
+      trace.moveToIndex(1, 0);
+      const gap = announce(trace.state);
+      trace.moveToIndex(1, 1);
+      const bar = announce(trace.state);
+      const extremes = (trace.getExtremaTargets?.() ?? []).map(target => target.label);
+      trace.dispose();
+      return { gap, bar, extremes };
+    });
+
+    expect({ names: (layers[0].data as SegmentedPoint[][])[1].map(point => point.z), ...read }).toEqual({
+      names: ['Series 2', 'Series 2', 'Series 2'],
+      gap: 'X is Q1, Y is missing, Series is Series 2',
+      bar: 'X is Q2, Y is 2700, Series is Series 2',
+      extremes: ['Max Series: \'Series 2\' at Q2', 'Min Series: \'Series 2\' at Q3'],
+    });
+  });
+
+  it.each([
+    { what: 'numbers', at: [1, 2, 3] },
+    { what: 'times', at: [0, 3, 6].map(month => new Date(Date.UTC(2024, month, 1))) },
+  ])('reads a stack over $what whose series miss some in the order Victory draws them', ({ at }) => {
+    // Product A has no second category and Product B no first, so the
+    // categories first appear first, third, second. Victory places numbers
+    // and times along the axis by value.
+    const { doc, layers } = renderAndTag(createElement(
+      VictoryChart,
+      null,
+      createElement(
+        VictoryStack,
+        null,
+        createElement(VictoryBar, { key: 'a', name: 'Product A', data: [{ x: at[0], y: 2400 }, { x: at[2], y: 2200 }] }),
+        createElement(VictoryBar, { key: 'b', name: 'Product B', data: [{ x: at[1], y: 2700 }, { x: at[2], y: 1700 }] }),
+      ),
+    ));
+    const data = layers[0].data as SegmentedPoint[][];
+    const grid = layers[0].selectors as (string | null)[][];
+
+    // A time is carried as its instant, under a date format on the axis.
+    const placed = at.map(value => (value instanceof Date ? value.getTime() : value));
+    expect(data.map(row => row.map(point => point.x))).toEqual([placed, placed]);
+    expect(data.map(row => row.map(point => point.y))).toEqual([[2400, Number.NaN, 2200], [Number.NaN, 2700, 1700]]);
+    expect(grid.map(row => row.map(cell => cell !== null))).toEqual([[true, false, true], [false, true, true]]);
+    // B's second stands on the axis between A's first and its own third,
+    // which stands on A's.
+    const [aFirst, aThird, bSecond, bThird] = [grid[0][0], grid[0][2], grid[1][1], grid[1][2]]
+      .map(selector => doc.querySelector(selector as string));
+    expect(barExtent(bSecond).bottom).toBeCloseTo(barExtent(aFirst).bottom, 6);
+    expect(barSpanX(aFirst).right).toBeLessThan(barSpanX(bSecond).left);
+    expect(barSpanX(bSecond).right).toBeLessThan(barSpanX(bThird).left);
+    expect(barExtent(bThird).bottom).toBeCloseTo(barExtent(aThird).bottom - barExtent(aThird).height, 6);
+    expect(barExtent(bSecond).height / barExtent(bThird).height).toBeCloseTo(2700 / 1700, 2);
+  });
+
+  it('reads a full stack exactly as its series list their points', () => {
+    const productB = [{ x: 'Q1', y: 1800 }, { x: 'Q2', y: 2700 }, { x: 'Q3', y: 1700 }];
+    const { layers } = renderAndTag(quarters(productB));
+
+    expect(layers[0].data).toEqual([
+      [{ x: 'Q1', y: 2400, z: 'Product A' }, { x: 'Q2', y: 3100, z: 'Product A' }, { x: 'Q3', y: 2200, z: 'Product A' }],
+      productB.map(point => ({ ...point, z: 'Product B' })),
+    ]);
+    expect((layers[0].selectors as string[][]).map(row => row.map(selector => selector.replace(/.*-segment-/, '')))).toEqual([
+      ['0-0]', '0-1]', '0-2]'],
+      ['1-0]', '1-1]', '1-2]'],
+    ]);
+  });
+
+  it('outlines nothing on a stack whose axis orders the categories otherwise, rather than other bars', () => {
+    // The chart lists the quarters backwards. Victory then draws each series'
+    // points out of step with the axis, and no bar stands where the points
+    // say it would.
+    const { layers } = renderAndTag(quarters(
+      [{ x: 'Q1', y: 1800 }, { x: 'Q3', y: 1700 }],
+      { categories: { x: ['Q3', 'Q2', 'Q1'] } },
+    ));
+
+    expect(layers[0].type).toBe(TraceType.STACKED);
     expect(layers[0].selectors).toBeUndefined();
+  });
+
+  it.each([
+    { what: 'every quarter', productB: [{ x: 'Q1', y: 1800 }, { x: 'Q2', y: 2700 }, { x: 'Q3', y: 1700 }] },
+    { what: 'a quarter missing', productB: [{ x: 'Q1', y: 1800 }, { x: 'Q3', y: 1700 }] },
+  ])('outlines each segment of a stack drawn with rounded corners, Product B over $what', ({ productB }) => {
+    // Victory rounds a corner with an arc between the points it moves and
+    // draws to, which still span the whole bar.
+    const { doc, layers } = renderAndTag(quarters(productB, null, { cornerRadius: { top: 6 } }));
+    const grid = layers[0].selectors as (string | null)[][];
+
+    const bQ3 = doc.querySelector(grid[1][2] as string);
+    const aQ3 = doc.querySelector(grid[0][2] as string);
+    expect(barSpanX(bQ3).left).toBeCloseTo(barSpanX(aQ3).left, 6);
+    expect(barExtent(bQ3).bottom).toBeCloseTo(barExtent(aQ3).bottom - barExtent(aQ3).height, 6);
+    expect(barExtent(bQ3).height / barExtent(aQ3).height).toBeCloseTo(1700 / 2200, 2);
+  });
+
+  /** Product A over Q1 to Q3, as `quarters` has it. */
+  const productA = createElement(VictoryBar, {
+    key: 'a',
+    name: 'Product A',
+    data: [{ x: 'Q1', y: 2400 }, { x: 'Q2', y: 3100 }, { x: 'Q3', y: 2200 }],
+  });
+  const noPoints = createElement(VictoryBar, { key: 'b', name: 'Product B', data: [] });
+
+  it.each([
+    { what: 'after it', children: [productA, noPoints] },
+    { what: 'before it', children: [noPoints, productA] },
+  ])('outlines Product A on its own bars beside a series with no points $what', ({ children }) => {
+    // Victory gathers no data from a child with none, gives each later child
+    // the data of the one after it and the last its own sample data, three
+    // slivers drawn ahead of Product A's bars. The first three bars were
+    // taken for Product A's.
+    const { doc, layers } = renderAndTag(createElement(VictoryChart, null, createElement(VictoryStack, null, ...children)));
+    const grid = layers[0].selectors as (string | null)[][];
+
+    expect(doc.querySelectorAll('path[role="presentation"]')).toHaveLength(6);
+    expect(grid).toHaveLength(1);
+    const [q1, q2, q3] = grid[0].map(selector => barExtent(doc.querySelector(selector as string)));
+    // Each outline stands on the axis, as tall as Product A's own value.
+    expect(q2.height).toBeGreaterThan(100);
+    expect(q1.bottom).toBeCloseTo(q2.bottom, 6);
+    expect(q1.height / q2.height).toBeCloseTo(2400 / 3100, 2);
+    expect(q3.height / q2.height).toBeCloseTo(2200 / 3100, 2);
+  });
+
+  it('outlines each series on its own bars on either side of a series with no points', () => {
+    // Victory draws Product C's data in the empty child's place and its
+    // sample data in Product C's, so the first six bars were the slivers and
+    // Product C's, taken for Product C's and Product A's.
+    const productC = createElement(VictoryBar, {
+      key: 'c',
+      name: 'Product C',
+      data: [{ x: 'Q1', y: 1000 }, { x: 'Q2', y: 900 }, { x: 'Q3', y: 800 }],
+    });
+    const { doc, layers } = renderAndTag(createElement(
+      VictoryChart,
+      null,
+      createElement(VictoryStack, null, productA, noPoints, productC),
+    ));
+    const grid = layers[0].selectors as (string | null)[][];
+
+    const [aQ1, cQ1] = [grid[0][0], grid[1][0]].map(selector => barExtent(doc.querySelector(selector as string)));
+    // Product C stands on Product A, each as tall as its own value.
+    expect(cQ1.bottom).toBeCloseTo(aQ1.bottom - aQ1.height, 6);
+    expect(cQ1.height / aQ1.height).toBeCloseTo(1000 / 2400, 2);
+  });
+
+  it('leaves the bars a series with no points draws to no later layer', () => {
+    // The stack took the slivers, and the dots after it Product A's bars.
+    const { doc, layers } = renderAndTag(createElement(
+      VictoryChart,
+      null,
+      createElement(VictoryStack, { key: 'stack' }, productA, noPoints),
+      createElement(VictoryScatter, { key: 'dots', data: [{ x: 'Q1', y: 500 }, { x: 'Q2', y: 600 }, { x: 'Q3', y: 700 }] }),
+    ));
+    const stackGroup = doc.querySelector('svg > g') as Element;
+
+    const dots = Array.from(doc.querySelectorAll(layers[1].selectors as string));
+
+    expect(dots).toHaveLength(3);
+    expect(dots.filter(dot => stackGroup.contains(dot))).toEqual([]);
+  });
+
+  it('outlines Product A on its own bars beside a series with no points after a layer of its own', () => {
+    // The bars before the stack are claimed by their own layer first.
+    const { doc, layers } = renderAndTag(createElement(
+      VictoryChart,
+      null,
+      createElement(VictoryBar, { key: 'bars', data: [{ x: 'Q1', y: 500 }, { x: 'Q2', y: 600 }, { x: 'Q3', y: 700 }] }),
+      createElement(VictoryStack, { key: 'stack' }, productA, noPoints),
+    ));
+    const grid = layers[1].selectors as (string | null)[][];
+
+    const [q1, q2] = grid[0].map(selector => barExtent(doc.querySelector(selector as string)));
+    expect(q2.height).toBeGreaterThan(100);
+    expect(q1.height / q2.height).toBeCloseTo(2400 / 3100, 2);
+  });
+
+  it('outlines Product A on its own bars beside a series with no points on a horizontal stack', () => {
+    const { doc, layers } = renderAndTag(createElement(
+      VictoryChart,
+      { horizontal: true },
+      createElement(VictoryStack, null, productA, noPoints),
+    ));
+    const grid = layers[0].selectors as (string | null)[][];
+
+    const [q1, q2, q3] = grid[0].map(selector => barSpanX(doc.querySelector(selector as string)));
+    // Each outline runs out from the axis, as long as Product A's own value.
+    expect(q2.width).toBeGreaterThan(100);
+    expect(q1.left).toBeCloseTo(q2.left, 6);
+    expect(q1.width / q2.width).toBeCloseTo(2400 / 3100, 2);
+    expect(q3.width / q2.width).toBeCloseTo(2200 / 3100, 2);
+  });
+
+  const label = createElement(VictoryLabel, { key: 'label', text: 'Revenue' });
+  const seriesB = createElement(VictoryBar, {
+    key: 'b',
+    name: 'Product B',
+    data: [{ x: 'Q1', y: 1800 }, { x: 'Q2', y: 2700 }, { x: 'Q3', y: 1700 }],
+  });
+
+  it('outlines a series on the bars its data is drawn in after a child that draws no marks', () => {
+    // Victory hands the stack's i-th child the i-th set of data, counting
+    // every child: the label takes Product A's, which is drawn nowhere,
+    // Product A draws Product B's, and Product B the default data's slivers.
+    const { doc, layers } = renderAndTag(createElement(
+      VictoryChart,
+      null,
+      createElement(VictoryStack, null, label, productA, seriesB),
+    ));
+    const grid = layers[0].selectors as (string | null)[][];
+
+    expect(grid[0]).toEqual([null, null, null]);
+    const [q1, q2] = grid[1].map(selector => barExtent(doc.querySelector(selector as string)));
+    expect(q2.height).toBeGreaterThan(50);
+    expect(q1.height / q2.height).toBeCloseTo(1800 / 2700, 2);
+  });
+
+  it('outlines nothing for a series whose data a child that draws no marks takes', () => {
+    // The label takes Product B's data, and Product A keeps its own.
+    const { doc, layers } = renderAndTag(createElement(
+      VictoryChart,
+      null,
+      createElement(VictoryStack, null, productA, label, seriesB),
+    ));
+    const grid = layers[0].selectors as (string | null)[][];
+
+    expect(grid[1]).toEqual([null, null, null]);
+    const [q1, q2] = grid[0].map(selector => barExtent(doc.querySelector(selector as string)));
+    expect(q1.bottom).toBeCloseTo(q2.bottom, 6);
+    expect(q1.height / q2.height).toBeCloseTo(2400 / 3100, 2);
+  });
+
+  it('reads a child given no data as the series of VictoryBar\'s default data, outlined in its own place', () => {
+    // React gives it the default, (1, 1) to (4, 4), before Victory gathers it,
+    // so it shifts nothing.
+    const numbered = createElement(VictoryBar, {
+      key: 'a',
+      name: 'Product A',
+      data: [{ x: 1, y: 2 }, { x: 2, y: 3 }, { x: 3, y: 1 }, { x: 4, y: 2 }],
+    });
+    const defaulted = createElement(VictoryBar, { key: 'b', name: 'Product B' });
+    const { doc, layers } = renderAndTag(createElement(
+      VictoryChart,
+      null,
+      createElement(VictoryStack, null, numbered, defaulted),
+    ));
+    const grid = layers[0].selectors as (string | null)[][];
+
+    expect((layers[0].data as SegmentedPoint[][])[1].map(point => point.y)).toEqual([1, 2, 3, 4]);
+    // Product B's bar at 2 stands on Product A's, as tall as its own value.
+    const [a2, b2] = [grid[0][1], grid[1][1]].map(selector => barExtent(doc.querySelector(selector as string)));
+    expect(b2.bottom).toBeCloseTo(a2.bottom - a2.height, 6);
+    expect(b2.height / a2.height).toBeCloseTo(2 / 3, 2);
   });
 
   /** The left and right edges of a horizontal Victory bar, and its width. */

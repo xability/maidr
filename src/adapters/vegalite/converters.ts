@@ -18,6 +18,8 @@
 
 import type { ChoroplethDeclaration, MaidrTraceDeclaration, PercentileBandDeclaration, PrCurveDeclaration } from '@type/declaration';
 import type {
+  AxisConfig,
+  AxisFormat,
   BarPoint,
   BoxPoint,
   ChoroplethPoint,
@@ -55,6 +57,7 @@ import type {
   VegaView,
 } from './types';
 import { toSegmentedShares } from '@adapters/shared/normalize';
+import { readTimesOfDay } from '@adapters/shared/timeOfDay';
 import { readDeclarationSlot, resolveFieldRef, warnUnresolvedRef } from '@adapters/shared/traceDeclaration';
 import { Orientation, TraceType } from '@type/grammar';
 import {
@@ -63,12 +66,12 @@ import {
   describeRepeat,
   facetCellAttrValue,
   facetCellScope,
-  repeatChildName,
   resolveDomainKeys,
   scopeSelector,
   substituteRepeatFields,
 } from './facets';
-import { buildLineSelectors, buildSelector, markToCssClass } from './selectors';
+import { compiledName, drawsPathOverlay, markViews, repeatCellName, viewName } from './names';
+import { buildLineSelectors, buildMarkGroup, buildSelector, markToCssClass } from './selectors';
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -112,15 +115,19 @@ export function vegaLiteToMaidr(
 
   warnCompositeDeclaration(spec);
 
+  // What Vega-Lite names the top-level view, which every name below it is
+  // named after (see `names.ts`).
+  const name = viewName(spec, '', '');
+
   // Handle composite views (concat).
   if (spec.hconcat) {
-    return buildConcatMaidr(id, title, subtitle, caption, spec.hconcat, 'horizontal', view, domOrder);
+    return buildConcatMaidr(id, title, subtitle, caption, spec.hconcat, 'horizontal', view, domOrder, undefined, spec.transform, name, spec.config);
   }
   if (spec.vconcat) {
-    return buildConcatMaidr(id, title, subtitle, caption, spec.vconcat, 'vertical', view, domOrder);
+    return buildConcatMaidr(id, title, subtitle, caption, spec.vconcat, 'vertical', view, domOrder, undefined, spec.transform, name, spec.config);
   }
   if (spec.concat) {
-    return buildConcatMaidr(id, title, subtitle, caption, spec.concat, 'wrap', view, domOrder, spec.columns);
+    return buildConcatMaidr(id, title, subtitle, caption, spec.concat, 'wrap', view, domOrder, spec.columns, spec.transform, name, spec.config);
   }
 
   // Faceted specs — the `facet` operator (row/column or wrapped) and the
@@ -156,12 +163,8 @@ export function vegaLiteToMaidr(
   if (isLayered) {
     // Keep each converted layer paired with the spec it came from: the
     // series names a merge needs live in the spec (color datum, filter,
-    // title), not in the converted layer.
+    // title), not in the converted layer. See `convertLayers`.
     //
-    // Two layers at a time first: a lollipop and a dumbbell are each drawn
-    // as a segment layer plus a dot layer, and neither half is the chart.
-    // Converting them separately dropped the segment (a `rule` resolves to
-    // no trace type at all) and announced the dots as a scatter.
     // A layer inherits the parent's `data` unless it brings its own, which
     // is Vega-Lite's own rule and the form every layered example is written
     // in -- `data` once at the top, `layer:` beneath it. Applied here, to
@@ -174,75 +177,7 @@ export function vegaLiteToMaidr(
     // spec-only test of one was asserting against no data at all (#1126).
     // The facet path already did this; the plain layered path did not.
     const layerSpecs = withSharedAxisTitles(inheritData(spec.layer ?? [], spec.data), spec);
-    // Which `text` layers label another, and what each labelled layer should
-    // be told to call its points. Computed once, before conversion, because
-    // a layer has to know its names while its data is being read.
-    const overlays = labelOverlays(layerSpecs, spec.encoding);
-    // A declared fan chart takes its band layers with it wherever they sit,
-    // so the fans are settled before any layer is converted.
-    const fans = convertDeclaredFans(layerSpecs, view, spec.encoding, spec.name);
-    const fanBands = new Set([...fans.values()].flatMap(fan => fan.bands));
-    const rawLayers: ConvertedLayer[] = [];
-    for (let i = 0; i < layerSpecs.length;) {
-      // A layer that is itself a layered spec -- `alt.layer(bars + labels,
-      // rule)` -- is read as the layers it draws. See `convertNestedLayers`.
-      if (layerSpecs[i].layer) {
-        rawLayers.push(...convertNestedLayers(layerSpecs[i], [i], view, spec.encoding, spec.transform, domOrder));
-        i += 1;
-        continue;
-      }
-      const fan = fans.get(i);
-      if (fan) {
-        rawLayers.push({ layer: fan.layer, spec: layerSpecs[i] });
-        i += 1;
-        continue;
-      }
-      if (fanBands.has(i)) {
-        i += 1;
-        continue;
-      }
-      const band = convertMedianBand(layerSpecs, i, view, spec.encoding);
-      if (band) {
-        rawLayers.push({ layer: band, spec: layerSpecs[i] });
-        i += 2;
-        continue;
-      }
-      const paired = convertPairedLayers(layerSpecs, i, view, spec.encoding);
-      if (paired) {
-        rawLayers.push({ layer: paired, spec: layerSpecs[i] });
-        i += 2;
-        continue;
-      }
-      // A `text` layer written over the mark it labels is not a second
-      // chart -- its names are given to that mark instead. See
-      // `labelOverlays`.
-      if (overlays.claimed.has(i)) {
-        i += 1;
-        continue;
-      }
-      // A labelled layer is converted carrying the `text` channel of the
-      // layer that labels it, which is all `extractScatterData` needs to
-      // fill `ScatterPoint.label` -- the same field a standalone `text`
-      // mark fills, reached the same way.
-      const named = overlays.names.get(i);
-      const layerSpec = named === undefined
-        ? layerSpecs[i]
-        : { ...layerSpecs[i], encoding: { ...layerSpecs[i].encoding, text: named } };
-      const layer = convertLayerSpec(
-        layerSpec,
-        i,
-        view,
-        spec.encoding,
-        isLayered,
-        domOrder,
-        undefined,
-        undefined,
-        spec.transform,
-      );
-      if (layer)
-        rawLayers.push({ layer, spec: layerSpecs[i] });
-      i += 1;
-    }
+    const rawLayers = convertLayers(layerSpecs, spec, view, domOrder, { view: name, scopes: [name], path: [] });
 
     // Coalesce sibling LINE layers with matching axes into a single
     // multi-series LINE layer. This handles the common Altair case where
@@ -256,77 +191,372 @@ export function vegaLiteToMaidr(
     return buildMaidr(id, title, subtitle, caption, [[{ layers }]]);
   }
 
-  // Single view.
-  const layer = convertLayerSpec(spec, 0, view, undefined, false, domOrder);
+  // Single view. One drawn with a path overlay is a layer of it, named as
+  // the top level is, its path keeping the view's name (`markViews`).
+  const layer = convertLayerSpec(spec, 0, view, undefined, false, domOrder, { view: name, scopes: unitScopes(name, '', []) });
   if (!layer) {
     return buildMaidr(id, title, subtitle, caption, [[{ layers: [] }]]);
   }
   return buildMaidr(id, title, subtitle, caption, [[{ layers: [layer] }]]);
 }
 
+/** The composite a view is a child of, or is drawn inside a child of. */
+type Composite = 'concat' | 'facet' | 'repeat';
+
+/**
+ * Where a layered spec is drawn, which names its layers' marks and says where
+ * their rows are read from.
+ */
+interface LayerPlace {
+  /** Its compiled name (see `names.ts`), which its layers are named after. */
+  view: string;
+  /**
+   * The compiled names of the views whose scales its layers can read, from its
+   * own out to the top level: Vega-Lite names a scale after the view that owns
+   * it, the outermost one sharing it.
+   */
+  scopes: readonly string[];
+  /**
+   * The repeated cell it is drawn in, whose name Vega-Lite puts before the name
+   * a layer declares for itself (`child__column_p50_p5_95_marks`).
+   */
+  cell?: string;
+  /** The composite it is a child of, or is drawn inside a child of. */
+  composite?: Composite;
+  /** The layer indices from that child down to the spec, outermost first. */
+  path: number[];
+  /** A facet panel's scope, which the selectors are read inside. */
+  cellScope?: string;
+  /** A facet panel's values, which pick its rows out of the marks every panel draws. */
+  cellFilters?: Array<[field: string, key: string]>;
+  /** The compiled name of the group whose items are the facet's panels. */
+  cellGroup?: string;
+  /** A layer's rows, where the caller has read them for it: a facet panel's. */
+  rowsOf?: (index: number) => Record<string, unknown>[];
+  /** The index a layer's dataset is guessed by, where it is not its own: a concat's or a repeat's running count. */
+  dataIndexOf?: (index: number) => number;
+}
+
+/**
+ * Where a unit view is drawn: the name Vega-Lite compiles it under, the views
+ * around it, and the facet panel it is read in.
+ */
+interface UnitPlace {
+  /** Its compiled name (see `names.ts`), which names its marks. */
+  view: string;
+  /** The compiled names of the views whose scales it can read, its own first. */
+  scopes: readonly string[];
+  /** The composite it is a child of, or is drawn inside a child of. */
+  composite?: Composite;
+  /** Whether it is a layer of a layer. */
+  nested?: boolean;
+  /** A facet panel's scope, which the selectors are read inside. */
+  cellScope?: string;
+  /** A facet panel's values, which pick its rows out of the marks every panel draws. */
+  cellFilters?: Array<[field: string, key: string]>;
+  /** The compiled name of the group whose items are the facet's panels. */
+  cellGroup?: string;
+}
+
+/**
+ * The views whose scales a unit view can read: its own, the layer a path
+ * overlay draws it as, which is named as an undeclared view would be (see
+ * `markViews`), and the views around it.
+ *
+ * @param view - The view's compiled name
+ * @param given - The name its parent gives it
+ * @param around - The views around it, innermost first
+ * @returns Their compiled names, each once
+ */
+function unitScopes(view: string, given: string, around: readonly string[]): string[] {
+  return [...new Set([view, given, ...around])];
+}
+
+/**
+ * The compiled name of a layer of a layered spec (see `names.ts`).
+ *
+ * @param specs - The layered spec's children
+ * @param index - The layer's position among them
+ * @param place - Where the layered spec is drawn
+ * @returns The layer's compiled name
+ */
+function layerName(specs: VegaLiteSpec[], index: number, place: LayerPlace): string {
+  return viewName(specs[index], place.view, `layer_${index}`, place.cell);
+}
+
+/**
+ * Where a layer of a layered spec is drawn, read as a unit view.
+ *
+ * @param specs - The layered spec's children
+ * @param index - The layer's position among them
+ * @param place - Where the layered spec is drawn
+ * @returns The layer's place
+ */
+function layerUnitPlace(specs: VegaLiteSpec[], index: number, place: LayerPlace): UnitPlace {
+  const name = layerName(specs, index, place);
+  return {
+    view: name,
+    scopes: unitScopes(name, compiledName(place.view, `layer_${index}`), place.scopes),
+    composite: place.composite,
+    nested: place.path.length > 0,
+    cellScope: place.cellScope,
+    cellFilters: place.cellFilters,
+    cellGroup: place.cellGroup,
+  };
+}
+
+/**
+ * Rows narrowed to a facet panel's, by the facet values each carries: rows
+ * read from a spec's own data, which holds them, rather than drawn ones.
+ *
+ * @param rows - Rows of every panel
+ * @param place - Where the spec is drawn
+ * @returns The panel's rows, or all of them outside a facet
+ */
+function inPanel(rows: Record<string, unknown>[], place: LayerPlace): Record<string, unknown>[] {
+  const filters = place.cellFilters;
+  if (!filters)
+    return rows;
+  return rows.filter(row => filters.every(([field, key]) => String(row[field]) === key));
+}
+
+/**
+ * A selector read inside a facet panel, when the spec is drawn in one.
+ *
+ * @param selector - The selector
+ * @param place - Where the spec is drawn
+ * @returns The selector, scoped to the panel
+ */
+function inPanelScope(selector: string, place: LayerPlace): string {
+  return place.cellScope ? scopeSelector(selector, place.cellScope) : selector;
+}
+
+/**
+ * The rows a unit view's marks are drawn from, wherever their layered spec
+ * sits: the mark dataset a top-level spec's marks have, or the scenegraph,
+ * where a composite child draws its marks inside its group. In a facet, those
+ * drawn inside the panel's cell (see `resolveSceneMarkData`).
+ *
+ * @param view - The compiled view
+ * @param unit - The unit view's compiled name
+ * @param place - Where its layered spec is drawn
+ * @returns The rows in drawn order, or `undefined` when no such marks are drawn
+ */
+function drawnMarkRows(view: VegaView, unit: string, place: LayerPlace): Record<string, unknown>[] | undefined {
+  if (place.cellFilters)
+    return resolveSceneMarkData(view, unit, place.cellFilters, place.cellGroup);
+  return resolveMarkItemData(view, compiledName(unit, 'marks')) ?? resolveSceneMarkData(view, unit);
+}
+
+/**
+ * The rows a layer of a pair is read from: those its marks are drawn from,
+ * else its guessed pipeline's, or without a view its own data, narrowed to a
+ * facet panel's.
+ *
+ * Marks that draw no item in a facet's panel leave the layer no rows there:
+ * a panel's cell is drawn only once the view has run, so its marks drew
+ * nothing because the layer's own filter keeps it out of the panel. Outside
+ * a facet, marks that draw no item give no rows to read, as those of a view
+ * not yet run do, and the layer is read from its data.
+ *
+ * @param spec - The layer
+ * @param index - Its position among its siblings
+ * @param view - The compiled view, when bound
+ * @param unit - The compiled name of the unit view its marks are drawn as
+ * @param place - Where its layered spec is drawn
+ * @param requiredFields - The columns the rows must carry, if any
+ * @returns The rows
+ */
+function pairedLayerRows(
+  spec: VegaLiteSpec,
+  index: number,
+  view: VegaView | undefined,
+  unit: string,
+  place: LayerPlace,
+  requiredFields?: readonly string[],
+): Record<string, unknown>[] {
+  const drawn = view ? drawnMarkRows(view, unit, place) : undefined;
+  if (drawn?.length === 0 && place.cellFilters)
+    return drawn;
+  if (drawn && drawn.length > 0 && rowsCarryFields(drawn, requiredFields))
+    return drawn;
+  return inPanel(resolveData(spec, index, view, undefined, requiredFields), place);
+}
+
+/**
+ * Read the layers of a layered spec, wherever it is drawn: at the top level,
+ * as a layer of another, or as a concat child, a facet's panels or a repeated
+ * cell.
+ *
+ * Two layers at a time first: a lollipop and a dumbbell are each drawn as a
+ * segment layer plus a dot layer, and an interquartile band as an `errorband`
+ * plus its median's line, and neither half is the chart. Converting them
+ * separately dropped the segment (a `rule` resolves to no trace type at all)
+ * and announced the dots as a scatter. A declared fan chart takes its band
+ * layers with it wherever they sit, so the fans are settled before any layer
+ * is converted. A `text` layer written over the mark it labels gives that
+ * mark its names (`labelOverlays`). A layer that is itself a layered spec is
+ * read as the layers it draws (`convertNestedLayers`).
+ *
+ * Each of these was read among a top-level spec's layers alone, so a
+ * lollipop in a concat child, a facet's panels or a nested layer was read as
+ * its dots, a dumbbell as a line of `NaN`s beside them, and a median band as
+ * an error bar beside a line.
+ *
+ * @param layerSpecs - The layered spec's children, with its data inherited
+ * @param parent - The layered spec: the encoding and transforms of every
+ * spec above its layers, merged
+ * @param parent.encoding - The encoding its layers inherit
+ * @param parent.transform - The transforms that run before its layers' own
+ * @param view - The compiled view, when bound
+ * @param domOrder - A caller-supplied DOM order for segmented layers
+ * @param place - Where the spec is drawn
+ * @returns Its layers, each paired with the spec it was read from
+ */
+function convertLayers(
+  layerSpecs: VegaLiteSpec[],
+  parent: { encoding?: VegaLiteEncoding; transform?: VegaLiteTransform[] },
+  view: VegaView | undefined,
+  domOrder: 'series-major' | 'subject-major' | undefined,
+  place: LayerPlace,
+): ConvertedLayer[] {
+  const idOf = (i: number): string => [...place.path, i].join('_');
+  // Which `text` layers label another, and what each labelled layer should
+  // be told to call its points. Computed once, before conversion, because
+  // a layer has to know its names while its data is being read.
+  const overlays = labelOverlays(layerSpecs, parent.encoding);
+  const fans = convertDeclaredFans(layerSpecs, view, parent.encoding, place);
+  const fanBands = new Set([...fans.values()].flatMap(fan => fan.bands));
+  const rawLayers: ConvertedLayer[] = [];
+  const pushed = (layer: MaidrLayer, i: number): void => {
+    layer.id = idOf(i);
+    rawLayers.push({ layer, spec: layerSpecs[i] });
+  };
+  for (let i = 0; i < layerSpecs.length;) {
+    if (layerSpecs[i].layer) {
+      rawLayers.push(...convertNestedLayers(layerSpecs[i], layerName(layerSpecs, i, place), [...place.path, i], view, parent.encoding, parent.transform, domOrder, place));
+      i += 1;
+      continue;
+    }
+    const fan = fans.get(i);
+    if (fan) {
+      pushed(fan.layer, i);
+      i += 1;
+      continue;
+    }
+    if (fanBands.has(i)) {
+      i += 1;
+      continue;
+    }
+    const band = convertMedianBand(layerSpecs, i, view, parent.encoding, place);
+    if (band) {
+      pushed(band, i);
+      i += 2;
+      continue;
+    }
+    const paired = convertPairedLayers(layerSpecs, i, view, parent.encoding, place);
+    if (paired) {
+      pushed(paired, i);
+      i += 2;
+      continue;
+    }
+    if (overlays.claimed.has(i)) {
+      i += 1;
+      continue;
+    }
+    // A labelled layer is converted carrying the `text` channel of the
+    // layer that labels it, which is all `extractScatterData` needs to
+    // fill `ScatterPoint.label` -- the same field a standalone `text`
+    // mark fills, reached the same way.
+    const named = overlays.names.get(i);
+    const layerSpec = named === undefined
+      ? layerSpecs[i]
+      : { ...layerSpecs[i], encoding: { ...layerSpecs[i].encoding, text: named } };
+    // A facet panel's layer is read from the panel's rows: those its caller
+    // read for it, or, for a layer of a nested layer, those its marks are
+    // drawn from inside the panel's cell. A layer with none in the panel is
+    // left out of it, since a layer of no points cannot be read.
+    const unit = layerUnitPlace(layerSpecs, i, place);
+    let rows = place.rowsOf?.(i);
+    if (!rows && place.cellFilters) {
+      const drawn = view ? resolveSceneMarkData(view, unit.view, place.cellFilters, place.cellGroup) : undefined;
+      rows = drawn ?? inPanel(resolveData(layerSpecs[i], i), place);
+    }
+    if (rows?.length === 0) {
+      i += 1;
+      continue;
+    }
+    const layer = convertLayerSpec(
+      layerSpec,
+      place.dataIndexOf?.(i) ?? i,
+      view,
+      parent.encoding,
+      true,
+      domOrder,
+      unit,
+      rows,
+      parent.transform,
+    );
+    if (layer) {
+      layer.id = idOf(i);
+      rawLayers.push({ layer, spec: layerSpecs[i] });
+    }
+    i += 1;
+  }
+  return rawLayers;
+}
+
 /**
  * Read a layer that is itself a layered spec as the layers it draws.
  *
  * Vega-Lite draws the children of such a layer as marks of their own, named
- * after the path to them: the children of layer `i` are
- * `layer_<i>_layer_<j>_marks`, theirs `layer_<i>_layer_<j>_layer_<k>_marks`.
+ * after it: the children of layer `i` are `layer_<i>_layer_<j>_marks`, theirs
+ * `layer_<i>_layer_<j>_layer_<k>_marks`, after the name of the composite
+ * child it is a layer of, if any: `concat_0_layer_<i>_layer_<j>_marks`,
+ * `child_layer_<i>_layer_<j>_marks` in every panel of a facet. A layer that
+ * declares a name names its children after that alone (`inner_layer_<j>_marks`).
  * Read as one layer it has no mark, so it was dropped with every mark under
  * it, and `alt.layer(bars + labels, rule)` was read as its rule alone, which
  * reads as nothing.
  *
- * Each child is read as a concat child's layer is, under the class prefix of
- * its path and with the encoding and transforms of every layer above it, and
- * a `text` child that labels a sibling gives that sibling its names, as at
- * the top level (`labelOverlays`). A lollipop, a median band or a fan is
- * paired only among the top-level layers, so inside a nested layer each of
- * its marks is read on its own.
+ * Its children are read as a layered spec's are (`convertLayers`), under its
+ * name and with the encoding and transforms of every layer above it.
  *
  * @param nested - The layered spec, a layer of its parent
+ * @param name - Its compiled name
  * @param path - The layer indices leading to it, outermost first
  * @param view - The compiled view, when bound
  * @param parentEncoding - The encoding of the layers above it, merged
  * @param parentTransform - The transforms of the layers above it, outermost first
  * @param domOrder - A caller-supplied DOM order for segmented layers
+ * @param place - Where its parent is drawn
  * @returns Its layers, each paired with the spec it was read from
  */
 function convertNestedLayers(
   nested: VegaLiteSpec,
+  name: string,
   path: number[],
   view: VegaView | undefined,
   parentEncoding: VegaLiteEncoding | undefined,
   parentTransform: VegaLiteTransform[] | undefined,
   domOrder: 'series-major' | 'subject-major' | undefined,
+  place: LayerPlace,
 ): ConvertedLayer[] {
   // A declaration on the layered node names none of the layers under it, as
   // on any composite.
   warnCompositeDeclaration(nested);
   const encoding = { ...parentEncoding, ...nested.encoding };
   const transform = [...(parentTransform ?? []), ...(nested.transform ?? [])];
-  const markGroupPrefix = path.map(i => `layer_${i}_`).join('');
   const children = withSharedAxisTitles(inheritData(nested.layer ?? [], nested.data), { ...nested, encoding });
-  const overlays = labelOverlays(children, encoding);
-  return children.flatMap((child, j): ConvertedLayer[] => {
-    if (child.layer)
-      return convertNestedLayers(child, [...path, j], view, encoding, transform, domOrder);
-    if (overlays.claimed.has(j))
-      return [];
-    const named = overlays.names.get(j);
-    const childSpec = named === undefined ? child : { ...child, encoding: { ...child.encoding, text: named } };
-    const layer = convertLayerSpec(
-      childSpec,
-      j,
-      view,
-      encoding,
-      true,
-      domOrder,
-      { layerIndex: j, markGroupPrefix },
-      undefined,
-      transform,
-    );
-    if (!layer)
-      return [];
-    layer.id = [...path, j].join('_');
-    return [{ layer, spec: child }];
+  return convertLayers(children, { encoding, transform }, view, domOrder, {
+    view: name,
+    scopes: [name, ...place.scopes],
+    cell: place.cell,
+    composite: place.composite,
+    path,
+    cellScope: place.cellScope,
+    cellFilters: place.cellFilters,
+    cellGroup: place.cellGroup,
   });
 }
 
@@ -815,7 +1045,12 @@ function buildMaidr(
   caption: string | undefined,
   subplots: MaidrSubplot[][],
 ): Maidr {
-  const maidr: Maidr = { id, title, subplots };
+  for (const row of subplots) {
+    for (const subplot of row)
+      subplot.layers = subplot.layers.flatMap(readColourGroups).map(readTemporalAxes);
+  }
+  // Instants less than a day apart are told apart by their time of day.
+  const maidr: Maidr = { id, title, subplots: readTimesOfDay(subplots) };
   if (subtitle)
     maidr.subtitle = subtitle;
   if (caption)
@@ -958,38 +1193,31 @@ type CompiledScale = NonNullable<ReturnType<VegaView['scale']>>;
  *
  * Two things make this less direct than it looks. Vega **throws** for a
  * scale name it does not recognise rather than returning nothing, and a
- * composite child's scales are scoped to its own group — a concat child's y
- * scale is `concat_0_y`, not `y` — so the prefixed name is tried first and
- * the bare one after.
- *
- * A layer of a layered spec that resolves the scale `independent` has one of
- * its own, `layer_<i>_y` (`concat_0_layer_<i>_y` in a concat child), which is
- * tried before the shared one when the layer's index is given.
+ * scale is named after the view that owns it (`names.ts`): the outermost
+ * view sharing it, which may be the layer itself, where its layered spec
+ * resolves the scale `independent` (`layer_<i>_y`), a concat child
+ * (`concat_0_y`), or the top level (`y`). So the view's own name is tried
+ * first, then each view around it, out to the top level.
  *
  * The scale returned is also a function, as every Vega scale is, from a value
  * of its domain to the position that value is drawn at, which
  * {@link drawnFirstPlace} calls.
  *
  * @param view - The compiled view, when one was supplied
- * @param name - The scale's name — a positional axis, or `color`
- * @param markGroupPrefix - The composite child's class prefix, if any
- * @param layerIndex - The layer's index in its layered spec, if it is one
+ * @param channel - The scale's channel — a positional axis, or `color`
+ * @param scopes - The compiled names of the views whose scales the layer can
+ * read, its own first
  * @returns The scale, or `undefined` when no such scale with a domain is in
  * scope
  */
 function readScale(
   view: VegaView | undefined,
-  name: string,
-  markGroupPrefix: string,
-  layerIndex?: number,
+  channel: string,
+  scopes: readonly string[],
 ): CompiledScale | undefined {
   if (!view || typeof view.scale !== 'function')
     return undefined;
-  const candidates = [
-    ...(layerIndex === undefined ? [] : [`${markGroupPrefix}layer_${layerIndex}_${name}`]),
-    ...(markGroupPrefix ? [`${markGroupPrefix}${name}`] : []),
-    name,
-  ];
+  const candidates = new Set(scopes.map(scope => compiledName(scope, channel)));
   for (const candidate of candidates) {
     try {
       const scale = view.scale(candidate);
@@ -1007,16 +1235,17 @@ function readScale(
  * Read a scale's domain off the compiled view. See {@link readScale}.
  *
  * @param view - The compiled view, when one was supplied
- * @param name - The scale's name — a positional axis, or `color`
- * @param markGroupPrefix - The composite child's class prefix, if any
+ * @param channel - The scale's channel — a positional axis, or `color`
+ * @param scopes - The compiled names of the views whose scales the layer can
+ * read, its own first
  * @returns The domain, or `undefined` when no such scale is in scope
  */
 function readScaleDomain(
   view: VegaView | undefined,
-  name: string,
-  markGroupPrefix: string,
+  channel: string,
+  scopes: readonly string[],
 ): unknown[] | undefined {
-  return readScale(view, name, markGroupPrefix)?.domain();
+  return readScale(view, channel, scopes)?.domain();
 }
 
 /**
@@ -1040,22 +1269,23 @@ function readScaleDomain(
  *
  * @param view - The compiled view, when one was supplied
  * @param y - The layer's y channel, merged with any parent's
- * @param markGroupPrefix - The composite child's class prefix, if any
- * @param layerIndex - The layer's index in its layered spec, if it is one
+ * @param scopes - The compiled names of the views whose scales the layer can
+ * read, its own first
+ * @param layered - Whether the layer is one of a layered spec
  * @returns Where first place is drawn, or `undefined` where that is not certain
  */
 function firstPlaceOf(
   view: VegaView | undefined,
   y: VegaLiteChannelDef | undefined,
-  markGroupPrefix: string,
-  layerIndex?: number,
+  scopes: readonly string[],
+  layered: boolean,
 ): 'top' | 'bottom' | undefined {
   if (y?.scale === null)
     return 'top';
-  const scale = readScale(view, 'y', markGroupPrefix, layerIndex);
+  const scale = readScale(view, 'y', scopes);
   if (scale)
     return drawnFirstPlace(scale);
-  return layerIndex === undefined ? declaredFirstPlace(y) : undefined;
+  return layered ? undefined : declaredFirstPlace(y);
 }
 
 /**
@@ -1709,9 +1939,369 @@ function getAxisLabel(channel?: VegaLiteChannelDef): string {
   return channel.field ?? '';
 }
 
-/** Build an AxisConfig from an encoding channel. */
-function getAxisConfig(channel?: VegaLiteChannelDef): { label: string } {
-  return { label: getAxisLabel(channel) };
+/**
+ * Build an AxisConfig from an encoding channel: its label, and a date format
+ * when the channel is a temporal one (see {@link temporalFormat}).
+ */
+function getAxisConfig(channel?: VegaLiteChannelDef): { label: string; format?: AxisFormat } {
+  const format = temporalFormat(channel);
+  return { label: getAxisLabel(channel), ...(format ? { format } : {}) };
+}
+
+/** The parts a Vega-Lite time unit is spelled from, longest first. */
+const TIME_UNIT_PARTS = [
+  'milliseconds',
+  'dayofyear',
+  'quarter',
+  'minutes',
+  'seconds',
+  'month',
+  'hours',
+  'year',
+  'week',
+  'date',
+  'day',
+] as const;
+
+/** The `Intl` field each part of a time unit is written with. */
+const TIME_UNIT_FIELDS: Partial<Record<typeof TIME_UNIT_PARTS[number], Intl.DateTimeFormatOptions>> = {
+  year: { year: 'numeric' },
+  month: { month: 'short' },
+  date: { day: 'numeric' },
+  day: { weekday: 'long' },
+  hours: { hour: 'numeric' },
+  minutes: { minute: '2-digit' },
+  seconds: { second: '2-digit' },
+  milliseconds: { fractionalSecondDigits: 3 },
+};
+
+/**
+ * The date fields a time unit keeps, or `undefined` for a unit with a part
+ * `Intl` has no field for (a quarter, a week, a day of the year) or none.
+ *
+ * `yearmonth` keeps the year and the month, `hoursminutes` the hour and the
+ * minute. A month on its own is written in full ("January"), as a weekday is.
+ *
+ * @param unit - The unit, without its `utc` prefix
+ * @returns The fields to write a value of it with
+ */
+function timeUnitFields(unit: string): Intl.DateTimeFormatOptions | undefined {
+  const fields: Intl.DateTimeFormatOptions = {};
+  let rest = unit;
+  while (rest.length > 0) {
+    const part = TIME_UNIT_PARTS.find(candidate => rest.startsWith(candidate));
+    const field = part === undefined ? undefined : TIME_UNIT_FIELDS[part];
+    if (part === undefined || field === undefined)
+      return undefined;
+    Object.assign(fields, field);
+    rest = rest.slice(part.length);
+  }
+  if (unit === 'month')
+    fields.month = 'long';
+  return Object.keys(fields).length > 0 ? fields : undefined;
+}
+
+/**
+ * The format a temporal channel's values are announced in.
+ *
+ * Vega-Lite carries a temporal field as epoch milliseconds, and the adapter
+ * handed them over as they are: every point of a time series was announced
+ * as a number ("When is 1,705,276,800,000"). A date format writes the
+ * instant in the zone the axis is drawn in: the reader's own, or UTC on a
+ * `utc` scale or under a `utc…` time unit.
+ *
+ * A time unit names the fields it keeps -- `yearmonth` reads "Jan 2024",
+ * `month` "January", `hours` "9 AM" -- and written from the instant itself
+ * they are the ones the truncated value has. Without one the format is a
+ * bare date, and the time of day is added when two instants are less than a
+ * day apart.
+ *
+ * @param channel - The channel
+ * @returns The format, or `undefined` for a channel that is not temporal
+ */
+function temporalFormat(channel?: VegaLiteChannelDef): AxisFormat | undefined {
+  if (channel === undefined || (channel.type !== 'temporal' && channel.timeUnit == null))
+    return undefined;
+  const declared = channel.timeUnit;
+  const named = typeof declared === 'string'
+    ? declared
+    : typeof declared?.unit === 'string' ? declared.unit : undefined;
+  const unit = named?.replace(/^utc/, '').replace(/^binned/, '');
+  const utc = channel.scale?.type === 'utc'
+    || named?.startsWith('utc') === true
+    || (typeof declared === 'object' && declared !== null && declared.utc === true);
+  const fields = unit === undefined ? undefined : timeUnitFields(unit);
+  const dateOptions: Intl.DateTimeFormatOptions = { ...fields, ...(utc ? { timeZone: 'UTC' } : {}) };
+  return Object.keys(dateOptions).length > 0 ? { type: 'date', dateOptions } : { type: 'date' };
+}
+
+/**
+ * The column Vega-Lite writes a channel's time unit to: `yearmonth_date` for
+ * `timeUnit: 'yearmonth'` on the field `date`, with the unit's `utc` prefix
+ * and, for a unit given as an object, its `maxbins` and `step`.
+ *
+ * @param channel - The channel
+ * @returns The column, or `undefined` for a channel with no time unit or field
+ */
+function timeUnitColumn(channel?: VegaLiteChannelDef): string | undefined {
+  const declared = channel?.timeUnit;
+  const field = channel?.field;
+  if (declared == null || typeof field !== 'string')
+    return undefined;
+  if (typeof declared === 'string')
+    return `${declared}_${field}`;
+  if (typeof declared.unit !== 'string')
+    return undefined;
+  const unit = declared.utc === true && !declared.unit.startsWith('utc') ? `utc${declared.unit}` : declared.unit;
+  const maxbins = typeof declared.maxbins === 'number' ? `_maxbins_${declared.maxbins}` : '';
+  const step = typeof declared.step === 'number' ? `_step_${declared.step}` : '';
+  return `${unit}${maxbins}${step}_${field}`;
+}
+
+/** The channels that place a mark, whose time unit is read as an instant. */
+const POSITION_CHANNELS: ReadonlySet<string> = new Set(['x', 'y']);
+
+/** The channels that name a mark's group, whose time unit is read as a name. */
+const GROUP_CHANNELS: readonly (keyof VegaLiteEncoding)[] = ['color', 'fill', 'stroke', 'detail', 'xOffset', 'yOffset'];
+
+/**
+ * A layer's rows and encoding, with each channel that has a time unit
+ * reading the unit's own column.
+ *
+ * Vega-Lite writes a time unit's value to a column of its own
+ * (`month_date`) and draws the mark there. The readers look a channel up by
+ * its field, which is the date as it was given, or nothing at all on an
+ * aggregate, whose rows keep only the unit's column. So a monthly mean was
+ * announced with no position, a box plot by month had a box for every date,
+ * and two channels on one field (`x: month(date)`, `color: year(date)`)
+ * were read as one.
+ *
+ * A channel that places the mark carries the unit's value as its instant,
+ * which the axis's date format writes. A channel that groups marks has no
+ * axis to write it, so its value is carried as the name the format gives it
+ * ("2012"), under a column of its own: the unit's column may be a position
+ * as well.
+ *
+ * @param rows - The layer's resolved rows
+ * @param encoding - The layer's encoding
+ * @returns The rows and the encoding to read them with
+ */
+function withTimeUnitColumns(
+  rows: Record<string, unknown>[],
+  encoding: VegaLiteEncoding,
+): { rows: Record<string, unknown>[]; encoding: VegaLiteEncoding } {
+  const instants = new Set<string>();
+  const names = new Map<string, { column: string; written: Intl.DateTimeFormat }>();
+  const read: Record<string, VegaLiteChannelDef> = {};
+  for (const key of [...POSITION_CHANNELS, ...GROUP_CHANNELS] as (keyof VegaLiteEncoding)[]) {
+    const channel = encoding[key] as VegaLiteChannelDef | undefined;
+    const column = timeUnitColumn(channel);
+    if (channel === undefined || column === undefined || !rows.some(row => row[column] != null))
+      continue;
+    // The label a channel falls back to is its field, which is now a column.
+    const title = channel.title ?? channel.field;
+    if (POSITION_CHANNELS.has(key)) {
+      instants.add(column);
+      read[key] = { ...channel, field: column, title };
+      continue;
+    }
+    const named = `${column} (${key})`;
+    names.set(named, { column, written: new Intl.DateTimeFormat('en-US', temporalFormat(channel)?.dateOptions) });
+    read[key] = { ...channel, field: named, title };
+  }
+  if (Object.keys(read).length === 0)
+    return { rows, encoding };
+  return {
+    encoding: { ...encoding, ...read },
+    rows: rows.map((row) => {
+      const next = { ...row };
+      // The unit's value is a `Date` in an aggregated row; the readers take
+      // a position as a number or as text.
+      for (const column of instants)
+        next[column] = parsedInstant(row[column]) ?? row[column];
+      for (const [named, { column, written }] of names) {
+        const instant = parsedInstant(row[column]);
+        next[named] = instant === null ? row[column] : written.format(instant);
+      }
+      return next;
+    }),
+  };
+}
+
+/** A value Vega has parsed as a time, as epoch milliseconds, or `null`. */
+function parsedInstant(value: unknown): number | null {
+  if (value instanceof Date)
+    return Number.isNaN(value.getTime()) ? null : value.getTime();
+  if (typeof value === 'number')
+    return Number.isFinite(value) ? value : null;
+  return null;
+}
+
+/** A position on a temporal axis as epoch milliseconds, or `null`. */
+function instantOf(value: unknown): number | null {
+  // A category is carried as text; an instant among them is its digits.
+  // Text the spec's author wrote never gets here as digits: see
+  // {@link holdsWrittenTimes}.
+  if (typeof value === 'string' && /^-?\d+$/.test(value))
+    return Number(value);
+  return parsedInstant(value);
+}
+
+/**
+ * Whether a layer's rows hold text where a temporal channel reads its
+ * position.
+ *
+ * A compiled view hands a temporal field over parsed, as a number. A spec
+ * converted on its own hands over what its author wrote, and a year written
+ * as text ("2024") is all digits, which is also how a converter writes an
+ * instant it carries as a category: the year was announced as two seconds
+ * past the start of 1970. Such a layer's times are read as they are written.
+ *
+ * @param rows - The layer's rows
+ * @param encoding - The layer's encoding
+ * @returns Whether a temporal position is still text
+ */
+function holdsWrittenTimes(rows: Record<string, unknown>[], encoding: VegaLiteEncoding): boolean {
+  return [encoding.x, encoding.y].some((channel) => {
+    const field = channel?.field;
+    return typeof field === 'string'
+      && temporalFormat(channel) !== undefined
+      && rows.some(row => typeof row[field] === 'string');
+  });
+}
+
+/** An axis without its date format. */
+function withoutDateFormat<T extends { format?: AxisFormat } | undefined>(axis: T): T {
+  if (axis?.format?.type !== 'date')
+    return axis;
+  const { format: _unread, ...rest } = axis;
+  return rest as T;
+}
+
+/**
+ * A layer whose temporal axes hold instants: the positions under each such
+ * axis as numbers, which is what a date format reads.
+ *
+ * The format travels with the axis from {@link getAxisConfig}, through every
+ * swap a layer type makes. Here it is kept only where it can be honoured: on
+ * `x` and `y`, of a layer whose positions under that key are all instants. A
+ * layer that holds anything else there, or nothing, reads as it did.
+ *
+ * @param layer - A converted layer
+ * @returns The layer to emit
+ */
+function readTemporalAxes(layer: MaidrLayer): MaidrLayer {
+  const axes = layer.axes;
+  if (axes === undefined)
+    return layer;
+  const kept: Record<string, AxisConfig | undefined> = { ...axes };
+  let data: unknown = layer.data;
+  let changed = false;
+  for (const [key, axis] of Object.entries(axes) as [string, AxisConfig | undefined][]) {
+    if (axis?.format?.type !== 'date')
+      continue;
+    changed = true;
+    if (layer.type === TraceType.BOX) {
+      // A box is named, not placed: nothing reads its name through the axis.
+      if (key === (layer.orientation === Orientation.HORIZONTAL ? 'y' : 'x'))
+        data = withBoxesNamed(data, axis.format);
+      kept[key] = withoutDateFormat(axis);
+      continue;
+    }
+    const read = key === 'x' || key === 'y' ? withInstantsUnder(data, instantKeys(layer, key)) : undefined;
+    if (read === undefined || layer.type === TraceType.HISTOGRAM) {
+      kept[key] = withoutDateFormat(axis);
+      continue;
+    }
+    data = read;
+    // A gantt's intervals are then lengths of time, counted in milliseconds,
+    // which is how the trace is told to read them as days and hours and not
+    // as a number ("Length is 345,600,000").
+    if (layer.type === TraceType.GANTT)
+      data = { unit: 'ms', ...(data as object) };
+  }
+  return changed ? { ...layer, axes: kept as MaidrLayer['axes'], data: data as MaidrLayer['data'] } : layer;
+}
+
+/**
+ * A box plot's boxes, each named by the date its category is.
+ *
+ * A box by month carries the month as an instant, which was announced as
+ * its digits ("Month is 1325397600000"). It is named as the axis's format
+ * writes it ("January"), when every box's name is an instant.
+ *
+ * @param data - The layer's boxes
+ * @param format - The category axis's date format
+ * @returns The boxes to emit
+ */
+function withBoxesNamed(data: unknown, format: AxisFormat): unknown {
+  if (!Array.isArray(data))
+    return data;
+  const boxes = data as { z?: unknown }[];
+  const instants = boxes.map(box => instantOf(box.z));
+  if (boxes.length === 0 || instants.includes(null))
+    return data;
+  const written = new Intl.DateTimeFormat('en-US', format.dateOptions);
+  return boxes.map((box, i) => ({ ...box, z: written.format(instants[i] as number) }));
+}
+
+/**
+ * The keys a layer's data holds one axis's positions under.
+ *
+ * A gantt keeps its times in each interval's two ends, on the axis its bars
+ * run along, and names its lanes under `x` whichever way it is drawn: read
+ * under `x`, a lane called "1" was taken for an instant and one called
+ * "Design" took the date format off the times.
+ *
+ * @param layer - The layer
+ * @param axis - Which axis
+ * @returns The keys, none when the layer keeps no positions on that axis
+ */
+function instantKeys(layer: MaidrLayer, axis: 'x' | 'y'): readonly string[] {
+  if (layer.type !== TraceType.GANTT)
+    return [axis];
+  const timeAxis = layer.orientation === Orientation.HORIZONTAL ? 'x' : 'y';
+  return axis === timeAxis ? ['start', 'end'] : [];
+}
+
+/**
+ * A layer's data with every position under the given keys as its instant, in
+ * new objects, or `undefined` when a position is not one or there is none.
+ *
+ * A position is a point's own field, or one entry of a list of labels (a
+ * heatmap's `x` and `y`).
+ *
+ * @param data - The layer's data
+ * @param keys - The keys
+ * @returns The data to emit, or `undefined`
+ */
+function withInstantsUnder(data: unknown, keys: readonly string[]): unknown {
+  let found = 0;
+  let unread = false;
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node))
+      return node.map(walk);
+    if (node === null || typeof node !== 'object' || node instanceof Date)
+      return node;
+    const holder = node as Record<string, unknown>;
+    const held = keys.filter(key => key in holder);
+    if (held.length === 0)
+      return Object.fromEntries(Object.entries(holder).map(([name, value]) => [name, Array.isArray(value) ? walk(value) : value]));
+    const read = { ...holder };
+    for (const key of held) {
+      const value = holder[key];
+      const instants = (Array.isArray(value) ? value : [value]).map(instantOf);
+      found += instants.length;
+      if (instants.includes(null)) {
+        unread = true;
+        return holder;
+      }
+      read[key] = Array.isArray(value) ? instants : instants[0];
+    }
+    return read;
+  };
+  const read = walk(data);
+  return found === 0 || unread ? undefined : read;
 }
 
 /**
@@ -1793,7 +2383,7 @@ interface SceneMark {
 }
 
 /**
- * The rows the marks of one name are drawn from, read off the view's
+ * The rows a unit view's marks are drawn from, read off the view's
  * scenegraph.
  *
  * A concat child's marks are drawn inside its group, and their datasets are
@@ -1808,19 +2398,41 @@ interface SceneMark {
  * area's or trail's, split into series, whose groups put its marks out of
  * `view.data()`'s reach the same way.
  *
+ * Every panel of a facet draws marks of the same names, each inside its own
+ * cell: an item of the facet's cell group, whose row holds the panel's
+ * facet values. Given a panel's values, only the marks inside its cell are
+ * read. The rows themselves need not hold the values: Vega-Lite splits the
+ * rows into panels before a layer aggregates them, so an aggregated layer's
+ * rows do not.
+ *
  * @param view - The compiled view
- * @param markName - The marks' name, such as `concat_0_marks` or `layer_1_marks`
+ * @param unit - The compiled name of the unit view whose marks are read, such
+ * as `concat_0` or `layer_1` (see `names.ts`)
+ * @param panel - A facet panel's values, field by field, to read its marks alone
+ * @param cellGroup - The compiled name of the group whose items are the
+ * facet's panels
  * @returns The rows in drawn order, or `undefined` when no mark of that name
  * is drawn or one of its items carries no row
  */
-function resolveSceneMarkData(view: VegaView, markName: string): Record<string, unknown>[] | undefined {
+function resolveSceneMarkData(
+  view: VegaView,
+  unit: string,
+  panel?: ReadonlyArray<readonly [field: string, key: string]>,
+  cellGroup = 'cell',
+): Record<string, unknown>[] | undefined {
   let root: unknown;
   try {
     root = view.scenegraph?.()?.root;
   } catch {
     return undefined;
   }
+  const markName = compiledName(unit, 'marks');
   const found: SceneMark[] = [];
+  // A line, area or trail split into series is drawn one group per series
+  // inside the view's `pathgroup`, which holds no group, and so no mark of
+  // this name, where it draws nothing.
+  const seriesGroup = compiledName(unit, 'pathgroup');
+  let seriesGroups = 0;
   const walk = (mark: SceneMark): void => {
     if (mark.name === markName) {
       found.push(mark);
@@ -1828,7 +2440,11 @@ function resolveSceneMarkData(view: VegaView, markName: string): Record<string, 
     }
     if (mark.marktype !== 'group')
       return;
+    if (mark.name === seriesGroup)
+      seriesGroups++;
     for (const item of mark.items ?? []) {
+      if (panel && mark.name === cellGroup && !isPanel(item.datum, panel))
+        continue;
       for (const child of item.items ?? [])
         walk(child);
     }
@@ -1845,7 +2461,25 @@ function resolveSceneMarkData(view: VegaView, markName: string): Record<string, 
       rows.push(datum as Record<string, unknown>);
     }
   }
+  // A mark drawn in a facet's panel with no item draws nothing there, which
+  // a filter of its layer's own does to the panels it keeps out.
+  if (panel && (found.length > 0 || seriesGroups > 0))
+    return rows;
   return rows.length > 0 ? rows : undefined;
+}
+
+/**
+ * Whether a facet cell's row is that of the panel with these values.
+ *
+ * @param datum - The cell's row
+ * @param panel - The panel's values, field by field
+ * @returns True when the cell is the panel's
+ */
+function isPanel(datum: unknown, panel: ReadonlyArray<readonly [field: string, key: string]>): boolean {
+  if (typeof datum !== 'object' || datum === null)
+    return false;
+  const row = datum as Record<string, unknown>;
+  return panel.every(([field, key]) => String(row[field]) === key);
 }
 
 /**
@@ -2032,7 +2666,7 @@ function resolveData(
   view?: VegaView,
   markDatasetName?: string,
   requiredFields?: readonly string[],
-  scene?: { marks: readonly string[]; requiredFields: readonly string[] },
+  scene?: { units: readonly string[]; requiredFields: readonly string[] },
 ): Record<string, unknown>[] {
   // Exact path first: a layer's own mark dataset. See
   // `resolveMarkItemData` — the name-guessing below is a fallback.
@@ -2041,12 +2675,12 @@ function resolveData(
     if (markRows && rowsCarryFields(markRows, requiredFields))
       return markRows;
   }
-  // The layer's marks, read where they are drawn, under the first of the
-  // names that is and carries the columns asked of it. See
+  // The layer's marks, read where they are drawn, as the first of the unit
+  // views that draws them and carries the columns asked of it. See
   // `resolveSceneMarkData`.
   if (view && scene) {
-    for (const name of scene.marks) {
-      const drawnRows = resolveSceneMarkData(view, name);
+    for (const unit of scene.units) {
+      const drawnRows = resolveSceneMarkData(view, unit);
       if (drawnRows && rowsCarryFields(drawnRows, scene.requiredFields))
         return drawnRows;
     }
@@ -2770,6 +3404,139 @@ function extractScatterData(
   });
 }
 
+/** One group of a scatter's points, by the colour they are drawn in. */
+interface ColourGroup {
+  /** The colour field's value, as the legend writes it. */
+  name: string;
+  /** Where the group's rows are among the scatter's, in their order. */
+  positions: number[];
+}
+
+/**
+ * The groups a scatter's colour splits its points into, in the order its
+ * legend lists them.
+ *
+ * Vega-Lite draws a scatter coloured by a nominal or ordinal field as one
+ * mark, each point in its group's colour, and names the groups in a legend.
+ * Read as one layer, the groups could not be told apart: the iris scatter
+ * coloured by species was announced as one cloud of 150 points, no species
+ * ever said, and none could be walked on its own.
+ *
+ * The legend lists the groups in the order of the colour scale's domain,
+ * which Vega sorts unless the spec orders it; without a compiled view, the
+ * groups are listed as their rows first name them. A colour that is
+ * continuous shades the points along a scale rather than grouping them, and
+ * a single group is the whole cloud, so neither splits it.
+ *
+ * @param rows - The scatter's rows, in the order its points are drawn
+ * @param encoding - The layer's encoding, merged with any parent's
+ * @param legendOrder - The colour scale's domain, when the view has one
+ * @returns The groups, or `undefined` when the colour does not group the points
+ */
+function colourGroupsOf(
+  rows: Record<string, unknown>[],
+  encoding: VegaLiteEncoding,
+  legendOrder: unknown[] | undefined,
+): ColourGroup[] | undefined {
+  const channel = encoding.color ?? encoding.fill;
+  const field = channel?.field;
+  if (!isCategorical(channel) || typeof field !== 'string'
+    || channel?.aggregate != null || channel?.bin || channel?.timeUnit != null) {
+    return undefined;
+  }
+  const byName = new Map<string, number[]>();
+  rows.forEach((row, position) => {
+    const name = String(row[field]);
+    const positions = byName.get(name);
+    if (positions)
+      positions.push(position);
+    else
+      byName.set(name, [position]);
+  });
+  if (byName.size < 2)
+    return undefined;
+  const legend = (legendOrder ?? []).map(String);
+  const rank = (name: string): number => {
+    const at = legend.indexOf(name);
+    return at === -1 ? legend.length : at;
+  };
+  return [...byName]
+    .map(([name, positions]) => ({ name, positions }))
+    .sort((a, b) => rank(a.name) - rank(b.name));
+}
+
+/**
+ * Where the points of a scatter's colour group are drawn: each one's place
+ * among the elements of its mark's group.
+ */
+export interface ColourGroupPlaces {
+  /** The mark's group, as a selector list, inside its facet cell if any. */
+  readonly marks: string;
+  /** The element each point is drawn as. */
+  readonly element: string;
+  /** Each point's place among the group's elements, in the order of the points. */
+  readonly positions: readonly number[];
+}
+
+/** What a colour group of a scatter changes of the layer that reads it as one cloud. */
+interface ColourGroupLayer {
+  readonly layer: Pick<MaidrLayer, 'name' | 'axes' | 'data'>;
+  readonly places: ColourGroupPlaces;
+}
+
+/**
+ * The colour groups a scatter is read as, keyed by the layer that reads it as
+ * one cloud. {@link buildMaidr} puts them in its place once every caller has
+ * numbered it and, in a composite, named its panel on it.
+ */
+const colourGroupLayers = new WeakMap<MaidrLayer, ColourGroupLayer[]>();
+
+/** Where the points of each layer {@link readColourGroups} made are drawn. */
+const colourGroupPlacesOf = new WeakMap<MaidrLayer, ColourGroupPlaces>();
+
+/**
+ * Where the points of a colour group of a scatter are drawn, for the bind
+ * pass to mark them by: a group leaves the converter with no selector.
+ *
+ * Its points are its rows' places among the mark's elements, and a selector
+ * naming each place (`> path:nth-child(k)`) took Chromium 1.3 s to resolve on
+ * a scatter of 3,000 points, and 18 s on one of 10,000, every place being
+ * tried on every element. Read out of the drawn group by index, they take
+ * milliseconds. Such a selector also names the wrong points once MAIDR has
+ * inserted the copies of a group read before, which marking the points first
+ * is what avoids.
+ *
+ * @param layer - A converted layer
+ * @returns Where its points are drawn, or `undefined` when it is no colour group
+ */
+export function colourGroupPlaces(layer: MaidrLayer): ColourGroupPlaces | undefined {
+  return colourGroupPlacesOf.get(layer);
+}
+
+/**
+ * A layer as the layers it is read as: the colour groups of a scatter,
+ * the first taking the layer's id and title, or the layer itself.
+ *
+ * @param layer - A converted layer
+ * @returns The layers it is read as
+ */
+function readColourGroups(layer: MaidrLayer): MaidrLayer[] {
+  const groups = colourGroupLayers.get(layer);
+  if (!groups)
+    return [layer];
+  const { title, selectors: _cloud, ...rest } = layer;
+  return groups.map((group, k) => {
+    const read: MaidrLayer = {
+      ...rest,
+      ...(k === 0 && title !== undefined ? { title } : {}),
+      ...group.layer,
+      id: k === 0 ? layer.id : `${layer.id}.${k}`,
+    };
+    colourGroupPlacesOf.set(read, group.places);
+    return read;
+  });
+}
+
 /**
  * The observations of a rug, one position each, off whichever channel the
  * ticks stand on.
@@ -2812,17 +3579,18 @@ function extractRugData(
  *
  * @param view - The compiled view, when one was supplied
  * @param channel - The positional channel, `'x'` or `'y'`
- * @param markGroupPrefix - The composite child's class prefix, if any
+ * @param scopes - The compiled names of the views whose scales the layer can
+ * read, its own first
  * @param seen - The categories the rows carried, in the order they arrived
  * @returns The drawn order, or `seen` when there is no view to ask
  */
 function orderedHeatmapAxis(
   view: VegaView | undefined,
   channel: string,
-  markGroupPrefix: string,
+  scopes: readonly string[],
   seen: string[],
 ): string[] {
-  const domain = readScaleDomain(view, channel, markGroupPrefix);
+  const domain = readScaleDomain(view, channel, scopes);
   if (!domain)
     return seen;
 
@@ -2839,12 +3607,13 @@ function orderedHeatmapAxis(
 function extractHeatmapData(
   rows: Record<string, unknown>[],
   encoding: VegaLiteEncoding,
-  view?: VegaView,
-  markGroupPrefix = '',
+  view: VegaView | undefined,
+  scopes: readonly string[],
 ): HeatmapData {
   const xField = encoding.x?.field ?? 'x';
   const yField = encoding.y?.field ?? 'y';
-  const colorField = encoding.color?.field ?? encoding.fill?.field ?? 'value';
+  const shade = encoding.color ?? encoding.fill;
+  const colorField = shade?.field ?? 'value';
 
   const xLabelsSet = new Set<string>();
   const yLabelsSet = new Set<string>();
@@ -2852,8 +3621,8 @@ function extractHeatmapData(
     xLabelsSet.add(String(row[xField] ?? ''));
     yLabelsSet.add(String(row[yField] ?? ''));
   }
-  const xLabels = orderedHeatmapAxis(view, 'x', markGroupPrefix, [...xLabelsSet]);
-  const yLabels = orderedHeatmapAxis(view, 'y', markGroupPrefix, [...yLabelsSet]);
+  const xLabels = orderedHeatmapAxis(view, 'x', scopes, [...xLabelsSet]);
+  const yLabels = orderedHeatmapAxis(view, 'y', scopes, [...yLabelsSet]);
 
   const xIndex = new Map(xLabels.map((l, i) => [l, i]));
   const yIndex = new Map(yLabels.map((l, i) => [l, i]));
@@ -2866,7 +3635,14 @@ function extractHeatmapData(
     const xi = xIndex.get(String(row[xField] ?? ''));
     const yi = yIndex.get(String(row[yField] ?? ''));
     if (xi !== undefined && yi !== undefined) {
-      const value = row[colorField];
+      // An aggregated colour is under the column Vega-Lite compiles it to
+      // (`mean_temp`, or `__count`), not under its field: read by the field,
+      // every cell of a grid of means or of counts was announced as missing.
+      // Only a count falls back to the row's own: a mean whose column the
+      // rows lack is a missing cell, not the number of rows behind it.
+      const value = shade?.aggregate === 'count'
+        ? readEncodedValue(row, shade, colorField)
+        : row[colorField] ?? (shade?.aggregate == null ? undefined : row[`${shade.aggregate}_${colorField}`]);
       points[yi][xi] = value === null || value === undefined ? null : Number(value);
     }
   }
@@ -3958,6 +4734,7 @@ function labelOverlays(
  * @param index - Position of the candidate segment layer
  * @param view - The compiled view, when one was supplied
  * @param parentEncoding - Encoding hoisted onto the layered parent
+ * @param place - Where the layered spec is drawn
  * @returns The collapsed layer, or `null` when this is not such a pair
  */
 function convertPairedLayers(
@@ -3965,6 +4742,7 @@ function convertPairedLayers(
   index: number,
   view: VegaView | undefined,
   parentEncoding: VegaLiteEncoding | undefined,
+  place: LayerPlace,
 ): MaidrLayer | null {
   const connectorSpec = specs[index];
   const dotSpec = specs[index + 1];
@@ -4001,17 +4779,19 @@ function convertPairedLayers(
     return null;
   }
 
-  const selectors = buildSelector(connectorMark, index, true);
+  const connector = layerName(specs, index, place);
+  const selectors = inPanelScope(buildSelector(connectorMark, [compiledName(connector, 'marks')]), place);
   const axes: MaidrLayer['axes'] = {
     x: getAxisConfig(dotEncoding.x),
     y: getAxisConfig(dotEncoding.y),
   };
 
-  const dotRows = resolveData(dotSpec, index + 1, view, `layer_${index + 1}_marks`);
+  const dots = layerUnitPlace(specs, index + 1, place);
+  const dotRows = pairedLayerRows(dotSpec, index + 1, view, dots.view, place);
   const dumbbell = extractDumbbellData(
     dotRows,
     dotEncoding,
-    readScaleDomain(view, 'color', ''),
+    readScaleDomain(view, 'color', dots.scopes),
   );
   if (dumbbell) {
     const layer: MaidrLayer = {
@@ -4036,7 +4816,7 @@ function convertPairedLayers(
 
   // The stem's own rows, so the points line up with the elements the
   // selector resolves to.
-  const rows = resolveData(connectorSpec, index, view, `layer_${index}_marks`);
+  const rows = pairedLayerRows(connectorSpec, index, view, connector, place);
   if (rows.length === 0)
     return null;
 
@@ -4129,6 +4909,7 @@ function drawsOneSeries(encoding: VegaLiteEncoding): boolean {
  * @param index - Position of the first layer of the candidate pair
  * @param view - The compiled view, when one was supplied
  * @param parentEncoding - Encoding hoisted onto the layered parent
+ * @param place - Where the layered spec is drawn
  * @returns The band, or `null` when this is not such a pair
  */
 function convertMedianBand(
@@ -4136,6 +4917,7 @@ function convertMedianBand(
   index: number,
   view: VegaView | undefined,
   parentEncoding: VegaLiteEncoding | undefined,
+  place: LayerPlace,
 ): MaidrLayer | null {
   const first = specs[index];
   const second = specs[index + 1];
@@ -4166,8 +4948,12 @@ function convertMedianBand(
     return null;
   }
 
-  const bandRows = resolveMarkItemData(view, `layer_${bandAt}_layer_0_marks`) ?? [];
-  const lineRows = resolveMarkItemData(view, `layer_${lineAt}_marks`) ?? [];
+  // An `errorband` is a composite mark, a layer of its parts, so its band
+  // is drawn a level down.
+  const band = compiledName(layerName(specs, bandAt, place), 'layer_0');
+  const line = layerName(specs, lineAt, place);
+  const bandRows = drawnMarkRows(view, band, place) ?? [];
+  const lineRows = drawnMarkRows(view, line, place) ?? [];
   if (bandRows.length === 0 || bandRows.length !== lineRows.length)
     return null;
 
@@ -4209,8 +4995,8 @@ function convertMedianBand(
     id: String(index),
     type: TraceType.PERCENTILE_BAND,
     selectors: [
-      `g.${markToCssClass('errorband')}.role-mark.layer_${bandAt}_layer_0_marks > path`,
-      `g.${markToCssClass('line')}.role-mark.layer_${lineAt}_marks > path`,
+      inPanelScope(`g.${markToCssClass('errorband')}.role-mark.${compiledName(band, 'marks')} > path`, place),
+      inPanelScope(`g.${markToCssClass('line')}.role-mark.${compiledName(line, 'marks')} > path`, place),
     ],
     axes: {
       x: getAxisConfig(bandEncoding.x),
@@ -4224,25 +5010,6 @@ function convertMedianBand(
 interface DeclaredFan {
   layer: MaidrLayer;
   bands: number[];
-}
-
-/**
- * The name Vega-Lite gives a layer's compiled marks: its own `name`, or the
- * `layer_<i>` its parent gives it, through `varName` -- non-word characters
- * to `_`, and a leading digit prefixed -- as vega-lite 5.23.0's
- * `Model.getName` builds it.
- *
- * @param spec - The layer
- * @param index - Its position among its siblings
- * @param parentName - The layered parent's own `name`, when it has one
- * @param part - What the marks are: `marks`, or `layer_0_marks` for the
- *   area a composite `errorband` compiles into
- * @returns The mark group's name
- */
-function compiledMarkName(spec: VegaLiteSpec, index: number, parentName: string | undefined, part: string): string {
-  const own = spec.name ?? `${parentName ? `${parentName}_` : ''}layer_${index}`;
-  const name = `${own}_${part}`;
-  return (/^\d/.test(name) ? '_' : '') + name.replace(/\W/g, '_');
 }
 
 /**
@@ -4267,14 +5034,14 @@ function compiledMarkName(spec: VegaLiteSpec, index: number, parentName: string 
  * @param specs - The layered spec's children, with the parent's data inherited
  * @param view - The compiled view, when one was supplied
  * @param parentEncoding - Encoding hoisted onto the layered parent
- * @param parentName - The layered parent's own `name`, when it has one
+ * @param place - Where the layered spec is drawn
  * @returns The fans, keyed by the median layer's index
  */
 function convertDeclaredFans(
   specs: VegaLiteSpec[],
   view: VegaView | undefined,
   parentEncoding: VegaLiteEncoding | undefined,
-  parentName: string | undefined,
+  place: LayerPlace,
 ): Map<number, DeclaredFan> {
   const fans = new Map<number, DeclaredFan>();
   const used = new Set<number>();
@@ -4296,7 +5063,11 @@ function convertDeclaredFans(
       );
       return;
     }
-    const fan = convertDeclaredFan(specs, index, declaration, encoding, view, parentName, used);
+    const fan = convertDeclaredFan(specs, index, declaration, encoding, view, used, place);
+    // A fan drawing nothing, as in a facet's panel its own filter keeps it out
+    // of, is no chart there, and its layers draw nothing either.
+    if ((fan.layer.data as PercentileBandPoint[]).length === 0)
+      return;
     used.add(index);
     fan.bands.forEach(band => used.add(band));
     fans.set(index, fan);
@@ -4312,8 +5083,8 @@ function convertDeclaredFans(
  * @param declaration - Its validated block
  * @param encoding - Its encoding, merged with the parent's
  * @param view - The compiled view, when one was supplied
- * @param parentName - The layered parent's own `name`, when it has one
  * @param used - The layers other fans already read
+ * @param place - Where the layered spec is drawn
  * @returns The fan
  */
 function convertDeclaredFan(
@@ -4322,8 +5093,8 @@ function convertDeclaredFan(
   declaration: PercentileBandDeclaration,
   encoding: VegaLiteEncoding,
   view: VegaView | undefined,
-  parentName: string | undefined,
   used: Set<number>,
+  place: LayerPlace,
 ): DeclaredFan {
   const spec = specs[index];
   const xField = encoding.x?.field ?? 'x';
@@ -4353,8 +5124,10 @@ function convertDeclaredFan(
         return refuse(band.series, 'which draws no "y" to "y2" range over the median\'s x');
       }
       used.add(at);
-      const markName = compiledMarkName(specs[at], at, parentName, mark === 'area' ? 'marks' : 'layer_0_marks');
-      const rows = resolveData(specs[at], at, view, markName, [low, high]);
+      // An `errorband` is a composite mark, a layer of its parts, so its
+      // band is drawn a level down.
+      const area = mark === 'area' ? layerName(specs, at, place) : compiledName(layerName(specs, at, place), 'layer_0');
+      const rows = pairedLayerRows(specs[at], at, view, area, place, [low, high]);
       const edges = new Map<string, { low: number | null; high: number | null }>();
       for (const row of rows) {
         const lowValue = Number(row[low]);
@@ -4364,12 +5137,12 @@ function convertDeclaredFan(
           high: Number.isFinite(highValue) ? highValue : null,
         });
       }
-      return { at, lower: band.lower, upper: band.upper, edges, selector: `g.${markToCssClass('area')}.role-mark.${markName} > path` };
+      return { at, lower: band.lower, upper: band.upper, edges, selector: inPanelScope(`g.${markToCssClass('area')}.role-mark.${compiledName(area, 'marks')} > path`, place) };
     })
     .filter(band => band !== undefined);
 
-  const lineMark = compiledMarkName(spec, index, parentName, 'marks');
-  const medianRows = resolveData(spec, index, view, lineMark, [xField, yField]);
+  const line = layerName(specs, index, place);
+  const medianRows = pairedLayerRows(spec, index, view, line, place, [xField, yField]);
   const data: PercentileBandPoint[] = [];
   for (const row of medianRows) {
     const x = row[xField];
@@ -4398,7 +5171,7 @@ function convertDeclaredFan(
       ...(declaration.name !== undefined ? { name: declaration.name } : {}),
       selectors: [
         ...bands.map(band => band.selector),
-        `g.${markToCssClass('line')}.role-mark.${lineMark} > path`,
+        inPanelScope(`g.${markToCssClass('line')}.role-mark.${compiledName(line, 'marks')} > path`, place),
       ],
       axes: { x: getAxisConfig(encoding.x), y: getAxisConfig(encoding.y) },
       data,
@@ -4440,8 +5213,10 @@ const NAMED_BY_COLOR = new Set<TraceType>([
  */
 function colorFieldLabel(encoding: VegaLiteEncoding): string | undefined {
   const channel = encoding.color ?? encoding.fill;
+  // A count has no field: the legend titles it as written, or as Vega-Lite
+  // does when nothing is.
   if (!hasField(channel))
-    return undefined;
+    return channel?.aggregate === 'count' ? channel.title || 'Count of Records' : undefined;
   // `||`, not `??`: an empty title falls back to the field, as
   // `resolveSeriesDimensionLabel` does.
   return channel?.title || channel?.field;
@@ -4483,11 +5258,11 @@ function withSeriesChannel(mark: string, encoding: VegaLiteEncoding): VegaLiteEn
 function convertLayerSpec(
   spec: VegaLiteSpec,
   index: number,
-  view?: VegaView,
-  parentEncoding?: VegaLiteEncoding,
-  isLayered?: boolean,
-  domOrderOverride?: 'series-major' | 'subject-major',
-  selectorOverride?: { layerIndex: number; markGroupPrefix: string; cellScope?: string },
+  view: VegaView | undefined,
+  parentEncoding: VegaLiteEncoding | undefined,
+  isLayered: boolean,
+  domOrderOverride: 'series-major' | 'subject-major' | undefined,
+  place: UnitPlace,
   rowsOverride?: Record<string, unknown>[],
   parentTransform?: VegaLiteTransform[],
 ): MaidrLayer | null {
@@ -4496,7 +5271,9 @@ function convertLayerSpec(
     return null;
 
   // Merge parent encoding (from layered spec) with layer encoding.
-  const encoding = withSeriesChannel(mark, {
+  // As the spec declares it until the rows are in hand, and from there as
+  // the rows are read: see `withTimeUnitColumns`.
+  let encoding = withSeriesChannel(mark, {
     ...parentEncoding,
     ...spec.encoding,
   });
@@ -4537,15 +5314,19 @@ function convertLayerSpec(
     y: getAxisConfig(encoding.y),
   };
 
-  const layered = isLayered ?? false;
+  const layered = isLayered;
 
-  // Concat children render their mark groups under Vega class tokens like
-  // `concat_<i>_marks` / `concat_<i>_layer_<j>_marks`, not the bare `marks`
-  // / `layer_<N>_marks` used by single-view and layered specs. When a
-  // selector override is supplied, use its local layer index and class
-  // prefix so highlight selectors match those concat mark groups.
-  const selectorLayerIndex = selectorOverride?.layerIndex ?? index;
-  const markGroupPrefix = selectorOverride?.markGroupPrefix ?? '';
+  // The marks are drawn under the layer's compiled name (`names.ts`):
+  // `marks` for a single view, `layer_<i>_marks` for a layer,
+  // `concat_<i>_marks` for a concat child, or the name the view declares. A
+  // line or an area drawn with points or a line over it is drawn a level
+  // down, as the overlay's path (`markViews`). A single view is looked for
+  // under both names; a layer of a layered spec under its own, but for a
+  // line's path.
+  const units = markViews(spec, place.view);
+  const ownMarks = compiledName(place.view, 'marks');
+  const marks = (layered ? units.slice(0, 1) : units).map(unit => compiledName(unit, 'marks'));
+  const pathMarks = units.map(unit => compiledName(unit, 'marks'));
 
   // A parallel coordinates layer is the one case where the layer index is
   // no guide to the pipeline: the gallery spec draws its axis rules first,
@@ -4575,37 +5356,44 @@ function convertLayerSpec(
   // it. Only a plain mark is drawn under these names, a composite's parts
   // being named further down, so a box plot or an error bar keeps the
   // guessing below.
-  const ownMarks = layered
-    ? `${markGroupPrefix}layer_${selectorLayerIndex}_marks`
-    : `${markGroupPrefix}marks`;
-  // The overlaid path of a layer that is not one of a layered spec's is a
-  // concat child's, the only such layer read from its drawn marks.
-  const overlaidPath = layered
-    ? `${markGroupPrefix}layer_${selectorLayerIndex}_layer_0_marks`
-    : `${markGroupPrefix}layer_0_marks`;
+  //
+  // A scatter's points are paired with its marks one to one, in the order the
+  // marks are drawn, and an `order` channel draws them sorted while its table
+  // keeps the rows' own order: read from the table, every point of a single
+  // view, a repeated cell or a facet's panel was outlined on another. So a
+  // scatter is read where its marks are drawn wherever it sits: through
+  // `view.data()` on a single view, from the drawn marks in a repeated cell,
+  // and from those inside its panel's cell in a facet.
+  const drawnScatter = traceType === TraceType.SCATTER;
   const drawnAsSeries = mark === 'line' || mark === 'area' || mark === 'trail';
-  const sceneMarks = markGroupPrefix.startsWith('concat_') || (layered && drawnAsSeries)
-    ? [ownMarks, ...(drawnAsSeries ? [overlaidPath] : [])]
+  const sceneUnits = place.composite === 'concat' || (layered && drawnAsSeries) || drawnScatter
+    ? (drawnAsSeries ? units : units.slice(0, 1))
     : undefined;
   const requiredFields = folded && traceType === TraceType.PARALLEL
     ? [folded.keyColumn, folded.valueColumn]
-    : markGroupPrefix ? columnsReadAsIs(encoding) : undefined;
-  const rows = rowsOverride ?? resolveData(
+    : place.composite || place.nested ? columnsReadAsIs(encoding) : undefined;
+  const panelFilters = drawnScatter ? place.cellFilters : undefined;
+  const panelRows = view && panelFilters ? resolveSceneMarkData(view, place.view, panelFilters, place.cellGroup) : undefined;
+  const drawnPanelRows = panelRows && rowsCarryFields(panelRows, columnsReadAsIs(encoding)) ? panelRows : undefined;
+  const resolved = withTimeUnitColumns(drawnPanelRows ?? rowsOverride ?? resolveData(
     spec,
     index,
     view,
-    layered ? `${markGroupPrefix}layer_${selectorLayerIndex}_marks` : undefined,
+    layered || drawnScatter ? ownMarks : undefined,
     requiredFields,
     // The drawn rows have to carry the columns the layer reads, as a guessed
     // table does where its columns are asked for, so rows of another shape
     // fall through to the guessing rather than being read as zeros.
-    sceneMarks && { marks: sceneMarks, requiredFields: requiredFields ?? columnsReadAsIs(encoding) },
-  );
+    sceneUnits && { units: sceneUnits, requiredFields: requiredFields ?? columnsReadAsIs(encoding) },
+  ), encoding);
+  const rows = resolved.rows;
+  encoding = resolved.encoding;
 
   let data: MaidrLayer['data'];
   let selectors: MaidrLayer['selectors'];
   let orientation: Orientation | undefined;
   let domMapping: MaidrLayer['domMapping'];
+  let colourGroups: ColourGroup[] | undefined;
   // The type the layer is announced as. Almost always the resolved one;
   // a diverging bar is the exception, since nothing but the values says
   // a stacked bar is drawn either side of a baseline.
@@ -4614,7 +5402,7 @@ function convertLayerSpec(
   switch (traceType) {
     case TraceType.BAR: {
       data = extractBarData(rows, encoding);
-      selectors = buildSelector(mark, selectorLayerIndex, layered, markGroupPrefix);
+      selectors = buildSelector(mark, marks);
       const xIsQuant = encoding.x?.type === 'quantitative'
         || encoding.x?.aggregate != null;
       const yIsQuant = encoding.y?.type === 'quantitative'
@@ -4632,7 +5420,7 @@ function convertLayerSpec(
     case TraceType.DOT: {
       const isHorizontal = isCategorical(encoding.y);
       data = extractBarData(rows, encoding, isHorizontal);
-      selectors = buildSelector(mark, selectorLayerIndex, layered, markGroupPrefix);
+      selectors = buildSelector(mark, marks);
       if (isHorizontal) {
         orientation = Orientation.HORIZONTAL;
       }
@@ -4641,7 +5429,7 @@ function convertLayerSpec(
     case TraceType.HISTOGRAM: {
       const binnedHorizontally = isBinnedHorizontally(encoding);
       data = extractHistogramData(rows, encoding, binnedHorizontally);
-      selectors = buildSelector(mark, selectorLayerIndex, layered, markGroupPrefix);
+      selectors = buildSelector(mark, marks);
       if (binnedHorizontally) {
         orientation = Orientation.HORIZONTAL;
       }
@@ -4652,7 +5440,7 @@ function convertLayerSpec(
     case TraceType.NORMALIZED: {
       const segments = extractSegmentedData(rows, encoding);
       data = segments;
-      selectors = buildSelector(mark, selectorLayerIndex, layered, markGroupPrefix);
+      selectors = buildSelector(mark, marks);
       // Horizontal segmented bars (x=quantitative, y=nominal) carry the
       // value on x and the category on y. The core SegmentedTrace reads
       // the value from `point.x` only when `orientation` is HORIZONTAL,
@@ -4729,7 +5517,7 @@ function convertLayerSpec(
       const lineData = extractLineData(rows, encoding);
       data = lineData;
       // Line/area traces expect selectors as string[] (one per series).
-      selectors = buildLineSelectors(mark, lineData.length, selectorLayerIndex, layered, markGroupPrefix);
+      selectors = buildLineSelectors(mark, lineData.length, pathMarks);
       // A precision-recall curve is drawn as an ordinary line, and nothing
       // but what its axes measure says so. `PrCurveTrace` reads the same
       // `LinePoint[][]`, one array per curve, so only the announced type
@@ -4753,13 +5541,7 @@ function convertLayerSpec(
       }
       const observations = extractParallelData(rows, encoding, folded);
       data = observations;
-      selectors = buildLineSelectors(
-        mark,
-        observations.length,
-        selectorLayerIndex,
-        layered,
-        markGroupPrefix,
-      );
+      selectors = buildLineSelectors(mark, observations.length, pathMarks);
       // The x channel carries the folded key, so it already names what the
       // columns are. The y channel does not name what the numbers are: it
       // reads the normalised column the fold was drawn into, whose name
@@ -4776,7 +5558,15 @@ function convertLayerSpec(
     }
     case TraceType.SCATTER:
       data = extractScatterData(rows, encoding);
-      selectors = buildSelector(mark, selectorLayerIndex, layered, markGroupPrefix);
+      selectors = buildSelector(mark, marks);
+      // A declaration names the layer as one, so it is read as one.
+      if (!declaration) {
+        colourGroups = colourGroupsOf(
+          rows,
+          encoding,
+          readScale(view, 'color', place.scopes)?.domain(),
+        );
+      }
       break;
     // The ticks stand on whichever axis is bound; a rug beside the y axis
     // is the horizontal one, and `RugTrace` reads the position off `y`
@@ -4784,15 +5574,15 @@ function convertLayerSpec(
     case TraceType.RUG: {
       const onY = !hasField(encoding.x);
       data = extractRugData(rows, encoding, onY);
-      selectors = buildSelector(mark, selectorLayerIndex, layered, markGroupPrefix);
+      selectors = buildSelector(mark, marks);
       if (onY) {
         orientation = Orientation.HORIZONTAL;
       }
       break;
     }
     case TraceType.HEATMAP:
-      data = extractHeatmapData(rows, encoding, view, markGroupPrefix);
-      selectors = buildSelector(mark, selectorLayerIndex, layered, markGroupPrefix);
+      data = extractHeatmapData(rows, encoding, view, place.scopes);
+      selectors = buildSelector(mark, marks);
       break;
     // A map has no positional channels at all, so its axes are named after
     // the two things it does carry: what a region is called, and what
@@ -4813,14 +5603,14 @@ function convertLayerSpec(
       // not match the regions it was given, so a map that dropped an
       // unmatched feature degrades to no highlight rather than to the wrong
       // one.
-      selectors = buildSelector(mark, selectorLayerIndex, layered, markGroupPrefix);
+      selectors = buildSelector(mark, marks);
       axes.x = { label: fields.regionLabel };
       axes.y = { label: fields.valueLabel };
       break;
     }
     case TraceType.PIE:
       data = extractPieData(rows, encoding);
-      selectors = buildSelector(mark, selectorLayerIndex, layered, markGroupPrefix);
+      selectors = buildSelector(mark, marks);
       // An arc has no x or y to name the axes after — the pair built above is
       // two empty labels. The slice labels come from the colour channel and
       // the magnitudes from `theta`, so the layer's axes are named after those.
@@ -4833,7 +5623,7 @@ function convertLayerSpec(
       // `RadarTrace` extends `LineTrace`, which expects one selector per
       // series — here always one, since a polar area draws one wedge per
       // category rather than one ring per group.
-      selectors = buildLineSelectors(mark, spokes.length, selectorLayerIndex, layered, markGroupPrefix);
+      selectors = buildLineSelectors(mark, spokes.length, pathMarks);
       // An arc has no x or y, exactly as for a pie above: the spokes are
       // named by the colour (or angular) channel and measured by `radius`.
       axes.x = getAxisConfig(encoding.color ?? encoding.fill ?? encoding.theta);
@@ -4850,7 +5640,7 @@ function convertLayerSpec(
       // per-sample element to highlight. A spec that turns on the
       // composite's optional `ticks` loses its highlight the same way: the
       // extra parts shift the whip out of `layer_<N>_marks`.
-      selectors = buildSelector(mark, selectorLayerIndex, layered, markGroupPrefix);
+      selectors = buildSelector(mark, marks);
       if (isHorizontalEncoding(encoding)) {
         orientation = Orientation.HORIZONTAL;
       }
@@ -4864,13 +5654,13 @@ function convertLayerSpec(
       data = extractGanttData(
         rows,
         encoding,
-        readScaleDomain(view, isHorizontal ? 'y' : 'x', markGroupPrefix),
+        readScaleDomain(view, isHorizontal ? 'y' : 'x', place.scopes),
       );
       // Only when the lanes are contiguous in row order — see
       // `lanesFollowRowOrder`. Withholding the selectors leaves the layer
       // unhighlighted; emitting them would highlight another lane's bar.
       if (lanesFollowRowOrder(rows, rowField)) {
-        selectors = buildSelector(mark, selectorLayerIndex, layered, markGroupPrefix);
+        selectors = buildSelector(mark, marks);
       }
       // A schedule drawn the ordinary way runs its bars along x and stacks
       // its lanes down y, which is what `GanttTrace` calls horizontal.
@@ -4881,7 +5671,7 @@ function convertLayerSpec(
     }
     case TraceType.WATERFALL: {
       data = extractWaterfallData(rows, encoding);
-      selectors = buildSelector(mark, selectorLayerIndex, layered, markGroupPrefix);
+      selectors = buildSelector(mark, marks);
       // `WaterfallTrace` carries no orientation: it announces the step's
       // label against `axes.x` and the contribution against `axes.y`. A
       // waterfall drawn along x holds those the other way round, so the two
@@ -4894,7 +5684,7 @@ function convertLayerSpec(
     }
     case TraceType.BOX: {
       data = extractBoxData(rows, encoding);
-      selectors = buildSelector(mark, selectorLayerIndex, layered, markGroupPrefix);
+      selectors = buildSelector(mark, marks);
       // Vega-Lite boxplot orientation is implicit from encoding type:
       // x=quantitative + y=nominal/ordinal => HORIZONTAL.
       // Mirrors the BAR detection at lines 748-754. maidr core needs the
@@ -4921,7 +5711,7 @@ function convertLayerSpec(
   // mark-group classes (`child_marks` / `child_layer_<j>_marks`), so the
   // only way to address one panel's marks is via the `data-maidr-cell`
   // attribute stamped on the cell's item <g> at bind time.
-  const cellScope = selectorOverride?.cellScope;
+  const cellScope = place.cellScope;
   if (cellScope) {
     if (typeof selectors === 'string') {
       selectors = scopeSelector(selectors, cellScope);
@@ -4937,6 +5727,11 @@ function convertLayerSpec(
     const label = colorFieldLabel(encoding);
     if (label)
       axes.z = { label };
+  }
+
+  if (holdsWrittenTimes(rows, encoding)) {
+    axes.x = withoutDateFormat(axes.x);
+    axes.y = withoutDateFormat(axes.y);
   }
 
   const layer: MaidrLayer = {
@@ -4963,7 +5758,7 @@ function convertLayerSpec(
   // highlight's markers, which it can only once the chart is laid out and then
   // asks for in a console warning. Where not certain, left to be measured.
   if (traceType === TraceType.BUMP) {
-    const firstPlace = firstPlaceOf(view, encoding.y, markGroupPrefix, layered ? selectorLayerIndex : undefined);
+    const firstPlace = firstPlaceOf(view, encoding.y, place.scopes, layered);
     if (firstPlace)
       layer.firstPlace = firstPlace;
   }
@@ -4972,6 +5767,26 @@ function convertLayerSpec(
   }
   if (domMapping) {
     layer.domMapping = domMapping;
+  }
+
+  // Each colour group of a scatter is a layer of its own, named as the
+  // legend names it, its points the group's rows and its elements theirs:
+  // the mark draws row k as the k-th element of its group.
+  if (colourGroups) {
+    const legendTitle = colorFieldLabel(encoding);
+    const drawn = buildMarkGroup(mark, marks);
+    colourGroupLayers.set(layer, colourGroups.map(group => ({
+      layer: {
+        name: group.name,
+        axes: legendTitle === undefined ? axes : { ...axes, z: { label: legendTitle } },
+        data: extractScatterData(group.positions.map(position => rows[position]), encoding),
+      },
+      places: {
+        marks: cellScope ? scopeSelector(drawn.marks, cellScope) : drawn.marks,
+        element: drawn.element,
+        positions: group.positions,
+      },
+    })));
   }
 
   return layer;
@@ -5051,7 +5866,7 @@ function underEachOther(grids: PanelGrid[]): PanelGrid {
  * Convert a concat's children to panels, each where the concat draws it.
  *
  * A child that is itself a concat is read the same way, its own children
- * under the class prefix Vega-Lite gives them (`concat_<i>_concat_<j>_`), and
+ * under the names Vega-Lite gives them (`concat_<i>_concat_<j>`), and
  * its grid takes the child's place in the parent's. A nesting need not make
  * a plain grid -- a column of two charts beside a single one -- so the panels
  * are read in the rows of the grid the nesting makes, as a page is read:
@@ -5063,6 +5878,7 @@ function underEachOther(grids: PanelGrid[]): PanelGrid {
  * @param direction - How the concat lays them out
  * @param columns - For a wrapping `concat`, how many panels make a row
  * @param path - The child indices leading to this concat; empty at the top
+ * @param names - What its children are named after
  * @param view - The compiled view, when bound
  * @param domOrder - A caller-supplied DOM order for segmented layers
  * @param counter - The running layer count each layer's dataset is guessed
@@ -5070,6 +5886,8 @@ function underEachOther(grids: PanelGrid[]): PanelGrid {
  * order Vega-Lite parses its views, depth first, so one count shared by
  * every level keeps that order.
  * @param counter.layer - Its current value
+ * @param transform - The transforms of the concats above the children,
+ * outermost first, which run before every transform of theirs
  * @returns The panels, or `null` when a child has no layer to read
  */
 function placeConcatPanels(
@@ -5077,9 +5895,11 @@ function placeConcatPanels(
   direction: ConcatDirection,
   columns: number | undefined,
   path: number[],
+  names: ConcatNames,
   view: VegaView | undefined,
   domOrder: 'series-major' | 'subject-major' | undefined,
   counter: { layer: number },
+  transform?: VegaLiteTransform[],
 ): PanelGrid | null {
   const grids: PanelGrid[] = [];
   for (const [i, childSpec] of specs.entries()) {
@@ -5088,10 +5908,11 @@ function placeConcatPanels(
     // not at all. Once per child, not once per layer.
     warnCompositeDeclaration(childSpec);
     const childPath = [...path, i];
+    const child = viewName(childSpec, names.scopes[0], `concat_${i}`);
     const nested = concatChildren(childSpec);
     const grid = nested
-      ? placeConcatPanels(nested.specs, nested.direction, nested.columns, childPath, view, domOrder, counter)
-      : concatPanel(childSpec, childPath, view, domOrder, counter);
+      ? placeConcatPanels(nested.specs, nested.direction, nested.columns, childPath, { ...names, scopes: [child, ...names.scopes] }, view, domOrder, counter, [...(transform ?? []), ...(childSpec.transform ?? [])])
+      : concatPanel(childSpec, childPath, { child, given: compiledName(names.scopes[0], `concat_${i}`), ...names }, view, domOrder, counter, transform);
     if (!grid)
       return null;
     grids.push(grid);
@@ -5106,27 +5927,40 @@ function placeConcatPanels(
   return underEachOther(chunkIntoRows(grids, columns).map(besideEachOther));
 }
 
+/** What a concat's children are named after (see `names.ts`). */
+interface ConcatNames {
+  /** The concat's compiled name, then those of the views around it. */
+  scopes: readonly string[];
+  /** The chart's config, which can lay points or a line over a mark. */
+  config: VegaLiteSpec['config'];
+}
+
 /**
  * Convert one chart of a concat to its panel.
  *
  * @param childSpec - The chart: a single view or a layered one
  * @param path - The child indices leading to it
+ * @param names - What it is named: its compiled name, the one its concat
+ * gives it, and what that is named after
+ * @param names.child - Its compiled name
+ * @param names.given - The name its concat gives it
  * @param view - The compiled view, when bound
  * @param domOrder - A caller-supplied DOM order for segmented layers
  * @param counter - The running layer count Vega numbers datasets by
  * @param counter.layer - Its current value
+ * @param transform - The transforms of the concats above it, outermost first
  * @returns A grid of the one panel, or `null` when it has no layer to read
  */
 function concatPanel(
   childSpec: VegaLiteSpec,
   path: number[],
+  names: ConcatNames & { child: string; given: string },
   view: VegaView | undefined,
   domOrder: 'series-major' | 'subject-major' | undefined,
   counter: { layer: number },
+  transform?: VegaLiteTransform[],
 ): PanelGrid | null {
-  // Vega-Lite names a concat child's groups after the path to it:
-  // `concat_<i>_`, and `concat_<i>_concat_<j>_` for a child of a child.
-  const markGroupPrefix = path.map(i => `concat_${i}_`).join('');
+  const { child, given } = names;
   const id = path.join('_');
   // Each concat child compiles to a per-cell Vega scope group
   // (`concat_<i>_group`) wrapping the panel's background path. Pointing
@@ -5134,7 +5968,11 @@ function concatPanel(
   // per-panel element to measure, which is what lets it compute the
   // visual panel order (and vertical arrow direction) for multi-row
   // vconcat / wrapped-concat grids — Vega SVGs carry no `axes_*` ids.
-  const selector = `g.mark-group.role-scope.${markGroupPrefix}group > g > path.background`;
+  // A single view drawn with a path overlay is drawn as a layer of it,
+  // named as the concat names the child, its path keeping the child's own
+  // name (`drawsPathOverlay`), so its group is the layer's.
+  const group = !childSpec.layer && drawsPathOverlay(childSpec, names.config) ? given : child;
+  const selector = `g.mark-group.role-scope.${compiledName(group, 'group')} > g > path.background`;
   // Each child is drawn with its own title above it, and the first layer's
   // title is the panel's name in MAIDR's subplot announcements, as a facet
   // or repeat panel names its cell there. Left unread, the gallery's
@@ -5144,29 +5982,28 @@ function concatPanel(
   const panelTitle = drawnTitle(childSpec);
   let layers: MaidrLayer[];
   if (childSpec.layer) {
-    layers = inheritData(childSpec.layer, childSpec.data)
-      .map((layerSpec, j) => {
-        // Vega names this child's mark groups `concat_<i>_layer_<j>_marks`
-        // (local layer index `j`, not the global data index), so drive the
-        // selector off those while keeping the running layer count for the
-        // data lookup, which follows Vega's sequential dataset numbering.
-        const layer = convertLayerSpec(
-          layerSpec,
-          counter.layer,
-          view,
-          childSpec.encoding,
-          true,
-          domOrder,
-          { layerIndex: j, markGroupPrefix },
-        );
-        // Assign a unique ID that encodes both the concat path and the
-        // layer index within the child to avoid duplicates across subplots.
-        if (layer)
-          layer.id = `${id}_${j}`;
-        counter.layer++;
-        return layer;
-      })
-      .filter(Boolean) as MaidrLayer[];
+    // Vega names this child's mark groups `concat_<i>_layer_<j>_marks`
+    // (local layer index `j`, not the global data index), so name the
+    // layers after the child while keeping the running layer count for the
+    // data lookup, which follows Vega's sequential dataset numbering.
+    // The layers read the rows every transform above them made: the
+    // concats', then the child's own. A window ranking the rows on the
+    // child or on a concat above it is what makes its line a bump chart.
+    const layerSpecs = inheritData(childSpec.layer, childSpec.data);
+    const first = counter.layer;
+    layers = convertLayers(
+      layerSpecs,
+      { encoding: childSpec.encoding, transform: [...(transform ?? []), ...(childSpec.transform ?? [])] },
+      view,
+      domOrder,
+      { view: child, scopes: [child, ...names.scopes], composite: 'concat', path: [], dataIndexOf: j => first + j },
+    ).map(({ layer }) => {
+      // An ID that encodes both the concat path and the layer's path within
+      // the child, so no two panels' layers share one.
+      layer.id = `${id}_${layer.id}`;
+      return layer;
+    });
+    counter.layer += layerSpecs.length;
   } else {
     // A single-view concat child renders under `concat_<i>_marks` (or the
     // sugar-expanded `concat_<i>_layer_0_marks`).
@@ -5177,7 +6014,9 @@ function concatPanel(
       undefined,
       false,
       domOrder,
-      { layerIndex: 0, markGroupPrefix },
+      { view: child, scopes: unitScopes(child, given, names.scopes), composite: 'concat' },
+      undefined,
+      transform,
     );
     if (layer)
       layer.id = `${id}_0`;
@@ -5200,11 +6039,14 @@ function buildConcatMaidr(
   caption: string | undefined,
   specs: VegaLiteSpec[],
   direction: ConcatDirection,
-  view?: VegaView,
-  domOrder?: 'series-major' | 'subject-major',
-  columns?: number,
+  view: VegaView | undefined,
+  domOrder: 'series-major' | 'subject-major' | undefined,
+  columns: number | undefined,
+  transform: VegaLiteTransform[] | undefined,
+  name: string,
+  config: VegaLiteSpec['config'],
 ): Maidr {
-  const grid = placeConcatPanels(specs, direction, columns, [], view, domOrder, { layer: 0 });
+  const grid = placeConcatPanels(specs, direction, columns, [], { scopes: [name], config }, view, domOrder, { layer: 0 }, transform);
 
   // A subplot with zero layers inside a grid crashes MAIDR core's Subplot
   // model on focus; collapse to the same single empty figure other
@@ -5252,6 +6094,8 @@ interface FacetCellDef {
  *
  * @param view - The compiled view, when one was supplied
  * @param field - The facet field naming each panel
+ * @param cellGroup - The compiled name of the group whose items are the
+ * panels: `cell`, after the facet's own name where it declares one
  * @returns The panel keys in render order, or `undefined` when the view
  * cannot answer — in which case the caller falls back to a sorted domain,
  * which is what Vega's default lays out anyway
@@ -5259,12 +6103,13 @@ interface FacetCellDef {
 function resolveFacetCellKeys(
   view: VegaView | undefined,
   field: string,
+  cellGroup: string,
 ): string[] | undefined {
   if (!view)
     return undefined;
   let items: unknown;
   try {
-    items = view.data('cell');
+    items = view.data(cellGroup);
   } catch {
     return undefined;
   }
@@ -5318,6 +6163,28 @@ function resolveFacetCellKeys(
  * @param view - The compiled view, when one was supplied
  * @returns The ridgeline layer, or `null` when this is some other facet
  */
+/** What a facet's views are compiled as (see `names.ts`). */
+interface FacetNames {
+  /** The facet's own name, as the top level's. */
+  facet: string;
+  /** Its panels' template's: its `child`, unless the template declares one. */
+  child: string;
+  /** The group whose items are its panels: its `cell`. */
+  cellGroup: string;
+}
+
+/**
+ * What a facet's views are compiled as.
+ *
+ * @param spec - The faceted spec
+ * @param descriptor - Its normalised facet description
+ * @returns The compiled names
+ */
+function facetNames(spec: VegaLiteSpec, descriptor: FacetDescriptor): FacetNames {
+  const facet = viewName(spec, '', '');
+  return { facet, child: viewName(descriptor.childSpec, facet, 'child'), cellGroup: compiledName(facet, 'cell') };
+}
+
 function convertRidgelineLayer(
   spec: VegaLiteSpec,
   descriptor: FacetDescriptor,
@@ -5365,14 +6232,23 @@ function convertRidgelineLayer(
   // without a dataset name sorts the distinct values, which is what Vega's
   // default facet sort lays out; see `resolveFacetCellKeys` for why the
   // `row_domain` dataset is the wrong answer here.
-  const drawn = (resolveFacetCellKeys(view, groupField)
+  const names = facetNames(spec, descriptor);
+  // A ridge for each month or day is named as that date, written with the
+  // fields its time unit keeps, and not as the instant Vega carries it as.
+  const rowDates = temporalFormat(descriptor.rowChannel);
+  const written = rowDates === undefined ? undefined : new Intl.DateTimeFormat('en-US', rowDates.dateOptions);
+  const ridgeName = (key: string, value: unknown): string => {
+    const instant = parsedInstant(value);
+    return written === undefined || instant === null ? key : written.format(instant);
+  };
+  const drawn = (resolveFacetCellKeys(view, groupField, names.cellGroup)
     ?? resolveDomainKeys(groupField, rows, view))
     .map((key, cell) => ({
       cell,
       points: rows
         .filter(row => String(row[groupField]) === key)
         .map((row): ViolinKdePoint => ({
-          x: key,
+          x: ridgeName(key, row[groupField]),
           y: Number(row[density.valueColumn] ?? 0),
           density: Number(row[density.densityColumn] ?? 0),
         })),
@@ -5389,9 +6265,9 @@ function convertRidgelineLayer(
   // which Vega draws as the cell group's n-th child, top first. Listed top
   // first, Up moved down the page and Down up it.
   const groups = [...drawn].reverse();
-  const area = buildSelector('area', 0, false, 'child_');
+  const area = buildSelector('area', markViews(childSpec, names.child).map(unit => compiledName(unit, 'marks')));
   const selectors = groups.map(group =>
-    scopeSelector(area, `g.mark-group.role-scope.cell > g:nth-child(${group.cell + 1})`));
+    scopeSelector(area, `g.mark-group.role-scope.${names.cellGroup} > g:nth-child(${group.cell + 1})`));
 
   return {
     id: '0',
@@ -5405,10 +6281,13 @@ function convertRidgelineLayer(
     // `RidgelineTrace` reads `x` as the value axis and `z` as the name of
     // the dimension the groups vary along; the density is announced
     // against the latter.
+    // The row channel names the ridges and places nothing along `y`, where
+    // the points carry the density: a date format there would be read over
+    // the density, so the ridges are named in dates above instead.
     axes: {
       x: getAxisConfig(valueChannel),
-      y: getAxisConfig(descriptor.rowChannel),
-      z: getAxisConfig(descriptor.rowChannel),
+      y: withoutDateFormat(getAxisConfig(descriptor.rowChannel)),
+      z: withoutDateFormat(getAxisConfig(descriptor.rowChannel)),
     },
     data: groups.map(group => group.points),
   };
@@ -5507,6 +6386,7 @@ function resolveFacetLayerDatasets(
   layerCount: number,
   facetFields: string[],
   sourceRows: Record<string, unknown>[],
+  facet: string,
 ): Record<string, unknown>[][] | undefined {
   if (!view || layerCount < 2 || facetFields.length === 0)
     return undefined;
@@ -5518,7 +6398,7 @@ function resolveFacetLayerDatasets(
   for (const field of facetFields) {
     const values = new Set<string>();
     for (const domain of ['column_domain', 'row_domain', 'facet_domain']) {
-      const rows = readViewDataset(view, domain);
+      const rows = readViewDataset(view, compiledName(facet, domain));
       if (!rows || !(field in rows[0]))
         continue;
       for (const row of rows)
@@ -5637,6 +6517,7 @@ function buildFacetMaidr(
     warnCompositeDeclaration(spec.spec);
   }
   const isLayered = childSpec.layer != null && childSpec.layer.length > 0;
+  const names = facetNames(spec, descriptor);
   // Both branches, not only the layered one: a facet's single child is
   // itself the spec whose data sits on the enclosing `spec`, so wrapping
   // only `childSpec.layer` left the unlayered case with none -- measured,
@@ -5662,6 +6543,7 @@ function buildFacetMaidr(
     layerSpecs.length,
     facetFields,
     resolveSourceRows(spec, view),
+    names.facet,
   );
   const layerRows = layerSpecs.map((layerSpec, j) => {
     if (perLayerDatasets)
@@ -5684,7 +6566,7 @@ function buildFacetMaidr(
   const grid: FacetCellDef[][] = [];
   if (descriptor.wrapChannel?.field) {
     const field = descriptor.wrapChannel.field;
-    const keys = resolveDomainKeys(field, allRows, view, 'facet_domain');
+    const keys = resolveDomainKeys(field, allRows, view, compiledName(names.facet, 'facet_domain'));
     const cells = keys.map(key => ({
       filters: [[field, key]] as FacetCellDef['filters'],
       title: panelName(descriptor.wrapChannel, field, key),
@@ -5694,10 +6576,10 @@ function buildFacetMaidr(
     const rowField = descriptor.rowChannel?.field;
     const colField = descriptor.columnChannel?.field;
     const rowKeys: (string | null)[] = rowField
-      ? resolveDomainKeys(rowField, allRows, view, 'row_domain')
+      ? resolveDomainKeys(rowField, allRows, view, compiledName(names.facet, 'row_domain'))
       : [null];
     const colKeys: (string | null)[] = colField
-      ? resolveDomainKeys(colField, allRows, view, 'column_domain')
+      ? resolveDomainKeys(colField, allRows, view, compiledName(names.facet, 'column_domain'))
       : [null];
 
     // Cross facets are sparse: Vega only renders cells for (row, column)
@@ -5743,6 +6625,14 @@ function buildFacetMaidr(
   }
 
   const parentEncoding = isLayered ? childSpec.encoding : undefined;
+  // The transforms that run before a layer's own: the facet operator's,
+  // above the panels, then a layered child's, which every layer of it reads.
+  // The encoding shorthand's child is the spec itself, whose transforms a
+  // single view reads as its own and a layered one as its layers' parent's.
+  const outerTransform = spec.facet != null && spec.spec != null ? spec.transform : undefined;
+  const parentTransform = isLayered
+    ? [...(outerTransform ?? []), ...(childSpec.transform ?? [])]
+    : outerTransform;
   const subplots: MaidrSubplot[][] = [];
   let flatIndex = 0;
   let hasEmptyPanel = false;
@@ -5751,30 +6641,66 @@ function buildFacetMaidr(
     for (let c = 0; c < grid[r].length; c++) {
       const cell = grid[r][c];
       const scope = facetCellScope(facetCellAttrValue(id, r, c));
-      const rawLayers = layerSpecs.map((layerSpec, j) => {
-        const cellRows = layerRows[j].filter(row =>
-          cell.filters.every(([field, key]) => String(row[field]) === key),
-        );
-        // Skip layers whose rows don't cover this facet value (e.g. an
-        // annotation layer with its own dataset covering only some cells).
-        // convertLayerSpec would happily emit a layer with `data: []`,
-        // and a zero-point trace crashes MAIDR core's state getters the
-        // moment the user PageUp/PageDown's onto it.
-        if (cellRows.length === 0) {
-          return null;
-        }
-        const layer = convertLayerSpec(
-          layerSpec,
-          j,
-          view,
-          parentEncoding,
-          isLayered,
-          domOrder,
-          { layerIndex: j, markGroupPrefix: 'child_', cellScope: scope },
-          cellRows,
-        );
-        return layer ? { layer, spec: layerSpec } : null;
-      }).filter(Boolean) as ConvertedLayer[];
+      // Each layer is read from this panel's rows of its dataset; a layer
+      // whose rows don't cover this facet value (e.g. an annotation layer
+      // with its own dataset covering only some cells) has none here and is
+      // left out, since a zero-point trace crashes MAIDR core's state
+      // getters the moment the user PageUp/PageDown's onto it.
+      const cellRows = (j: number): Record<string, unknown>[] => layerRows[j].filter(row =>
+        cell.filters.every(([field, key]) => String(row[field]) === key),
+      );
+      // The panel's template, drawn in this panel's cell.
+      const place: LayerPlace = {
+        view: names.child,
+        scopes: [names.child, names.facet],
+        composite: 'facet',
+        path: [],
+        cellScope: scope,
+        cellFilters: cell.filters,
+        cellGroup: names.cellGroup,
+      };
+      // A layer is read from the marks it draws inside this panel's cell,
+      // which a filter of its own leaves with none in the panels it keeps out.
+      // Its panel's share of its dataset, matched to it by the heuristics
+      // above, is read where it draws no marks of its own name: a composite's
+      // parts are named further down.
+      const panelRows = (j: number): Record<string, unknown>[] => {
+        const unit = isLayered ? layerName(layerSpecs, j, place) : names.child;
+        const drawn = view ? resolveSceneMarkData(view, unit, cell.filters, names.cellGroup) : undefined;
+        const encoding = { ...parentEncoding, ...layerSpecs[j].encoding };
+        return drawn && (drawn.length === 0 || rowsCarryFields(drawn, columnsReadAsIs(encoding)))
+          ? drawn
+          : cellRows(j);
+      };
+      const rawLayers = isLayered
+        ? convertLayers(layerSpecs, { encoding: parentEncoding, transform: parentTransform }, view, domOrder, {
+            ...place,
+            rowsOf: panelRows,
+          })
+        : layerSpecs.flatMap((layerSpec, j): ConvertedLayer[] => {
+            const rows = panelRows(j);
+            if (rows.length === 0)
+              return [];
+            const layer = convertLayerSpec(
+              layerSpec,
+              j,
+              view,
+              parentEncoding,
+              isLayered,
+              domOrder,
+              {
+                view: names.child,
+                scopes: unitScopes(names.child, compiledName(names.facet, 'child'), [names.facet]),
+                composite: 'facet',
+                cellScope: scope,
+                cellFilters: cell.filters,
+                cellGroup: names.cellGroup,
+              },
+              rows,
+              parentTransform,
+            );
+            return layer ? [{ layer, spec: layerSpec }] : [];
+          });
       const layers = coalesceSiblingLineLayers(rawLayers, parentEncoding);
       layers.forEach((layer, j) => {
         layer.id = `${flatIndex}_${j}`;
@@ -5876,6 +6802,9 @@ function buildRepeatMaidr(
   // buildConcatMaidr: Vega numbers `data_<k>` datasets sequentially across
   // the whole compiled spec, not per repeated child.
   let globalLayerIndex = 0;
+  // The concat a repeat is compiled to, named as the top level is, owns the
+  // scales its cells share.
+  const repeat = viewName(spec, '', '');
   let flatIndex = 0;
   let hasEmptyPanel = false;
 
@@ -5884,27 +6813,46 @@ function buildRepeatMaidr(
     if (cellSpec.data == null) {
       cellSpec.data = spec.data;
     }
-    const childName = repeatChildName(cell.mapping);
+    // Vega-Lite turns the repeat into a concat of the cells, each named for
+    // its fields (`repeatCellName`), whatever the repeated spec is named.
+    const childName = repeatCellName(childSpec, cell.mapping);
     const isLayered = cellSpec.layer != null && cellSpec.layer.length > 0;
     const layerSpecs = inheritData(
       isLayered ? cellSpec.layer! : [cellSpec],
       cellSpec.data,
     );
     const parentEncoding = isLayered ? cellSpec.encoding : undefined;
+    // The repeat's transforms run before every cell's, and a layered cell's
+    // before each of its layers'.
+    const parentTransform = isLayered
+      ? [...(spec.transform ?? []), ...(cellSpec.transform ?? [])]
+      : spec.transform;
 
-    const rawLayers = layerSpecs.map((layerSpec, j) => {
-      const layer = convertLayerSpec(
-        layerSpec,
-        globalLayerIndex,
-        view,
-        parentEncoding,
-        isLayered,
-        domOrder,
-        { layerIndex: j, markGroupPrefix: `${childName}_` },
-      );
-      globalLayerIndex++;
-      return layer ? { layer, spec: layerSpec } : null;
-    }).filter(Boolean) as ConvertedLayer[];
+    const first = globalLayerIndex;
+    globalLayerIndex += layerSpecs.length;
+    const rawLayers = isLayered
+      ? convertLayers(layerSpecs, { encoding: parentEncoding, transform: parentTransform }, view, domOrder, {
+          view: childName,
+          scopes: [childName, repeat],
+          cell: childName,
+          composite: 'repeat',
+          path: [],
+          dataIndexOf: j => first + j,
+        })
+      : layerSpecs.flatMap((layerSpec, j): ConvertedLayer[] => {
+          const layer = convertLayerSpec(
+            layerSpec,
+            first + j,
+            view,
+            parentEncoding,
+            isLayered,
+            domOrder,
+            { view: childName, scopes: [childName, repeat], composite: 'repeat' },
+            undefined,
+            parentTransform,
+          );
+          return layer ? [{ layer, spec: layerSpec }] : [];
+        });
     const layers = coalesceSiblingLineLayers(rawLayers, parentEncoding);
     layers.forEach((layer, j) => {
       layer.id = `${flatIndex}_${j}`;
@@ -5917,7 +6865,7 @@ function buildRepeatMaidr(
     flatIndex++;
     return {
       layers,
-      selector: `g.mark-group.role-scope.${childName}_group > g > path.background`,
+      selector: `g.mark-group.role-scope.${compiledName(childName, 'group')} > g > path.background`,
     };
   }));
 

@@ -72,11 +72,15 @@ Unlike config-driven adapters, you do not pass `data`/`chartType` props to `<Mai
 | `VictoryBoxPlot` | Box plot | ✅ | Per-section highlight (min, Q1, median, Q3, max). Requires pre-computed statistics. |
 | `VictoryCandlestick` | Candlestick chart | ✅ | Per-section highlight (open, high, low, close, volatility). |
 | `VictoryPie` | Pie chart | ✅ | A doughnut is the same component with an `innerRadius`. Standing alone it has no `VictoryAxis` to read labels from, so the axes are named `Category` and `Value`; wrap it in a `<VictoryChart>` with axis labels to override. |
-| `VictoryBar` in a `<VictoryChart polar>` | Polar area chart [experimental] | ✅ | A coxcomb: one wedge per datum. Victory labels no angular axis, so the wedges are named `Category`, and their values `Value` unless a `<VictoryPolarAxis dependentAxis label="...">` names them. |
+| `VictoryBar` in a `<VictoryChart polar>` | Polar area chart [experimental] | ✅ | A coxcomb: one wedge per datum. Victory labels no angular axis, so the wedges are named `Category`, and their values `Value` unless a `<VictoryPolarAxis dependentAxis label="...">` names them. Right moves clockwise round the wedges and each is panned where it is drawn, from the chart's `startAngle` and `endAngle` (counterclockwise from 3 o'clock by default) over a full turn; over part of a turn they are read as if drawn clockwise from 12 o'clock. |
 | `VictoryLine` + `VictoryArea` with `y0` | Percentile band (fan chart) [experimental] | ✅ | Only when named in `percentileBands`; see [Fan Chart](#fan-chart-experimental). |
 | `VictoryLine` | Precision-recall curve [experimental] | ✅ | Read off the axes: the x `VictoryAxis` labelled exactly `Recall`, the dependent axis `Precision` (case aside), and every point from 0 to 1. Anything else, rates in percent included, stays a line. |
 
 > Box and candlestick are composite shapes (rects + lines) with no semantic classes, so the adapter classifies their parts by geometry. If a future Victory version changes that layout, highlighting degrades gracefully — audio, text, and braille are unaffected.
+
+### Dates
+
+A chart whose positions are `Date`s (a time series on `scale={{ x: 'time' }}`) is announced in dates, in the reader's own time zone, which is where Victory draws them: "1/15/2024", or "1/15/2024, 9:00 AM" when two points are less than a day apart. This holds for line, area and scatter charts, and for the category axis of a bar chart.
 
 ## Data Examples by Chart Type
 
@@ -160,6 +164,10 @@ Wrap multiple `<VictoryBar>` series in `<VictoryStack>`. Each child's `name` pro
   </VictoryChart>
 </MaidrVictory>
 ```
+
+A series may leave out categories the others have. The stack is then read category by category: each point is outlined on the bar Victory draws for it, and where a series has no point, it is read as missing, with nothing outlined, and left out of the category's total. Up and Down stay in the category being read. List each series' points in the order of the categories along the axis: Victory walks every series along the axis in step and draws no bar for a point listed out of that order, so MAIDR reads its value but outlines nothing for it.
+
+A child whose `data` is an empty array is not a series. Victory still draws a set of bars for it: it moves the data of each later child into the place of the child before it, and draws its own sample data, slivers at the axis, in the last child's place. MAIDR outlines each series on the bars drawn from its own data, and none of the slivers.
 
 ### Dodged (Grouped) Bar Chart
 

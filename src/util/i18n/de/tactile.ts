@@ -40,4 +40,10 @@ export const tactile = {
   'tactile.monarchConnectFailed': 'Der Monarch konnte nicht geöffnet werden. Prüfen Sie, ob Braille Terminal darauf läuft und ob kein Screenreader ihn als Braillezeile verwendet.',
   'tactile.monarchUnrecognised': 'Dieses Display ist nicht wie ein Monarch aufgebaut. Wählen Sie den Monarch, auf dem Braille Terminal läuft.',
   'tactile.monarchNotPermitted': 'Diese Seite darf keinen Monarch erreichen. Sie muss über HTTPS ausgeliefert werden, und ein iframe benötigt das passende allow-Attribut.',
+
+  // Ctrl+D asks before it disconnects a connected display.
+  'tactile.disconnectTitle': 'Taktiles Display trennen?',
+  'tactile.disconnectBody': 'Verbunden mit {device}.',
+  'tactile.disconnectConfirm': 'Trennen',
+  'tactile.disconnectCancel': 'Abbrechen',
 } satisfies Partial<Record<MessageKey, string>>;

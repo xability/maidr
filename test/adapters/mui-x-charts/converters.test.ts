@@ -8,7 +8,7 @@
  */
 
 import type { MuiChartProps } from '@adapters/mui-x-charts/types';
-import type { LinePoint, SegmentedPoint } from '@type/grammar';
+import type { BarPoint, LinePoint, MaidrLayer, ScatterPoint, SegmentedPoint } from '@type/grammar';
 import type { ReactElement } from 'react';
 import {
   convertMuiChart,
@@ -19,6 +19,7 @@ import {
 } from '@adapters/mui-x-charts/converters';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { TraceType } from '@type/grammar';
+import { FormatUtil } from '@util/format';
 import { createElement, forwardRef } from 'react';
 
 // The adapter warns about charts it cannot read faithfully; keep those out of
@@ -321,13 +322,100 @@ describe('line charts', () => {
     expect(line.type).toBe(TraceType.LINE);
   });
 
-  it('announces dates in ISO form', () => {
-    const [layer] = convertMuiChart('line', {
-      xAxis: [{ data: [new Date(Date.UTC(2024, 0, 1)), new Date(Date.UTC(2024, 0, 1, 12))] }],
-      series: [{ data: [1, 2] }],
-    }, SCOPE).layers;
+  describe('an axis of dates', () => {
+    /** Midnight on 15, 16 and 17 January where the reader is, as MUI draws them. */
+    const days = [15, 16, 17].map(day => new Date(2024, 0, day));
+    const hours = [9, 10, 11].map(hour => new Date(2024, 0, 15, hour));
 
-    expect((layer.data as LinePoint[][])[0].map(p => p.x)).toEqual(['2024-01-01', '2024-01-01T12:00:00.000Z']);
+    function read(layer: MaidrLayer, axis: 'x' | 'y', values: (string | number)[]): string[] {
+      return values.map(FormatUtil.resolveFormat(layer.axes?.[axis]?.format));
+    }
+
+    it('announces a line\'s dates as the days its axis draws them on', () => {
+      // In ISO form these read "2024-01-15T06:00:00.000Z" in Chicago and
+      // "2024-01-14T15:00:00.000Z" in Seoul, for the tick labelled Jan 15.
+      const [layer] = convertMuiChart('line', {
+        xAxis: [{ scaleType: 'time', data: days }],
+        series: [{ data: [1, 3, 2] }],
+      }, SCOPE).layers;
+      const xs = (layer.data as LinePoint[][])[0].map(p => p.x);
+
+      expect(xs).toEqual(days.map(day => day.getTime()));
+      expect(layer.axes?.x?.format).toEqual({ type: 'date' });
+      expect(read(layer, 'x', xs)).toEqual(['1/15/2024', '1/16/2024', '1/17/2024']);
+    });
+
+    it('reads a utc scale in UTC', () => {
+      const utc = [15, 16].map(day => new Date(Date.UTC(2024, 0, day)));
+      const [layer] = convertMuiChart('line', {
+        xAxis: [{ scaleType: 'utc', data: utc }],
+        series: [{ data: [1, 3] }],
+      }, SCOPE).layers;
+
+      expect(layer.axes?.x?.format).toEqual({ type: 'date', dateOptions: { timeZone: 'UTC' } });
+      expect(read(layer, 'x', utc.map(day => day.getTime()))).toEqual(['1/15/2024', '1/16/2024']);
+    });
+
+    it('reads the time of day when the dates are hours apart', () => {
+      const maidr = convertMuiChartsToMaidr({ id: 'c' }, 'line', {
+        xAxis: [{ scaleType: 'time', data: hours, label: 'Time' }],
+        series: [{ data: [1, 3, 2] }],
+      }, SCOPE);
+      const layer = maidr.subplots[0][0].layers[0];
+
+      expect(layer.axes?.x?.label).toBe('Time');
+      expect(read(layer, 'x', hours.map(hour => hour.getTime())))
+        .toEqual(['1/15/2024, 9:00 AM', '1/15/2024, 10:00 AM', '1/15/2024, 11:00 AM']);
+    });
+
+    it('announces through the axis\'s own formatter where it has one', () => {
+      const [layer] = convertMuiChart('line', {
+        xAxis: [{ scaleType: 'time', data: days, valueFormatter: (day: Date) => `day ${day.getDate()}` }],
+        series: [{ data: [1, 3, 2] }],
+      }, SCOPE).layers;
+
+      expect((layer.data as LinePoint[][])[0].map(p => p.x)).toEqual(['day 15', 'day 16', 'day 17']);
+      expect(layer.axes?.x?.format).toBeUndefined();
+    });
+
+    it('reads a bar chart\'s dated categories the same way, on either axis', () => {
+      const [upright] = convertMuiChart('bar', {
+        xAxis: [{ scaleType: 'band', data: days }],
+        series: [{ data: [1, 3, 2] }],
+      }, SCOPE).layers;
+      const [sideways] = convertMuiChart('bar', {
+        layout: 'horizontal',
+        yAxis: [{ scaleType: 'band', data: days }],
+        series: [{ data: [1, 3, 2] }],
+      }, SCOPE).layers;
+
+      expect(read(upright, 'x', (upright.data as BarPoint[]).map(p => p.x))).toEqual(['1/15/2024', '1/16/2024', '1/17/2024']);
+      expect(read(sideways, 'y', (sideways.data as BarPoint[]).map(p => p.y))).toEqual(['1/15/2024', '1/16/2024', '1/17/2024']);
+      expect(sideways.axes?.x?.format).toBeUndefined();
+    });
+
+    it('announces a scatter\'s dates as dates, not as the numbers they are drawn at', () => {
+      // "When is 1,705,298,400,000".
+      const [layer] = convertMuiChart('scatter', {
+        xAxis: [{ scaleType: 'time' }],
+        series: [{ data: days.map((x, i) => ({ id: i, x, y: i })) }],
+      }, SCOPE).layers;
+      const xs = (layer.data as ScatterPoint[]).map(p => p.x);
+
+      expect(xs).toEqual(days.map(day => day.getTime()));
+      expect(read(layer, 'x', xs)).toEqual(['1/15/2024', '1/16/2024', '1/17/2024']);
+      expect(layer.axes?.y?.format).toBeUndefined();
+    });
+
+    it('leaves an axis of numbers or names with no format', () => {
+      const [numbers] = convertMuiChart('line', { xAxis: [{ data: [1, 2] }], series: [{ data: [1, 2] }] }, SCOPE).layers;
+      const [mixed] = convertMuiChart('line', { xAxis: [{ data: [days[0], 'later'] }], series: [{ data: [1, 2] }] }, SCOPE).layers;
+
+      expect(numbers.axes?.x?.format).toBeUndefined();
+      expect(mixed.axes?.x?.format).toBeUndefined();
+      // A date among names is still spelled out.
+      expect(typeof (mixed.data as LinePoint[][])[0][0].x).toBe('string');
+    });
   });
 
   it('splits plain lines, areas and each stack into their own layers', () => {

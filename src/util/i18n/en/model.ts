@@ -258,6 +258,12 @@ export const model = {
   'model.durationMinutesMany': '{count} minutes',
   'model.durationSecondsOne': '{count} second',
   'model.durationSecondsMany': '{count} seconds',
+  // A unit of time named with no count, as a gantt's Length column is headed.
+  'model.durationWeeks': 'weeks',
+  'model.durationDays': 'days',
+  'model.durationHours': 'hours',
+  'model.durationMinutes': 'minutes',
+  'model.durationSeconds': 'seconds',
   // Pie chart labels.
   'model.asidePercentage': 'Percentage',
   'model.statNumberOfSlices': 'Number of slices',
@@ -357,6 +363,7 @@ export const model = {
   'model.noExtremaRegionsCarryNoSizes': 'its regions carry no sizes',
   'model.noExtremaGridCells': 'grid navigation moves between cells, not points',
   'model.noExtremaIntersectionStack': 'intersecting point navigation moves only among points at the same x or y',
+  'model.noExtremaCurveLowestIsSharedEnd': 'its lowest point is an end every curve shares',
   'model.intersectionPoint': 'Point intersection',
   'model.intersectionSlope': 'Slope intersection',
   'model.extremaIntersectionAt': '{kind} at {coords}',

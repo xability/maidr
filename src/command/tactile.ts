@@ -1,4 +1,5 @@
 import type { TactileService } from '@service/tactile';
+import type { TactileConnectionViewModel } from '@state/viewModel/tactileConnectionViewModel';
 import type { Command } from './command';
 
 /**
@@ -74,5 +75,32 @@ export class TactileResetZoomCommand implements Command {
    */
   public execute(): void {
     this.tactileService.resetZoom();
+  }
+}
+
+/**
+ * Command to connect the tactile display from the chart, or, with one
+ * connected, to ask before disconnecting it.
+ *
+ * Connecting from Settings is a dialog, a tab, a device list and a button
+ * away; a reader who sits down with a display already chosen wants it on the
+ * chart they are reading.
+ */
+export class ToggleTactileConnectionCommand implements Command {
+  private readonly tactileConnectionViewModel: TactileConnectionViewModel;
+
+  /**
+   * Creates an instance of ToggleTactileConnectionCommand.
+   * @param tactileConnectionViewModel - Connects and disconnects the display.
+   */
+  public constructor(tactileConnectionViewModel: TactileConnectionViewModel) {
+    this.tactileConnectionViewModel = tactileConnectionViewModel;
+  }
+
+  /**
+   * Connects the display, or opens the disconnect confirmation.
+   */
+  public execute(): void {
+    this.tactileConnectionViewModel.toggle();
   }
 }

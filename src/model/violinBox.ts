@@ -9,6 +9,7 @@ import type { Dimension, NearestPoint } from './abstract';
 import { BoxplotSection, boxSectionLabel } from '@type/boxplotSection';
 import { Orientation } from '@type/grammar';
 import { Constant } from '@util/constant';
+import { insertCopy } from '@util/copyPlacement';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { Svg } from '@util/svg';
@@ -344,6 +345,7 @@ export class ViolinBoxTrace extends AbstractTrace {
       const index = this.sections.indexOf(section);
       return this.orientation === Orientation.HORIZONTAL ? [violin, index] : [index, violin];
     };
+    const span = this.valueSpan;
     const highest = this.sections.includes(BoxplotSection.MAX)
       ? whiskerEndTargets(
           this.points,
@@ -351,6 +353,7 @@ export class ViolinBoxTrace extends AbstractTrace {
           t(single ? 'model.statMaximum' : 'model.statHighestMaximum'),
           'model.nounViolin',
           cellOf(BoxplotSection.MAX),
+          span,
         )
       : [];
     return [
@@ -361,6 +364,7 @@ export class ViolinBoxTrace extends AbstractTrace {
         t(single ? 'model.statMinimum' : 'model.statLowestMinimum'),
         'model.nounViolin',
         cellOf(BoxplotSection.MIN),
+        span,
       ),
     ];
   }
@@ -1034,7 +1038,7 @@ export class ViolinBoxTrace extends AbstractTrace {
     }
     const clone = Svg.markOwned(original.cloneNode(true) as SVGElement);
     clone.setAttribute(Constant.VISIBILITY, Constant.HIDDEN);
-    original.insertAdjacentElement(Constant.AFTER_END, clone);
+    insertCopy(original, clone);
     return clone;
   }
 

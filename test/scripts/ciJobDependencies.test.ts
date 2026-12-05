@@ -110,7 +110,7 @@ describe('the CI workflow', () => {
     // it, and there is no point running e2e on code that will not lint. This
     // asserts the ordering that was kept, so a change that dropped every
     // `needs` would not pass as a fix for the one that was removed.
-    const verification = ['e2e-chromium', 'build', 'unit-test', 'type-check'];
+    const verification = ['e2e-chromium', 'build', 'unit-test', 'unit-test-east', 'type-check'];
     const declared = jobs.filter(job => verification.includes(job.id));
 
     expect(declared.length).toBe(verification.length);

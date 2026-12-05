@@ -16,7 +16,9 @@
 import type { BarPoint, HistogramPoint, LinePoint, MaidrLayer, ScatterPoint, SegmentedPoint } from '@type/grammar';
 import { observablePlotToMaidr } from '@adapters/observable/converters';
 import { Orientation, TraceType } from '@type/grammar';
-import { mountFixture } from './helpers';
+import { FormatUtil } from '@util/format';
+import { FIXTURES } from './fixtures';
+import { attachScales, mountFixture } from './helpers';
 
 /** Converts a fixture and returns its single layer. */
 function onlyLayer(key: Parameters<typeof mountFixture>[0], withScales = true): MaidrLayer {
@@ -330,7 +332,59 @@ describe('values the drawn geometry cannot state exactly', () => {
       Date.UTC(2024, 0, 15),
       Date.UTC(2024, 5, 1),
     ]);
-    expect(layer.axes?.x?.format).toEqual({ type: 'date' });
+    expect(layer.axes?.x?.format?.type).toBe('date');
+  });
+
+  it('reads a utc axis\'s dates in UTC, and a time axis\'s in the reader\'s zone', () => {
+    // Plot gives dates a `utc` scale unless told otherwise and draws its ticks
+    // in UTC, where the first point sits on Jan 15. Read in the reader's own
+    // zone, it was Jan 14 anywhere west of Greenwich.
+    const utc = onlyLayer('timeScatter');
+    const { element } = mountFixture('timeScatter');
+    const scales = FIXTURES.timeScatter.scales;
+    attachScales(element, { ...scales, x: { ...scales.x, type: 'time' } });
+    const time = observablePlotToMaidr(element)?.subplots[0][0].layers[0];
+
+    expect(utc.axes?.x?.format).toEqual({ type: 'date', dateOptions: { timeZone: 'UTC' } });
+    expect(FormatUtil.resolveFormat(utc.axes?.x?.format)(Date.UTC(2024, 0, 15))).toBe('1/15/2024');
+    expect(time?.axes?.x?.format).toEqual({ type: 'date' });
+  });
+
+  it('reads a y axis\'s dates as it reads an x axis\'s', () => {
+    // The same two dots with the dates up the page: the first at the foot of
+    // the axis, on Jan 15, and the second at its head, on Jun 1.
+    const days = { domain: ['2024-01-15T00:00:00.000Z', '2024-06-01T00:00:00.000Z'], range: [370, 20] };
+    const x = { type: 'linear', domain: [3, 8], range: [40, 620] };
+    const drawnIn = (type: 'utc' | 'time'): MaidrLayer | undefined => {
+      const { element } = mountFixture('timeScatter');
+      attachScales(element, { x, y: { type, ...days } });
+      return observablePlotToMaidr(element)?.subplots[0][0].layers[0];
+    };
+    const utc = drawnIn('utc');
+
+    expect((utc?.data as ScatterPoint[]).map(point => point.y)).toEqual([
+      Date.UTC(2024, 0, 15),
+      Date.UTC(2024, 5, 1),
+    ]);
+    expect(utc?.axes?.y?.format).toEqual({ type: 'date', dateOptions: { timeZone: 'UTC' } });
+    expect(drawnIn('time')?.axes?.y?.format).toEqual({ type: 'date' });
+  });
+
+  it('reads the time of day when a date axis\'s points are less than a day apart', () => {
+    // The same two dots, on an axis from nine to three on one day. A bare
+    // date format wrote the day alone, so both were announced as 1/15/2024.
+    const { element } = mountFixture('timeScatter');
+    const scales = FIXTURES.timeScatter.scales;
+    attachScales(element, {
+      ...scales,
+      x: { ...scales.x, domain: ['2024-01-15T09:00:00.000Z', '2024-01-15T15:00:00.000Z'] },
+    });
+
+    const layer = observablePlotToMaidr(element)?.subplots[0][0].layers[0];
+    const read = FormatUtil.resolveFormat(layer?.axes?.x?.format);
+
+    expect((layer?.data as ScatterPoint[]).map(point => read(point.x)))
+      .toEqual(['1/15/2024, 9:00 AM', '1/15/2024, 3:00 PM']);
   });
 
   it('rounds a line to the precision its path was written at', () => {

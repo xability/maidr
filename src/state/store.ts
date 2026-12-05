@@ -11,6 +11,7 @@ import objectListReducer from './viewModel/objectListViewModel';
 import reviewReducer from './viewModel/reviewViewModel';
 import rotorReducer from './viewModel/rotorNavigationViewModel';
 import settingsReducer from './viewModel/settingsViewModel';
+import tactileConnectionReducer from './viewModel/tactileConnectionViewModel';
 import textReducer from './viewModel/textViewModel';
 
 const reducers = {
@@ -25,6 +26,7 @@ const reducers = {
   objectList: objectListReducer,
   review: reviewReducer,
   settings: settingsReducer,
+  tactileConnection: tactileConnectionReducer,
   text: textReducer,
   rotor: rotorReducer,
 };
