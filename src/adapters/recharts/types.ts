@@ -1240,6 +1240,20 @@ export interface RechartsAdapterConfig {
   chartType?: RechartsChartType;
 
   /**
+   * Whether `xKey`'s values are instants: epoch milliseconds drawn on a time
+   * scale (`<XAxis scale="time" />`), which is how Recharts plots a time
+   * series. They are then announced as dates, in the reader's own time zone,
+   * rather than as "1,705,298,400,000".
+   *
+   * {@link MaidrRecharts} reads it off the `scale` of the axis that carries
+   * `xKey` in its own children, so a chart need not say it twice; set it for
+   * a scale of the chart's own, or when using the hook, which sees no
+   * children. Rows that give `xKey` as `Date` objects are read as dates
+   * without it.
+   */
+  timeAxis?: boolean;
+
+  /**
    * Whether the axis carrying the categories is drawn from its far end.
    *
    * Not a prop an author sets: {@link MaidrRecharts} derives it by reading

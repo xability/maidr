@@ -76,6 +76,7 @@ function AccessibleBarChart() {
 | `xLabel` | `string` | No | X-axis label. |
 | `yLabel` | `string` | No | Y-axis label. |
 | `orientation` | `Orientation` | No | Bar orientation. Defaults to vertical. |
+| `timeAxis` | `boolean` | No | Whether `xKey`'s values are epoch milliseconds drawn on a time scale, to be announced as dates. Read off `<XAxis scale="time">` in `children` when not given (simple and composed mode only). See [Time series](#time-series). |
 | `stepDirection` | `StepDirection` | No | Which way a step curve's riser goes, for `step` and the area types. Read off the `<Line type>` / `<Area type>` in `children` when not given (simple and composed mode only). |
 | `pieAngles` | `RechartsPieAngles` | No | A `<Pie>`'s `startAngle` / `endAngle`, in Recharts' own degrees counterclockwise from 3 o'clock (defaults 0 and 360). Read off the `<Pie>` in `children` when not given (simple and composed mode only). MAIDR walks a pie clockwise, so the layer declares which way the wedges were laid out and where the ring begins, and the trace turns the walk round to match. A `polar_area` coxcomb, also a `<Pie>`, is read the same way. |
 | `fillKeys` | `string[]` | No | Display names for series in stacked/dodged/normalized charts. Maps 1:1 with `yKeys`. |
@@ -138,6 +139,15 @@ Each layer's `name` is what Page Up and Page Down announce on reaching it ("Laye
 ### Subplot Mode (Multi-Panel)
 
 Use `subplots` when your figure is a grid of small multiples (faceted charts). See [Multi-Panel (Faceted) Charts](#multi-panel-faceted-charts) below.
+
+## Time series
+
+A chart whose positions are instants is announced in dates, in the reader's own time zone, which is where a time scale draws them: "1/15/2024", or "1/15/2024, 9:00 AM" when two points are less than a day apart.
+
+- **Epoch milliseconds on a time scale.** `<XAxis dataKey="t" type="number" scale="time" />` tells Recharts the numbers are instants, and `<MaidrRecharts>` reads it there. With the hook, or a scale function of your own, pass `timeAxis`.
+- **`Date` objects.** Rows that give `xKey` as `Date`s are read as dates without anything more.
+
+This holds for line, step, area and scatter charts and for the category axis of a bar chart. Without either, a number is announced as a number: a `tickFormatter` prints the axis and is not read. A gantt's intervals are a separate case and take epoch milliseconds only; see [Gantt](#gantt-chart-experimental).
 
 ## Supported Chart Types
 

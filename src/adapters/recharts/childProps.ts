@@ -473,6 +473,43 @@ export function ridgelineAreasFor(children: ReactNode): RechartsRidgelineArea[] 
  * @param children - The chart subtree this component was given
  * @returns `'top'` when that `<YAxis>` is reversed, otherwise `undefined`
  */
+/**
+ * Whether the axis carrying `xKey` is drawn on a time scale.
+ *
+ * `<XAxis scale="time" />` is how Recharts is told its numbers are instants,
+ * and it lives in the chart subtree, where the converter cannot see it. A bar
+ * chart drawn on its side carries its categories on the `<YAxis>`. The first
+ * such axis decides, found depth-first as the other walks find theirs; a
+ * scale given as a function of the chart's own cannot be read and answers
+ * `false`.
+ *
+ * @param children - The chart subtree this component was given
+ * @param horizontal - Whether the chart is drawn on its side
+ * @returns True when that axis declares `scale="time"`
+ */
+export function timeAxisFor(children: ReactNode, horizontal: boolean): boolean {
+  const axisName = horizontal ? 'YAxis' : 'XAxis';
+  let scale: unknown;
+  let found = false;
+
+  const walk = (nodes: ReactNode): void => {
+    Children.forEach(nodes, (child) => {
+      if (found || !isValidElement(child))
+        return;
+      const props = child.props as { scale?: unknown; children?: ReactNode };
+      if (displayNameOf(child.type) === axisName) {
+        scale = props.scale;
+        found = true;
+        return;
+      }
+      walk(props.children);
+    });
+  };
+
+  walk(children);
+  return scale === 'time' || scale === 'utc';
+}
+
 export function firstPlaceFor(children: ReactNode): 'top' | undefined {
   const axes: { reversed?: unknown; hide?: unknown }[] = [];
 

@@ -130,6 +130,7 @@ export function useRechartsAdapter(config: RechartsAdapterConfig): Maidr {
     pieAngles,
     dotSeries,
     firstPlace,
+    timeAxis,
     xKey,
     yKeys,
     layers,
@@ -182,6 +183,7 @@ export function useRechartsAdapter(config: RechartsAdapterConfig): Maidr {
         ? undefined
         : (JSON.parse(dotSeriesKey) as (string | null)[]),
       firstPlace,
+      timeAxis,
       xKey,
       yKeys,
       layers,
@@ -208,6 +210,6 @@ export function useRechartsAdapter(config: RechartsAdapterConfig): Maidr {
       boxenConfig,
       selectorOverride,
     }),
-    [id, title, subtitle, caption, data, chartType, categoryAxisReversed, categoryAxisReversedPerPanel, stepDirection, pieAngles, dotSeriesKey, firstPlace, xKey, yKeys, layers, subplots, columns, xLabel, yLabel, orientation, fillKeys, binConfig, flowConfig, volcanoConfig, errorConfig, forestConfig, survivalConfig, prCurveConfig, percentileBandConfig, waterfallConfig, ganttConfig, gaugeConfig, parallelConfig, ridgelineConfig, hexbinConfig, boxenConfig, selectorOverride],
+    [id, title, subtitle, caption, data, chartType, categoryAxisReversed, categoryAxisReversedPerPanel, stepDirection, pieAngles, dotSeriesKey, firstPlace, timeAxis, xKey, yKeys, layers, subplots, columns, xLabel, yLabel, orientation, fillKeys, binConfig, flowConfig, volcanoConfig, errorConfig, forestConfig, survivalConfig, prCurveConfig, percentileBandConfig, waterfallConfig, ganttConfig, gaugeConfig, parallelConfig, ridgelineConfig, hexbinConfig, boxenConfig, selectorOverride],
   );
 }
