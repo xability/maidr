@@ -184,6 +184,23 @@ describe('chart.js line charts on a continuous x scale', () => {
         .toEqual(['1/15/2024, 9:00 AM', '1/15/2024, 10:00 AM']);
     });
 
+    it('names the point after a gap by its own instant', () => {
+      // Chart.js parses every entry, a gap included, so the instants are
+      // indexed as the data is. A gap must not hand its date to the next point.
+      const nine = Date.UTC(2024, 0, 15, 9);
+      const chart = lineChart(
+        [{ label: 'S', data: [null, 1, 2] }],
+        { scales: { x: { type: 'time', adapters: { date: { zone: 'UTC' } } } } },
+        ['2024-01-15T09:00:00', '2024-01-15T10:00:00', '2024-01-15T11:00:00'],
+      );
+      const parsed = [0, 1, 2].map(i => ({ x: nine + i * 3_600_000, y: i === 0 ? Number.NaN : i }));
+      chart.getDatasetMeta = () => ({ data: [], type: 'line', _parsed: parsed });
+
+      const points = (layersOf(chart)[0].data as LinePoint[][])[0];
+
+      expect(points.map(point => point.x)).toEqual([nine + 3_600_000, nine + 7_200_000]);
+    });
+
     it('keeps naming a point by its label on a scale told no zone', () => {
       const layer = hourly(undefined);
       const read = FormatUtil.resolveFormat(layer.axes?.x?.format);
