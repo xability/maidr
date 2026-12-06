@@ -1019,19 +1019,34 @@ export class Candlestick extends AbstractTrace {
   }
 
   /**
-   * Collects SVG elements matching the provided selectors
+   * The live elements a selector, or a list of them, names, in list order.
+   *
+   * Nothing is copied here. A producer that names each candle's paths by
+   * position -- py-maidr's gapped candles name them
+   * `g[id=...] > path:nth-child(k)` -- counts siblings, and a hidden copy
+   * inserted beside an element found earlier is a sibling the chart never
+   * drew (#1004). So every selector of every kind is looked up first, and
+   * {@link copyAll} copies them afterwards.
+   *
    * @param selector - CSS selector(s) to match elements
-   * @returns Array of matched SVG elements
+   * @returns The matched live elements
    */
-  private collectElements(selector?: string | string[]): SVGElement[] {
+  private static collectLive(selector?: string | string[]): SVGElement[] {
     if (!selector)
       return [];
     const selectorArray = Array.isArray(selector) ? selector : [selector];
-    const elements: SVGElement[] = [];
-    for (const sel of selectorArray) {
-      elements.push(...Svg.selectAllElements(sel));
-    }
-    return elements;
+    return selectorArray.flatMap(sel => Svg.selectAllElements(sel, false));
+  }
+
+  /**
+   * A hidden copy beside each live element, one per entry, as resolving
+   * each selector with copying on used to make them.
+   *
+   * @param live - Elements {@link collectLive} found
+   * @returns Their copies, in the same order
+   */
+  private static copyAll(live: SVGElement[]): SVGElement[] {
+    return live.map(element => Svg.cloneHidden(element));
   }
 
   /**
@@ -1082,21 +1097,31 @@ export class Candlestick extends AbstractTrace {
     const cs = selectors as CandlestickSelector;
     const N = this.candles.length;
 
-    const bodies = this.collectElements(cs.body);
-    let highs = this.collectElements(cs.wickHigh);
-    let lows = this.collectElements(cs.wickLow);
+    // Every selector is resolved before any copy is inserted; see
+    // `collectLive`. The copies are then made in the order the kinds used to
+    // be resolved in, so each lands where it did.
+    const liveBodies = Candlestick.collectLive(cs.body);
+    const liveHighs = Candlestick.collectLive(cs.wickHigh);
+    const liveLows = Candlestick.collectLive(cs.wickLow);
     // Fallback to a single combined wick if provided
-    if (highs.length === 0 || lows.length === 0) {
-      const combined = this.collectElements(cs.wick);
-      if (combined.length > 0) {
-        if (highs.length === 0)
-          highs = combined;
-        if (lows.length === 0)
-          lows = combined;
-      }
+    const liveCombined = liveHighs.length === 0 || liveLows.length === 0
+      ? Candlestick.collectLive(cs.wick)
+      : [];
+    const liveOpens = Candlestick.collectLive(cs.open);
+    const liveCloses = Candlestick.collectLive(cs.close);
+
+    const bodies = Candlestick.copyAll(liveBodies);
+    let highs = Candlestick.copyAll(liveHighs);
+    let lows = Candlestick.copyAll(liveLows);
+    if (liveCombined.length > 0) {
+      const combined = Candlestick.copyAll(liveCombined);
+      if (highs.length === 0)
+        highs = combined;
+      if (lows.length === 0)
+        lows = combined;
     }
-    const opens = this.collectElements(cs.open);
-    const closes = this.collectElements(cs.close);
+    const opens = Candlestick.copyAll(liveOpens);
+    const closes = Candlestick.copyAll(liveCloses);
     // Volatility will be composed from [wickHigh, body, wickLow]; no direct selectors used
 
     // Every index of both is written unconditionally by the loop below, so
