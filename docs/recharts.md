@@ -92,7 +92,7 @@ function AccessibleBarChart() {
 | `parallelConfig` | `ParallelAxesConfig` | Parallel only | The axes in draw order, naming the raw fields, and the observation's label key. |
 | `ridgelineConfig` | `RidgelineCurveConfig` | Ridgeline only | Group key, value key, and the density key — the density BEFORE the ridge offset. |
 | `hexbinConfig` | `HexbinLatticeConfig` | Hexbin | Bin centre, count and lattice row keys. |
-| `boxenConfig` | `BoxenLadderConfig` | Boxen | Median, ladder and outlier keys, and the class name the ladder's segments carry. |
+| `boxenConfig` | `BoxenLadderConfig` | Boxen | Median, ladder and outlier keys, and the class names the ladder's segments and the outliers' `<Scatter>` carry. |
 | `selectorOverride` | `string` | No | Custom CSS selector for SVG highlighting (see Advanced section). |
 
 ## Configuration Modes
@@ -1525,7 +1525,25 @@ A rung whose three numbers are not all finite is dropped rather than announced a
 
 Name outliers only where the chart draws them. `lowerOutliersKey` and `upperOutliersKey` name the values beyond the deepest rung, and each is read out in the description and listed in its table. The stacked `<Bar>`s above draw none: `slow` is there to show the key, and a chart that declares it draws its points too, for instance as a `<Scatter>` in a `<ComposedChart>` whose axis reaches them. The boxen example draws no outliers and declares none.
 
-Each position outlines the box it is read off. Give every segment `<Bar>` one class name, but not the transparent base, and pass it as `boxenConfig.boxClassName`, as above. A distribution's rectangles in those segments, stacked from the base, are its boxes, lowest value first, whichever way the axis runs. A rung outlines the box it is the outer edge of, and the median the box just above it. Declare the segments in the order they stack, and draw one bar per row of `data`, in the same order: a box is found by its row's place among the bars, so a chart whose rows differ from `data` outlines another region's boxes. A region whose segments draw any number of boxes other than one per gap of its ladder outlines its middle box at every stop. A segment of no height, where two positions share a value, draws no box. Without `boxClassName`, no selector is generated; a chart can pass `selectorOverride` instead, such as a `className` on a single segment for one highlight per region. A `selectorOverride` wins over `boxClassName`.
+Each position outlines the box it is read off. Give every segment `<Bar>` one class name, but not the transparent base, and pass it as `boxenConfig.boxClassName`, as above. A distribution's rectangles in those segments, stacked from the base, are its boxes, lowest value first, whichever way the axis runs. A rung outlines the box it is the outer edge of, and the median the box just above it. Declare the segments in the order they stack, and draw one bar per row of `data`, in the same order: a box is found by its row's place among the bars, so a chart whose rows differ from `data` outlines another region's boxes. A region whose segments draw any number of boxes other than one per gap of its ladder outlines its middle box at every position of its ladder. A segment of no height, where two positions share a value, draws no box. Without `boxClassName`, no selector is generated; a chart can pass `selectorOverride` instead, such as a `className` on a single segment for one highlight per region. A `selectorOverride` wins over `boxClassName`.
+
+Each outlier outlines its own point where the outliers are drawn by one `<Scatter>` carrying a class name, passed as `boxenConfig.outlierClassName` beside `boxClassName`. The `<Scatter>`'s `data` lists one point per outlier, a row's points together and the rows in the order of `data`:
+
+```tsx
+const outliers = distributions.flatMap(row => (row.slow ?? []).map(value => ({ region: row.region, value })));
+
+<MaidrRecharts
+  /* ... */
+  boxenConfig={{ upperOutliersKey: 'slow', boxClassName: 'boxen-box', outlierClassName: 'boxen-outlier' }}
+>
+  <ComposedChart width={600} height={350} data={drawn}>
+    {/* ... the axes and the stacked <Bar>s as above, the value axis reaching the outliers ... */}
+    <Scatter data={outliers} dataKey="value" className="boxen-outlier" />
+  </ComposedChart>
+</MaidrRecharts>
+```
+
+A row's points are found by their place among the `<Scatter>`'s, counted from the rows before it, a row dropped for having no median among them. So the `<Scatter>` draws nothing but those points: no `line`, and no children. Which of a row's points is which outlier does not matter; they are paired by where they are drawn. Where the points cannot be paired -- not one per outlier, or no `outlierClassName` -- an outlier outlines every box of its distribution.
 
 ## Multi-Panel (Faceted) Charts
 
@@ -1851,6 +1869,8 @@ interface BoxenLadderConfig {
   levelsKey?: string;        // The { p, lo, hi } ladder (defaults to levels/letterValues/letter_values/quantiles/ladder)
   lowerOutliersKey?: string; // Values below the deepest rung
   upperOutliersKey?: string; // Values above the deepest rung
+  boxClassName?: string;     // The class name every segment <Bar> carries
+  outlierClassName?: string; // The class name of the <Scatter> drawing the outliers
 }
 ```
 

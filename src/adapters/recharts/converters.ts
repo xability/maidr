@@ -29,6 +29,7 @@
 
 import type {
   BarPoint,
+  BoxenBoxesSelector,
   BoxenPoint,
   DumbbellData,
   DumbbellPoint,
@@ -66,7 +67,7 @@ import { cssEscape } from '@adapters/shared/selectorUtil';
 import { readTimesOfDay } from '@adapters/shared/timeOfDay';
 import { resolveFieldRef, validateDeclaration } from '@adapters/shared/traceDeclaration';
 import { Orientation, TraceType } from '@type/grammar';
-import { boxenBoxSelectors, getPanelClassSelector, getRechartsSelector, reversedBarSelectors, ridgeSelectors, seriesDotSelectors } from './selectors';
+import { boxenBoxSelectors, boxenOutlierSelectors, getPanelClassSelector, getRechartsSelector, reversedBarSelectors, ridgeSelectors, seriesDotSelectors } from './selectors';
 
 /**
  * What a layer carries when its marks run opposite to its payload.
@@ -1581,7 +1582,7 @@ function buildBoxenLayer(
   chartId?: string,
   panelScope?: string,
 ): MaidrLayer {
-  const { xKey: categoryKey, medianKey, levelsKey, lowerOutliersKey, upperOutliersKey, boxClassName } = boxenConfig ?? {};
+  const { xKey: categoryKey, medianKey, levelsKey, lowerOutliersKey, upperOutliersKey, boxClassName, outlierClassName } = boxenConfig ?? {};
 
   const points: BoxenPoint[] = [];
   // Where each distribution kept is drawn among the chart's bars.
@@ -1626,11 +1627,49 @@ function buildBoxenLayer(
     selectors: selectorOverride
       ?? (boxClassName === undefined
         ? getRechartsSelector(chartType, undefined, chartId, panelScope)
-        : boxenBoxSelectors(boxClassName, places, chartId, panelScope)),
+        : boxenSelectors(boxClassName, outlierClassName, data, places, [lowerOutliersKey, upperOutliersKey], chartId, panelScope)),
     orientation: resolved,
     axes: barAxes(xLabel, yLabel, resolved === Orientation.HORIZONTAL),
     data: points,
   };
+}
+
+/**
+ * A boxen's selectors where its segments carry `boxClassName`: each
+ * distribution's boxes, a row of the grid each, or, where a `<Scatter>`
+ * carrying `outlierClassName` draws the outliers, each distribution's boxes
+ * beside its outliers' points.
+ *
+ * The points are counted row by row as the builder reads the outliers, so
+ * a row's run of them starts past every point the rows before it list.
+ *
+ * @param boxClassName - The class name every segment `<Bar>` carries
+ * @param outlierClassName - The class name the outliers' `<Scatter>` carries, if any
+ * @param data - The chart's rows
+ * @param places - Each distribution's place in them
+ * @param outlierKeys - The keys of the lower and the upper outliers
+ * @param chartId - When set, scopes the selectors to the chart's article
+ * @param panelScope - When set, additionally scopes them to one panel
+ * @returns The grid, or one {@link BoxenBoxesSelector} per distribution
+ */
+function boxenSelectors(
+  boxClassName: string,
+  outlierClassName: string | undefined,
+  data: Record<string, unknown>[],
+  places: number[],
+  outlierKeys: (string | undefined)[],
+  chartId?: string,
+  panelScope?: string,
+): (string | null)[][] | BoxenBoxesSelector[] {
+  const boxes = boxenBoxSelectors(boxClassName, places, chartId, panelScope);
+  if (outlierClassName === undefined) {
+    return boxes;
+  }
+  const counts = data.map(item => outlierKeys
+    .map(key => (key === undefined ? undefined : toNumberList(item[key]))?.length ?? 0)
+    .reduce((sum, count) => sum + count, 0));
+  const outliers = boxenOutlierSelectors(outlierClassName, counts, places, chartId, panelScope);
+  return boxes.map((row, index) => ({ boxes: row, outliers: outliers[index] }));
 }
 
 /**

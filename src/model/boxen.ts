@@ -1,5 +1,5 @@
 import type { ExtremaTarget } from '@type/extrema';
-import type { BoxenPoint, BoxenSelector, LetterValueLevel, MaidrLayer } from '@type/grammar';
+import type { BoxenBoxesSelector, BoxenPoint, BoxenSelector, LetterValueLevel, MaidrLayer } from '@type/grammar';
 import type { Movable, MovableDirection } from '@type/movable';
 import type { AudioState, BrailleState, DescriptionState, TextAside, TextState } from '@type/state';
 import type { Dimension, NearestPoint } from './abstract';
@@ -224,7 +224,7 @@ export class BoxenTrace extends AbstractTrace {
    */
   private readonly listedBoxes: (SVGElement[] | null)[];
 
-  protected readonly highlightValues: SVGElement[][] | null;
+  protected readonly highlightValues: (SVGElement | SVGElement[])[][] | null;
 
   /**
    * Creates a new boxen trace.
@@ -277,7 +277,7 @@ export class BoxenTrace extends AbstractTrace {
           const boxes = listed === null
             ? BoxenTrace.stopBoxes(reads[row], upward)
             : BoxenTrace.listedStopBoxes(listed, this.rungs[row]);
-          return this.outlinesAt(row, element, drawn.outliers[row], boxes, upward);
+          return this.outlinesAt(row, element, drawn.outliers[row], listed, boxes, upward);
         });
     this.movable = new MovableGrid<number>(this.stopValues);
   }
@@ -531,7 +531,9 @@ export class BoxenTrace extends AbstractTrace {
    * A grid lists each distribution's boxes instead, one row per
    * distribution, for a chart that draws no element holding a ladder: a
    * stacked bar chart draws a distribution's boxes in a different `<Bar>`
-   * each.
+   * each. A {@link BoxenBoxesSelector} lists them the same way, and names the
+   * marks of the distribution's outliers too, which a grid row has no place
+   * for.
    *
    * @param selectors - The layer's selectors, when it has any
    * @returns The chart's own elements, or null when unresolvable
@@ -553,12 +555,15 @@ export class BoxenTrace extends AbstractTrace {
     } else if (Array.isArray(selectors) && selectors.every(one => typeof one === 'string')) {
       ladders = selectors.flatMap(one => Svg.selectAllElements(one, false));
       outliers = ladders.map(() => null);
-    } else if (Array.isArray(selectors) && selectors.every(BoxenTrace.isBoxRow)) {
+    } else if (Array.isArray(selectors) && selectors.every((one: unknown): one is (string | null)[] | BoxenBoxesSelector => BoxenTrace.isBoxRow(one) || BoxenTrace.isBoxesSelector(one))) {
+      // A grid row is a distribution's boxes alone; the object form lists
+      // them the same way, with its outliers' marks beside them.
+      const rows: BoxenBoxesSelector[] = selectors.map(one => BoxenTrace.isBoxRow(one) ? { boxes: one } : one);
       // Each cell's matches in document order, MAIDR's own copies left out:
       // one is inserted beside the box it copies, where a selector naming the
       // box matches it too. A cell that matches nothing is a mistake, as in
       // any grid, and so is a row naming no box.
-      const named = selectors.map(row => row
+      const named = rows.map(row => row.boxes
         .filter((cell): cell is string => cell !== null)
         .map(cell => Svg.selectAllElements(cell, false).filter(box => !Svg.isOwned(box))));
       if (named.some(row => row.length === 0 || row.some(matches => matches.length === 0))) {
@@ -567,7 +572,7 @@ export class BoxenTrace extends AbstractTrace {
       const listed = named.map(row => row.flat());
       boxes = listed;
       ladders = listed.map(row => row[Math.floor(row.length / 2)]);
-      outliers = ladders.map(() => null);
+      outliers = rows.map(row => BoxenTrace.marksOf(row.outliers));
     } else if (Array.isArray(selectors) && selectors.every(BoxenTrace.isBoxenSelector)) {
       // One entry per distribution, so each names one element: a total that
       // matched with one entry naming two and another none would pair every
@@ -595,6 +600,18 @@ export class BoxenTrace extends AbstractTrace {
    */
   private static isBoxRow(one: unknown): one is (string | null)[] {
     return Array.isArray(one) && one.every(cell => cell === null || typeof cell === 'string');
+  }
+
+  /**
+   * Whether one entry of a layer's selectors names a boxen distribution by
+   * its boxes, with the marks of its outliers.
+   *
+   * @param one - An entry of the layer's selectors
+   * @returns True for a {@link BoxenBoxesSelector}
+   */
+  private static isBoxesSelector(one: unknown): one is BoxenBoxesSelector {
+    return typeof one === 'object' && one !== null && !Array.isArray(one)
+      && BoxenTrace.isBoxRow((one as BoxenBoxesSelector).boxes);
   }
 
   /**
@@ -635,28 +652,39 @@ export class BoxenTrace extends AbstractTrace {
    * Whatever cannot be read off the chart -- a ladder that is not its
    * element's boxes, outliers whose marks the layer does not name or names
    * a different number of -- outlines the whole distribution, copied once
-   * however many stops share it.
+   * however many stops share it. A distribution whose boxes the layer lists
+   * has no element holding them: an outlier outlines all of its boxes, and a
+   * rung its middle box, which is the element kept for it.
    *
    * @param row - Which distribution
    * @param element - The chart's element for it
    * @param marks - The marks the layer names for its outliers, or null
+   * @param listed - Its boxes, where the layer lists them, or null
    * @param boxes - The box for each rung, from {@link BoxenTrace.stopBoxes}, or null
    * @param upward - Whether the value axis runs up the page or to the right,
    *   or null when that cannot be told
-   * @returns One highlight element per stop
+   * @returns One highlight element, or a distribution's listed boxes, per stop
    */
   private outlinesAt(
     row: number,
     element: SVGElement,
     marks: SVGElement[] | null,
+    listed: SVGElement[] | null,
     boxes: SVGElement[] | null,
     upward: boolean | null,
-  ): SVGElement[] {
-    let whole: SVGElement | null = null;
-    const wholeCopy = (): SVGElement => {
-      whole ??= Svg.cloneHidden(element);
-      return whole;
+  ): (SVGElement | SVGElement[])[] {
+    // One copy of each element however many stops outline it, as the chart
+    // drew it once.
+    const copies = new Map<SVGElement, SVGElement>();
+    const copyOf = (shape: SVGElement): SVGElement => {
+      const copy = copies.get(shape) ?? Svg.cloneHidden(shape);
+      copies.set(shape, copy);
+      return copy;
     };
+    const wholeCopy = (): SVGElement => copyOf(element);
+    // Outlining the middle box listed at an outlier put the outline on one
+    // box of the ladder the outlier lies beyond.
+    const wholeDistribution = listed === null ? wholeCopy : (): SVGElement[] => listed.map(copyOf);
     const ladder = this.rungs[row];
     const start = this.ladderStart[row];
     const end = start + ladder.length;
@@ -664,9 +692,9 @@ export class BoxenTrace extends AbstractTrace {
     // Lower and upper together are in value order, the ladder lying between.
     const outlierValues = [...stops.slice(0, start), ...stops.slice(end)].map(stop => stop.value);
 
-    const outliers = BoxenTrace.outlierOutlines(marks, outlierValues, this.orientation, upward)
-      ?? outlierValues.map(wholeCopy);
-    const rungs = BoxenTrace.outlinesOf(ladder, boxes, wholeCopy);
+    const outliers: (SVGElement | SVGElement[])[] = BoxenTrace.outlierOutlines(marks, outlierValues, this.orientation, upward)
+      ?? outlierValues.map((): SVGElement | SVGElement[] => wholeDistribution());
+    const rungs = BoxenTrace.outlinesOf(ladder, boxes, copyOf, wholeCopy);
     return [...outliers.slice(0, start), ...rungs, ...outliers.slice(start)];
   }
 
@@ -731,7 +759,8 @@ export class BoxenTrace extends AbstractTrace {
    * say nothing, and neither do marks drawn over the ladder.
    *
    * @param row - Which distribution
-   * @param element - The chart's element for its ladder
+   * @param element - The chart's element for its ladder, measured with the
+   *   rest of its boxes where the layer lists them
    * @param marks - The marks the layer names for its outliers, or null
    * @returns True up or rightward, false the other way, null when unknown
    */
@@ -741,7 +770,7 @@ export class BoxenTrace extends AbstractTrace {
     if (marks === null || marks.length !== lower + upper || lower === upper) {
       return null;
     }
-    const rect = element.getBoundingClientRect();
+    const rect = this.drawnExtentOf(row, element);
     const [from, to] = this.orientation === Orientation.HORIZONTAL
       ? [rect.left, rect.right]
       : [-rect.bottom, -rect.top];
@@ -764,25 +793,17 @@ export class BoxenTrace extends AbstractTrace {
    *
    * @param ladder - Its rungs, in walking order
    * @param boxes - The box for each rung, from {@link BoxenTrace.stopBoxes}, or null
+   * @param copyOf - The copy of a box, made when first asked for
    * @param wholeCopy - The copy of the whole element, made when first asked for
    * @returns One highlight element per rung
    */
   private static outlinesOf(
     ladder: Rung[],
     boxes: SVGElement[] | null,
+    copyOf: (box: SVGElement) => SVGElement,
     wholeCopy: () => SVGElement,
   ): SVGElement[] {
-    if (boxes === null) {
-      return ladder.map(wholeCopy);
-    }
-    // One copy of each box however many stops outline it, as the chart drew
-    // it once.
-    const copies = new Map<SVGElement, SVGElement>();
-    return boxes.map((box) => {
-      const copy = copies.get(box) ?? Svg.cloneHidden(box);
-      copies.set(box, copy);
-      return copy;
-    });
+    return boxes === null ? ladder.map(wholeCopy) : boxes.map(copyOf);
   }
 
   /**

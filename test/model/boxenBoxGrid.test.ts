@@ -13,7 +13,7 @@
  */
 
 import type { BoxenTrace } from '@model/boxen';
-import type { BoxenPoint, MaidrLayer } from '@type/grammar';
+import type { BoxenBoxesSelector, BoxenPoint, MaidrLayer } from '@type/grammar';
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { TraceFactory } from '@model/factory';
 import { TraceType } from '@type/grammar';
@@ -79,7 +79,7 @@ function draw(boxes: number[]): void {
  *   in every segment
  * @returns The trace
  */
-function boxen(data: BoxenPoint[], rows?: (string | null)[][]): BoxenTrace {
+function boxen(data: BoxenPoint[], rows?: (string | null)[][] | BoxenBoxesSelector[]): BoxenTrace {
   const layer: MaidrLayer = {
     id: 'boxen',
     type: TraceType.BOXEN,
@@ -262,5 +262,116 @@ describe('the pointer over a boxen whose boxes the layer lists', () => {
     const trace = boxen([TWO_RUNGS]);
 
     expect(trace.moveToPointAndGetPointerGuidance(125, 80)).toMatchObject({ onCurve: false });
+  });
+});
+
+describe('the outliers of a boxen whose boxes the layer lists', () => {
+  /** The two-rung ladder with an outlier below it and two above. */
+  const WITH_OUTLIERS: BoxenPoint = { ...TWO_RUNGS, lowerOutliers: [10], upperOutliers: [95, 90] };
+
+  /** Where each dot is drawn down the page, by its name. */
+  const dots = new Map<string, number>();
+
+  /**
+   * Lays the boxes out as the pointer tests do, 40 high from y = 300 up, and
+   * each dot 6 across, centred on the column at its place down the page.
+   */
+  function layOut(): void {
+    jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const name = this.getAttribute('data-name') ?? '';
+      const dot = dots.get(name);
+      if (dot !== undefined) {
+        return { left: 122, right: 128, top: dot - 3, bottom: dot + 3, width: 6, height: 6, x: 122, y: dot - 3, toJSON: () => ({}) };
+      }
+      const [row, segment] = name.split(':').map(Number);
+      const top = 300 - 40 * (segment + 1);
+      const left = 100 + 60 * row;
+      return { left, right: left + 50, top, bottom: top + 40, width: 50, height: 40, x: left, y: top, toJSON: () => ({}) };
+    });
+  }
+
+  /**
+   * Draws a dot per outlier, after the boxes, in the order given.
+   * @param placed - Each dot's name and where it is drawn down the page
+   */
+  function drawDots(placed: [string, number][]): void {
+    const svg = document.querySelector('svg');
+    for (const [name, y] of placed) {
+      const dot = document.createElementNS(SVG_NS, 'circle');
+      dot.setAttribute('class', 'flier');
+      dot.setAttribute('data-name', name);
+      dots.set(name, y);
+      svg?.appendChild(dot);
+    }
+  }
+
+  /**
+   * The names of everything one stop outlines.
+   * @param trace - The trace
+   * @param col - Which stop of the first distribution
+   * @returns One name per outlined element
+   */
+  function outlinedAt(trace: BoxenTrace, col: number): (string | null)[] {
+    trace.moveToIndex(0, col);
+    const state = trace.state;
+    if (state.empty || state.type !== 'trace' || state.highlight.empty) {
+      return [];
+    }
+    return [state.highlight.elements].flat().map(element => element.getAttribute('data-name'));
+  }
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    dots.clear();
+  });
+
+  test('outline their own marks where the layer names them beside the boxes', () => {
+    // Drawn in no order: the marks are paired with the outliers by where they
+    // are drawn, highest on the page the highest value.
+    draw([4]);
+    drawDots([['ninety-five', 90], ['ten', 320], ['ninety', 110]]);
+    layOut();
+    const selectors: BoxenBoxesSelector[] = [{ boxes: ['.segment .cell:nth-child(1) path'], outliers: ['circle.flier'] }];
+
+    const along = outlinedAlong(boxen([WITH_OUTLIERS], selectors), 0);
+
+    expect(along).toEqual(['ten', '0:0', '0:1', '0:2', '0:2', '0:3', 'ninety', 'ninety-five']);
+  });
+
+  test('outline every box of the ladder where the layer names no marks', () => {
+    // A grid row has no place for them. The middle box alone was outlined.
+    draw([4]);
+    layOut();
+    const trace = boxen([WITH_OUTLIERS]);
+
+    expect(outlinedAt(trace, 0)).toEqual(['0:0', '0:1', '0:2', '0:3']);
+    expect(outlinedAt(trace, 7)).toEqual(['0:0', '0:1', '0:2', '0:3']);
+    // The rungs still outline their own boxes.
+    expect(outlinedAlong(trace, 0).slice(1, 6)).toEqual(['0:0', '0:1', '0:2', '0:2', '0:3']);
+  });
+
+  test('outline every box of the ladder where the marks named are not one per outlier', () => {
+    draw([4]);
+    drawDots([['ten', 320], ['ninety', 110]]);
+    layOut();
+    const selectors: BoxenBoxesSelector[] = [{ boxes: ['.segment .cell:nth-child(1) path'], outliers: ['circle.flier'] }];
+
+    const trace = boxen([WITH_OUTLIERS], selectors);
+
+    expect(outlinedAt(trace, 0)).toEqual(['0:0', '0:1', '0:2', '0:3']);
+  });
+
+  test('pair each distribution\'s marks with its own outliers', () => {
+    draw([4, 4]);
+    drawDots([['a ten', 320], ['a ninety', 110], ['a ninety-five', 90], ['b ninety', 110], ['b ninety-five', 90], ['b ten', 320]]);
+    layOut();
+    const selectors: BoxenBoxesSelector[] = ['a', 'b'].map((name, row) => ({
+      boxes: [`.segment .cell:nth-child(${row + 1}) path`],
+      outliers: [`circle.flier[data-name^="${name} "]`],
+    }));
+
+    const trace = boxen([WITH_OUTLIERS, { ...WITH_OUTLIERS, z: 'b' }], selectors);
+
+    expect(outlinedAlong(trace, 1)).toEqual(['b ten', '1:0', '1:1', '1:2', '1:2', '1:3', 'b ninety', 'b ninety-five']);
   });
 });
