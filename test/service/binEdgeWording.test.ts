@@ -1,6 +1,6 @@
+import type { Trace } from '@model/plot';
 import type { NotificationService } from '@service/notification';
 import type { AxisFormat, HeatmapData, Maidr, MaidrLayer, SegmentedPoint } from '@type/grammar';
-import type { Trace } from '@type/trace';
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { Heatmap } from '@model/heatmap';
 import { SegmentedTrace } from '@model/segmented';
