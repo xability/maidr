@@ -120,10 +120,10 @@ export class LibraryExamplePage extends BasePage {
   /**
    * Waits until nothing in the chart has changed for most of a second.
    *
-   * Highcharts and AnyChart animate a chart in, and MAIDR's outline is a copy
-   * of the mark as it stood when the reader got to it: a reader who arrives
-   * mid-animation is outlined where the mark was (#1809). A reader Tabbing
-   * in does not arrive that fast, so the rows wait, as they would.
+   * Highcharts and AnyChart animate a chart in. MAIDR's outline follows a
+   * mark that moves (#1809), but a mark measured mid-animation is not where
+   * it ends up, and a reader Tabbing in does not arrive that fast, so the
+   * rows wait, as they would.
    */
   public async waitUntilStill(): Promise<void> {
     await this.page.evaluate((figureSelector) => {
