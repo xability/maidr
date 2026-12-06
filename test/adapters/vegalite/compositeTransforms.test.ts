@@ -98,6 +98,14 @@ describe('vega-lite transforms above a composite child', () => {
     expect(typesOf({ data: { values: SCORES }, transform: RANK, hconcat: [line, BARS] })[0]).toBe(TraceType.LINE);
   });
 
+  it('reads a ranked line under a composite with no ranks, and says why, without a view', () => {
+    // Without a view the window does not run, so the line reads no rank (#1854).
+    const maidr = vegaLiteToMaidr({ data: { values: SCORES }, transform: RANK, hconcat: [BUMP, BARS] } as unknown as VegaLiteSpec);
+
+    expect(layersOf(maidr).map(layer => [layer.type, (layer.data as unknown[]).length])).toEqual([[TraceType.BUMP, 0], [TraceType.BAR, 8]]);
+    expect(warn.mock.calls.some(([message]) => String(message).includes('"rank"'))).toBe(true);
+  });
+
   it('reads the window of a faceted spec written with the encoding shorthand once', () => {
     // The shorthand's child is the spec itself, so its window is its own.
     const spec = { data: { values: SCORES }, transform: RANK, ...BUMP, encoding: { ...BUMP.encoding, column: { field: 'league' } } };

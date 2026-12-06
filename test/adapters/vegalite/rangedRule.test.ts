@@ -118,14 +118,34 @@ describe('vega-Lite rules that span a range', () => {
     expect(layer.selectors).not.toContain('path');
   });
 
+  /** A rule spanning two running totals, as a waterfall is drawn. */
+  const RUNNING_TOTAL = {
+    data: {
+      values: [
+        { label: 'Begin', amount: 4000 },
+        { label: 'Jan', amount: 1707 },
+        { label: 'Feb', amount: -1425 },
+      ],
+    },
+    transform: [
+      { window: [{ op: 'sum', field: 'amount', as: 'sum' }] },
+      { calculate: 'datum.sum - datum.amount', as: 'previous_sum' },
+    ],
+    mark: 'rule',
+    encoding: {
+      x: { field: 'label', type: 'ordinal', title: 'Month' },
+      y: { field: 'previous_sum', type: 'quantitative', title: 'Amount' },
+      y2: { field: 'sum' },
+    },
+  } as VegaLiteSpec;
+
   it('reads a rule over a running total as the waterfall a bar would be', () => {
     // `resolveRangedBarType` separates the two by `hasRunningSumTransform`,
     // and that branch is reachable from this mark now. Nobody draws a
     // waterfall with a `rule`, which is exactly why it is pinned: the
     // mark's name reaches only the warning string, and a future change that
-    // gave it its own branch would be silent otherwise.
-    // With the rows Vega computes for it: without a view the running sum
-    // is not run, and the layer is left out rather than read as zeros (#1854).
+    // gave it its own branch would be silent otherwise. Read with the rows
+    // Vega computes for it.
     const view = makeView({
       data_0: [
         { label: 'Begin', amount: 4000, sum: 4000, previous_sum: 0 },
@@ -133,27 +153,25 @@ describe('vega-Lite rules that span a range', () => {
         { label: 'Feb', amount: -1425, sum: 4282, previous_sum: 5707 },
       ],
     });
-    const [layer] = vegaLiteToMaidr({
-      data: {
-        values: [
-          { label: 'Begin', amount: 4000 },
-          { label: 'Jan', amount: 1707 },
-          { label: 'Feb', amount: -1425 },
-        ],
-      },
-      transform: [
-        { window: [{ op: 'sum', field: 'amount', as: 'sum' }] },
-        { calculate: 'datum.sum - datum.amount', as: 'previous_sum' },
-      ],
-      mark: 'rule',
-      encoding: {
-        x: { field: 'label', type: 'ordinal', title: 'Month' },
-        y: { field: 'previous_sum', type: 'quantitative', title: 'Amount' },
-        y2: { field: 'sum' },
-      },
-    } as VegaLiteSpec, view).subplots[0][0].layers;
+
+    const [layer] = vegaLiteToMaidr(RUNNING_TOTAL, view).subplots[0][0].layers;
 
     expect(layer.type).toBe(TraceType.WATERFALL);
+  });
+
+  it('reads the waterfall with no steps, and says why, without a view', () => {
+    // The running sum is not run without a view, and its steps read 0 to 0
+    // before (#1854).
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const layer = onlyLayer(RUNNING_TOTAL);
+
+      expect(layer.type).toBe(TraceType.WATERFALL);
+      expect(layer.data).toEqual([]);
+      expect(warn.mock.calls.some(([message]) => String(message).includes('"previous_sum", "sum"'))).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('leaves a reference line unread', () => {

@@ -3812,38 +3812,80 @@ function drawnBandRows(
 const UNREAD_CHANNELS = new Set(['tooltip', 'href', 'url', 'description']);
 
 /**
- * The fields a layer's channels read that a `calculate`, `window` or
- * `joinaggregate` transform makes.
+ * The transforms whose rows are not the rows they are given: a group's
+ * summary, a row per value, a fitted curve, an estimate. Without a view the
+ * inline rows are read in their place, so a layer drawn after one is read
+ * wrong whatever field it reads. Measured on vega-lite 6.5.0, converted
+ * without a view: a sum by group read three bars of 0 for two drawn, a fold
+ * three bars of "" and 0, a regression the raw points rather than its line,
+ * a density 0 everywhere, a flatten its arrays as missing.
+ */
+const RESHAPING_TRANSFORMS = [
+  'aggregate',
+  'fold',
+  'flatten',
+  'regression',
+  'loess',
+  'density',
+  'pivot',
+  'impute',
+  'quantile',
+  'sample',
+] as const;
+
+/**
+ * The fields a transform that keeps its rows writes: the `as` of a
+ * `calculate`, `bin`, `timeUnit`, `stack` or `lookup`, the `as` of each
+ * operation of a `window` or `joinaggregate`, or the fields a `lookup`
+ * copies.
  *
- * Without a compiled view a layer is read from its spec's inline values, on
- * which no transform has run, so such a field is in no row, or holds the
- * value it had before the transform replaced it. Read as numbers, its
- * values were all 0: a bar of `datum.w * 2` read "Double w is 0" over bars
- * drawn at 2 and 8 (#1854), and a waterfall over a running `sum` read every
- * step as 0 to 0. The bundle has no Vega expression parser to evaluate a
- * calculation with.
+ * @param step - The transform
+ * @returns Its fields
+ */
+function writtenFields(step: VegaLiteTransform): string[] {
+  const as = step.as;
+  const named = typeof as === 'string' ? [as] : Array.isArray(as) ? as : [];
+  // `bin` writes the bin's end beside its start.
+  const binEnd = step.bin !== undefined && typeof as === 'string' ? [`${as}_end`] : [];
+  const operations = step.window ?? step.joinaggregate;
+  const ops = Array.isArray(operations) ? operations.map(operation => (operation as { as?: unknown })?.as) : [];
+  const from = (step as { from?: { fields?: unknown } }).from;
+  const copied = step.lookup !== undefined && as === undefined && Array.isArray(from?.fields) ? from.fields : [];
+  return [...named, ...binEnd, ...ops, ...copied].filter((field): field is string => typeof field === 'string');
+}
+
+/**
+ * Why a layer cannot be read without a compiled view: the fields its
+ * channels read that a transform above it writes, and the transforms above
+ * it that do not keep their rows.
+ *
+ * Without a view a layer is read from its spec's inline values, on which no
+ * transform has run, so a written field is in no row, or holds the value it
+ * had before the transform replaced it. Read as numbers, its values were
+ * all 0: a bar of `datum.w * 2` read "Double w is 0" over bars drawn at 2
+ * and 8 (#1854), and a waterfall over a running `sum` read every step as 0
+ * to 0. The bundle has no Vega expression parser to evaluate a calculation
+ * with. A `filter` keeps or drops rows and writes no field, so it is not
+ * counted here.
  *
  * @param encoding - The layer's encoding, merged with any parent's
  * @param transform - The transforms that made its rows, outermost first
- * @returns The fields, each once
+ * @returns Each reason, as the warning names it: `"w2"`, or `a "fold"`
  */
 function calculatedChannelFields(
   encoding: VegaLiteEncoding,
   transform: readonly VegaLiteTransform[] | undefined,
 ): string[] {
-  const calculated = new Set((transform ?? []).flatMap((step): unknown[] => {
-    if (typeof step.calculate === 'string')
-      return [step.as];
-    const operations = step.window ?? step.joinaggregate;
-    return Array.isArray(operations) ? operations.map(operation => (operation as { as?: unknown })?.as) : [];
-  }).filter((field): field is string => typeof field === 'string'));
-  if (calculated.size === 0)
-    return [];
+  const steps = transform ?? [];
+  const reshaping = steps.flatMap(step => RESHAPING_TRANSFORMS.filter(kind => kind in step))
+    .map(kind => `a "${kind}"`);
+  const written = new Set(steps.flatMap(writtenFields));
   const read = Object.entries(encoding)
     .filter(([channel]) => !UNREAD_CHANNELS.has(channel))
     .map(([, def]) => (def as VegaLiteChannelDef | undefined)?.field)
-    .filter((field): field is string => typeof field === 'string' && calculated.has(field));
-  return [...new Set(read)];
+    .filter((field): field is string => typeof field === 'string' && written.has(field))
+    .map(field => `"${field}"`);
+  return [...new Set([...read, ...reshaping])];
 }
 
 /**
@@ -3872,12 +3914,17 @@ function readsTransformedField(
 function warnUncalculatedFields(): void {
   if (uncalculatedFields.size === 0)
     return;
-  const fields = [...uncalculatedFields].map(field => `"${field}"`).join(', ');
+  const fields = [...uncalculatedFields].filter(reason => reason.startsWith('"'));
+  const kinds = [...uncalculatedFields].filter(reason => !reason.startsWith('"'));
+  const reasons = [
+    ...(fields.length > 0 ? [`reading ${fields.join(', ')}`] : []),
+    ...(kinds.length > 0 ? [`drawn after ${kinds.join(', ')}`] : []),
+  ].join('; ');
   uncalculatedFields.clear();
   console.warn(
-    `[maidr/vegalite] The layers reading ${fields}, which a transform makes, are left out, or read with no `
-    + 'data where no other layer is read: the spec was converted without a view, so the transform does not '
-    + 'run and the values would be wrong. embed() and bindVegaLite() read them from the drawn chart.',
+    `[maidr/vegalite] The layers that need a transform to run (${reasons}) are left out, or read `
+    + 'with no data where no other layer is read: the spec was converted without a view, so no transform '
+    + 'runs and the values would be wrong. embed() and bindVegaLite() read them from the drawn chart.',
   );
 }
 
