@@ -2148,6 +2148,18 @@ export interface MaidrLayer {
    * funnels encode the value as a band's width and are `horz` here — the
    * adapter translates, and says so where it does.
    *
+   * A funnel shows this most plainly, because it can be drawn either way. A
+   * funnel that draws each stage's value as the **height** of its band stands
+   * its stages side by side across the page (amCharts' `orientation:
+   * 'horizontal'`, MUI X's `layout: 'horizontal'`). Its magnitude runs up the
+   * page, so it is `vert`: `x` is the stage and `y` the value, listed in the
+   * order the stages are drawn from the left, and Left and Right walk them.
+   * A funnel that draws the value as a band's **width** stacks its stages one
+   * above another. Its magnitude runs across, so it is `horz`: `x` is the
+   * value and `y` the stage, Up and Down walk the stages, and
+   * {@link MaidrLayer.firstCategory} says which end the first stage is drawn
+   * at where MAIDR cannot measure it.
+   *
    * The rule is: **the bar family swaps `x` and `y`; nothing else does.**
    *
    * | trace | `vert` | `horz` |

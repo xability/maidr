@@ -138,6 +138,36 @@ describe('the orientation contract the schema documents', () => {
         .toBe(100);
     });
 
+    it('walks a funnel\'s stages with the keys that point along them as drawn', () => {
+      // The schema's note on orientation: a funnel that draws each stage's
+      // value as the height of its band stands the stages side by side, so
+      // it is `vert` with the stage in `x`, and Right walks the stages. One
+      // that draws the value as a width stacks them down the page, so it is
+      // `horz` with the stage in `y`, and Down walks them from the stage
+      // `firstCategory` says is drawn at the top.
+      const stageAfter = (layer: object, key: 'FORWARD' | 'DOWNWARD' | 'UPWARD'): unknown => {
+        const trace = TraceFactory.create({ id: 'l', type: TraceType.FUNNEL, ...layer } as never);
+        trace.moveToIndex(0, 0);
+        const moved = trace.moveOnce(key as never);
+        return moved ? (trace.state as { text: { main: { value: unknown } } }).text.main.value : null;
+      };
+      const byHeight = {
+        orientation: Orientation.VERTICAL,
+        data: [{ x: 'visits', y: 100 }, { x: 'signups', y: 40 }, { x: 'orders', y: 10 }],
+      };
+      const byWidth = {
+        orientation: Orientation.HORIZONTAL,
+        firstCategory: 'top',
+        data: [{ x: 100, y: 'visits' }, { x: 40, y: 'signups' }, { x: 10, y: 'orders' }],
+      };
+
+      expect(stageAfter(byHeight, 'FORWARD')).toBe('signups');
+      expect(stageAfter(byHeight, 'DOWNWARD')).toBeNull();
+      expect(stageAfter(byWidth, 'DOWNWARD')).toBe('signups');
+      expect(stageAfter(byWidth, 'FORWARD')).toBeNull();
+      expect(stageAfter({ ...byWidth, firstCategory: 'bottom' }, 'UPWARD')).toBe('signups');
+    });
+
     it('reads a histogram the same way, since its trace extends the bar', () => {
       const magnitude = magnitudeOf({
         id: 'l',
