@@ -113,6 +113,14 @@ interface NumberWriters {
   readonly decimal: string;
 }
 
+/**
+ * Options every number writer shares: the digits a double carries, and the
+ * digits 0 to 9 whatever the language. Some languages write their own digits
+ * by default (Persian `۱۲٬۳۴۵`, Bengali `১২,৩৪৫`); braille and the rest of a
+ * reading use 0 to 9, so a pack for such a language does not change them.
+ */
+const LATIN_DIGITS = { maximumFractionDigits: 20, numberingSystem: 'latn' } as const;
+
 /** One {@link NumberWriters} per language, built the first time it is used. */
 const numberWriters = new Map<string, NumberWriters>();
 
@@ -122,6 +130,7 @@ const numberWriters = new Map<string, NumberWriters>();
  * Twenty fraction digits is the most every engine takes, and more than a
  * double carries: the writers print a number with the digits it has, as
  * JavaScript's own `String(number)` does, so the rounding stays the caller's.
+ * See {@link LATIN_DIGITS}.
  *
  * @param locale - The language
  * @returns Its writers
@@ -129,10 +138,10 @@ const numberWriters = new Map<string, NumberWriters>();
 function writersFor(locale: string): NumberWriters {
   let writers = numberWriters.get(locale);
   if (writers === undefined) {
-    const plain = new Intl.NumberFormat(locale, { maximumFractionDigits: 20, useGrouping: false });
+    const plain = new Intl.NumberFormat(locale, { ...LATIN_DIGITS, useGrouping: false });
     writers = {
       plain,
-      grouped: new Intl.NumberFormat(locale, { maximumFractionDigits: 20, useGrouping: true }),
+      grouped: new Intl.NumberFormat(locale, { ...LATIN_DIGITS, useGrouping: true }),
       decimal: plain.formatToParts(1.5).find(part => part.type === 'decimal')?.value ?? '.',
     };
     numberWriters.set(locale, writers);
