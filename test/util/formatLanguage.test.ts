@@ -1,10 +1,14 @@
+import type { Context } from '@model/context';
 import type { ScatterTrace } from '@model/scatter';
+import type { DisplayService } from '@service/display';
 import type { NotificationService } from '@service/notification';
+import type { SettingsService } from '@service/settings';
 import type { MaidrLayer, RocPoint, ScatterPoint } from '@type/grammar';
 import type { NonEmptyTraceState } from '@type/state';
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { TraceFactory } from '@model/factory';
 import { PieTrace } from '@model/pie';
+import { BrailleService } from '@service/braille';
 import { FormatterService } from '@service/formatter';
 import { TextService } from '@service/text';
 import { TraceType } from '@type/grammar';
@@ -251,5 +255,103 @@ describe('shares and lists', () => {
     expect(read()).toBe('x is 1, y are 0.5, 1.5');
     setLocale('de');
     expect(read()).toBe('x ist 1, y sind 0,5; 1,5');
+  });
+});
+
+describe('a correlation coefficient near one', () => {
+  /**
+   * The correlation stat of a scatter over x = 1 to 6.
+   * @param ys - The y values
+   * @returns The stat's text
+   */
+  function correlationOf(ys: number[]): string {
+    const trace = TraceFactory.create({
+      id: 'points',
+      type: TraceType.SCATTER,
+      axes: { x: { label: 'x' }, y: { label: 'y' } },
+      data: ys.map((y, i) => ({ x: i + 1, y })),
+    }) as ScatterTrace;
+    return String(trace.description.stats.find(stat => /r = /.test(String(stat.value)))?.value);
+  }
+
+  // r = 0.99552 and r = -0.99961: two decimals, and three for the second,
+  // would read them as a perfect line.
+  const RISING = [1, 2.2, 2.8, 4.2, 4.8, 6];
+  const FALLING = [-1, -2.06, -2.94, -4.06, -4.94, -6];
+
+  test('keeps the decimals that stop it reading as one, in English', () => {
+    expect(correlationOf(RISING)).toContain('r = 0.996,');
+    expect(correlationOf(FALLING)).toContain('r = -0.9996,');
+  });
+
+  test('keeps the same decimals in German, with the decimal comma', () => {
+    setLocale('de');
+
+    expect(correlationOf(RISING)).toContain('r = 0,996');
+    expect(correlationOf(FALLING)).toContain('r = -0,9996');
+  });
+});
+
+describe('pairs of numbers', () => {
+  test('a grid cell\'s points are separated alike inside and between the pairs', () => {
+    const layer: MaidrLayer = {
+      id: 'points',
+      type: TraceType.SCATTER,
+      axes: { x: { label: 'x', min: 0, max: 2, tickStep: 1 }, y: { label: 'y', min: 0, max: 2, tickStep: 1 } },
+      data: [{ x: 0.5, y: 0.25 }, { x: 0.75, y: 0.5 }],
+    };
+    const read = (terse: boolean): string => {
+      const trace = TraceFactory.create(layer) as ScatterTrace;
+      trace.setGridMode(true);
+      const text = new TextService({ notify: jest.fn() } as unknown as NotificationService, new FormatterService({ id: 'chart', subplots: [[{ layers: [layer] }]] }));
+      if (terse) {
+        text.toggle();
+      }
+      return text.format(trace.state);
+    };
+
+    expect(read(false)).toContain('(0.5, 0.25), (0.75, 0.5)');
+    expect(read(true)).toContain('(0.5, 0.25), (0.75, 0.5)');
+    setLocale('de');
+    expect(read(false)).toContain('(0,5; 0,25); (0,75; 0,5)');
+    expect(read(true)).toContain('(0,5; 0,25); (0,75; 0,5)');
+  });
+});
+
+describe('what is read from the numbers rather than from their text', () => {
+  test('braille encodes the same cells in German as in English', () => {
+    const layer: MaidrLayer = {
+      id: 'bars',
+      type: TraceType.BAR,
+      axes: { x: { label: 'Item' }, y: { label: 'Value' } },
+      data: [{ x: 'a', y: 0.5 }, { x: 'b', y: 12345.678 }, { x: 'c', y: 0.0366 }],
+    };
+    const encode = (): string => {
+      const trace = TraceFactory.create(layer);
+      trace.moveToIndex(0, 1);
+      const service = new BrailleService(
+        { moveToIndex: jest.fn() } as unknown as Context,
+        { notify: jest.fn() } as unknown as NotificationService,
+        { toggleFocus: jest.fn() } as unknown as DisplayService,
+        {
+          get: <T>(path: string): T => (path === 'general.brailleDisplayLines' ? 1 : 32) as T,
+          onChange: () => ({ dispose: () => {} }),
+        } as unknown as SettingsService,
+      );
+      let emitted = '';
+      const listener = service.onChange((event) => {
+        emitted = event.value;
+      });
+      service.toggle(trace.state);
+      listener.dispose();
+      service.dispose();
+      return emitted;
+    };
+
+    const english = encode();
+    setLocale('de');
+
+    expect(english).not.toBe('');
+    expect(encode()).toBe(english);
   });
 });

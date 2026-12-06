@@ -961,7 +961,7 @@ export class TextService implements Observer<PlotState>, Disposable {
     } else {
       const pointStrs = points.map(
         p => `(${this.formatSingleValue(p.x, mainAxisType)}${listSeparator()}${this.formatSingleValue(p.y, crossAxisType)})`,
-      ).join(Constant.COMMA_SPACE);
+      ).join(listSeparator());
       parts.push(points.length === 1
         ? t('text.pointIsOne', { points: pointStrs })
         : t('text.pointsAreMany', { points: pointStrs }));
@@ -1007,7 +1007,7 @@ export class TextService implements Observer<PlotState>, Disposable {
       const pointStrs = points.map(
         p => `(${this.formatSingleValue(p.x, mainAxisType)}${listSeparator()}${this.formatSingleValue(p.y, crossAxisType)})`,
       );
-      parts.push(t('text.tersePoints', { points: pointStrs.join(Constant.COMMA_SPACE) }));
+      parts.push(t('text.tersePoints', { points: pointStrs.join(listSeparator()) }));
     }
 
     return parts.join(Constant.COMMA_SPACE);
