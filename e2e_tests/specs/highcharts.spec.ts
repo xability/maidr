@@ -526,11 +526,10 @@ test.describe('Highcharts examples', () => {
   describeExamples(CASES, (chart, example) => chart.open(`examples/${example.page}.html`, example.id));
 });
 
-// #1809: MAIDR copies the mark when the reader reaches it, so a reader who
-// presses a key while Highcharts is still animating the chart in keeps an
-// outline where the mark was. When #1809 is fixed this turns red: drop the
-// `test.fail` then.
-test.fail('pie: a key pressed while the chart animates in outlines the slice announced', async ({ page }) => {
+// #1809: a reader who presses a key while Highcharts is still animating the
+// chart in had the outline drawn where the mark was then, and kept it there
+// once the animation ended. The outline now follows the mark.
+test('pie: a key pressed while the chart animates in outlines the slice announced', async ({ page }) => {
   const chart = new LibraryExamplePage(page);
   await chart.openWhileDrawing('examples/highcharts-pie.html', 'pie-chart');
   await chart.enter();

@@ -11,6 +11,7 @@ import type {
   TraceState,
 } from '@type/state';
 import { Constant } from '@util/constant';
+import { GEOMETRY_ATTRIBUTES, markOfCopy, refreshCopy } from '@util/copyGeometry';
 import { Svg } from '@util/svg';
 
 /**
@@ -102,6 +103,16 @@ implements Observer<HighlightStateUnion>, Disposable {
   private readonly panelResizes: ResizeObserver | null;
 
   /**
+   * Watches the marks under the current outline for a change of place or
+   * size, so the outline goes where the mark goes. A chart still animating
+   * its marks in when the reader arrives, as Highcharts does for its first
+   * second, moves them on after the outline is drawn, and the outline used to
+   * stay where the mark had been (#1809). Null where the browser has no
+   * `MutationObserver`.
+   */
+  private readonly markMoves: MutationObserver | null;
+
+  /**
    * Creates a new HighlightService instance.
    *
    * @param settings - The settings service used to retrieve highlight color preferences
@@ -116,6 +127,9 @@ implements Observer<HighlightStateUnion>, Disposable {
     this.panelResizes = typeof ResizeObserver === 'undefined'
       ? null
       : new ResizeObserver(() => this.redrawPanelOutlines());
+    this.markMoves = typeof MutationObserver === 'undefined'
+      ? null
+      : new MutationObserver(() => this.followMarks());
     const initialSettings = settings.loadSettings();
     this.currentHighlightColor = initialSettings.general.highlightColor;
     this.highContrastMode = initialSettings.general.highContrastMode;
@@ -364,10 +378,40 @@ implements Observer<HighlightStateUnion>, Disposable {
   private highlightTraceElements(elements: SVGElement[]): void {
     for (const element of elements) {
       try {
+        // The hidden copy was taken when the reader entered the chart, and
+        // the mark may have moved since.
+        refreshCopy(element);
         const highlights = this.createHighlightElement(element);
         this.highlightedElements.set(element, highlights);
+        const mark = markOfCopy(element);
+        if (mark !== null) {
+          this.markMoves?.observe(mark, {
+            attributes: true,
+            attributeFilter: [...GEOMETRY_ATTRIBUTES],
+            subtree: true,
+          });
+        }
       } catch (error) {
         console.error('Failed to highlight element:', error);
+      }
+    }
+  }
+
+  /**
+   * Draws again each outline whose mark the chart has moved, where the mark
+   * is now.
+   */
+  private followMarks(): void {
+    for (const [copy, highlights] of [...this.highlightedElements]) {
+      if (!refreshCopy(copy)) {
+        continue;
+      }
+      highlights.forEach(highlight => highlight.remove());
+      this.highlightedElements.delete(copy);
+      try {
+        this.highlightedElements.set(copy, this.createHighlightElement(copy));
+      } catch (error) {
+        console.error('[HighlightService] Failed to move highlight with its mark:', error);
       }
     }
   }
@@ -476,6 +520,7 @@ implements Observer<HighlightStateUnion>, Disposable {
    */
   public clear(): void {
     try {
+      this.markMoves?.disconnect();
       this.highlightedElements.forEach((highlights) => {
         highlights.forEach(highlight => highlight.remove());
       });
@@ -490,6 +535,7 @@ implements Observer<HighlightStateUnion>, Disposable {
    * Removes all trace-level highlights from the DOM and clears the tracking map.
    */
   private unhighlightTraceElements(): void {
+    this.markMoves?.disconnect();
     this.highlightedElements.forEach((highlights) => {
       highlights.forEach(highlight => highlight.remove());
     });

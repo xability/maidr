@@ -1,6 +1,7 @@
 import type { Rgb } from '@type/color';
 import { Color } from './color';
 import { Constant } from './constant';
+import { recordCopy } from './copyGeometry';
 import { insertCopy, markOfPlacedCopy } from './copyPlacement';
 import { SELECTOR_CONTRACT_URL } from './selectors';
 
@@ -376,6 +377,7 @@ export abstract class Svg {
         clone.setAttribute(Constant.VISIBILITY, Constant.HIDDEN);
         this.markOwned(clone);
         insertCopy(element, clone);
+        recordCopy(element, clone);
         return clone;
       });
   }
@@ -423,6 +425,7 @@ export abstract class Svg {
     const clone = this.markOwned(element.cloneNode(true) as T);
     clone.setAttribute(Constant.VISIBILITY, Constant.HIDDEN);
     insertCopy(element, clone);
+    recordCopy(element, clone);
     return clone;
   }
 
