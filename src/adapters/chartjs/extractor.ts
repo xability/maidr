@@ -662,6 +662,9 @@ function isCandlestickValue(v: ChartJsDataValue): v is { x: number | string; o: 
  * `toISOString()` gave the UTC date instead: a candle built at local midnight,
  * as Luxon's `fromISO` builds one, was announced a day early east of UTC.
  *
+ * Only a chart whose candles are not all instants comes here; where every one
+ * is, the candles carry their instants and the axis a date format instead.
+ *
  * @param value - The candle's x
  * @param timeZone - The zone the scale's date adapter is told, when it is told one
  * @returns The date, or the value as text when it is not an instant
@@ -3716,30 +3719,45 @@ function extractViolinLayers(
 // Candlestick / OHLC chart extraction (chartjs-chart-financial plugin)
 // ---------------------------------------------------------------------------
 
+/**
+ * Whether a candle's `x` is an instant: epoch milliseconds, which is what the
+ * financial plugin's time scale draws at.
+ *
+ * @param value - The candle's x
+ * @returns `true` for epoch milliseconds
+ */
+function isCandleInstant(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 1e11;
+}
+
 function extractCandlestickLayers(
   chart: ChartJsChart,
   pluginOptions?: MaidrPluginOptions,
 ): MaidrLayer[] {
   const candlestickData: CandlestickPoint[] = [];
   const timeZone = timeScaleZone(chart, 'x');
+  const candles = chart.data.datasets.flatMap(dataset => dataset.data.filter(isCandlestickValue));
+  // Where every candle sits at an instant, each carries it as ISO text and the
+  // axis reads it as a date, in the zone the scale draws in. Written here as
+  // the day alone, an hourly chart read every candle of a day as
+  // "2024-01-15"; the date format lets `readTimesOfDay` add the time of day
+  // where candles are less than a day apart, as it does for the other
+  // adapters.
+  const instants = candles.length > 0 && candles.every(candle => isCandleInstant(candle.x));
 
-  for (const dataset of chart.data.datasets) {
-    for (const point of dataset.data) {
-      if (isCandlestickValue(point)) {
-        candlestickData.push({
-          value: formatCandlestickValue(point.x, timeZone),
-          open: point.o,
-          high: point.h,
-          low: point.l,
-          close: point.c,
-          // No `volume`: the financial plugin draws none. A 0 here was
-          // tabulated as a Volume column of zeros, read as measured volume;
-          // left out, the description has no Volume column at all.
-          trend: point.c > point.o ? 'Bull' : point.c < point.o ? 'Bear' : 'Neutral',
-          volatility: point.h - point.l,
-        });
-      }
-    }
+  for (const point of candles) {
+    candlestickData.push({
+      value: instants ? new Date(point.x).toISOString() : formatCandlestickValue(point.x, timeZone),
+      open: point.o,
+      high: point.h,
+      low: point.l,
+      close: point.c,
+      // No `volume`: the financial plugin draws none. A 0 here was
+      // tabulated as a Volume column of zeros, read as measured volume;
+      // left out, the description has no Volume column at all.
+      trend: point.c > point.o ? 'Bull' : point.c < point.o ? 'Bear' : 'Neutral',
+      volatility: point.h - point.l,
+    });
   }
 
   return [
@@ -3747,7 +3765,10 @@ function extractCandlestickLayers(
       id: '0',
       type: TraceType.CANDLESTICK,
       axes: {
-        x: { label: getAxisLabel(chart, 'x', pluginOptions) },
+        x: {
+          label: getAxisLabel(chart, 'x', pluginOptions),
+          ...(instants ? { format: timeScaleFormat(chart, 'x') } : {}),
+        },
         y: { label: getAxisLabel(chart, 'y', pluginOptions) },
       },
       data: candlestickData,
