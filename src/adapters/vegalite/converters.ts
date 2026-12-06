@@ -71,7 +71,7 @@ import {
   substituteRepeatFields,
 } from './facets';
 import { compiledName, drawsPathOverlay, markViews, repeatCellName, viewName } from './names';
-import { buildLineSelectors, buildMarkGroup, buildSelector, markToCssClass } from './selectors';
+import { buildLineSelectors, buildMarkGroup, buildPlacesSelector, buildSelector, markToCssClass } from './selectors';
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -3650,7 +3650,7 @@ export interface ColourGroupPlaces {
 
 /** What a colour group of a scatter changes of the layer that reads it as one cloud. */
 interface ColourGroupLayer {
-  readonly layer: Pick<MaidrLayer, 'name' | 'axes' | 'data'>;
+  readonly layer: Pick<MaidrLayer, 'name' | 'axes' | 'data' | 'selectors'>;
   readonly places: ColourGroupPlaces;
 }
 
@@ -3666,7 +3666,8 @@ const colourGroupPlacesOf = new WeakMap<MaidrLayer, ColourGroupPlaces>();
 
 /**
  * Where the points of a colour group of a scatter are drawn, for the bind
- * pass to mark them by: a group leaves the converter with no selector.
+ * pass to mark them by: a group converted with a compiled view leaves the
+ * converter with no selector.
  *
  * Its points are its rows' places among the mark's elements, and a selector
  * naming each place (`> path:nth-child(k)`) took Chromium 1.3 s to resolve on
@@ -6037,14 +6038,31 @@ function convertLayerSpec(
   // Each colour group of a scatter is a layer of its own, named as the
   // legend names it, its points the group's rows and its elements theirs:
   // the mark draws row k as the k-th element of its group.
+  //
+  // The bind pass marks a group's elements and names them by the mark. A
+  // spec converted without a view has no bind pass, so its group names its
+  // elements by their places, as the cloud's selector would name them all.
   if (colourGroups) {
     const legendTitle = colorFieldLabel(encoding);
     const drawn = buildMarkGroup(mark, marks);
+    const placed = (group: ColourGroup): { selectors?: string } => {
+      const selector = buildPlacesSelector(mark, marks, group.positions, rows.length);
+      if (selector === undefined) {
+        console.warn(
+          `[maidr/vegalite] The points of scatter group "${group.name}", converted without a view, are read `
+          + 'without an outline: its rows are interleaved with other groups\', or this browser cannot name '
+          + 'their places. embed() outlines them.',
+        );
+        return {};
+      }
+      return { selectors: cellScope ? scopeSelector(selector, cellScope) : selector };
+    };
     colourGroupLayers.set(layer, colourGroups.map(group => ({
       layer: {
         name: group.name,
         axes: legendTitle === undefined ? axes : { ...axes, z: { label: legendTitle } },
         data: extractScatterData(group.positions.map(position => rows[position]), encoding),
+        ...(view === undefined ? placed(group) : {}),
       },
       places: {
         marks: cellScope ? scopeSelector(drawn.marks, cellScope) : drawn.marks,
