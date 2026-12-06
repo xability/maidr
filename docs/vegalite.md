@@ -173,7 +173,7 @@ A channel of `type: 'temporal'`, or one with a `timeUnit`, is announced in dates
 - A gantt whose bars run between two times reads each as a date and its length as a span of time ("1/1/2024 through 1/5/2024, Length is 4 days").
 - A ridgeline whose rows are a temporal field names each ridge by its date, or by the fields of the row's time unit ("July").
 
-This needs the compiled view (`embed` and `bindVegaLite` pass it): the spec's own inline values are still text and are announced as written, a year (`"2024"`) included.
+A spec converted on its own with `vegaLiteToMaidr(spec)` has no compiled view, so its dates are the text its author wrote. Text in ISO form (`"2024-01-15"`, `"2024-01-15T09:00"`, with seconds or a zone if given) is parsed as Vega parses it, with `Date.parse`, so the chart reads the same dates, on the same day, as it does once embedded. A field is read as written when the data declares a parse of its own for it (`format: { parse: { date: "date:'%d/%m/%Y'" } }`), or none at all (`parse: null`), or when any of its values is text in another form ("Jan 15, 2024"). A year written as text (`"2024"`) is also read as written.
 
 ## Code Examples
 

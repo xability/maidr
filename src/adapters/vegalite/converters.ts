@@ -2156,6 +2156,73 @@ function withTimeUnitColumns(
   };
 }
 
+/**
+ * A date or a date and time written in ISO 8601: `2024-01`, `2024-01-15`,
+ * `2024-01-15T09:00`, with seconds, a fraction and a zone or `Z` if given.
+ * A year on its own is left out: see {@link holdsWrittenTimes}.
+ */
+const ISO_DATE = /^[+-]?\d{4,6}-\d{2}(?:-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?)?$/;
+
+/**
+ * A layer's rows with the ISO dates of each temporal field as the instants
+ * Vega parses them to.
+ *
+ * Vega-Lite has Vega parse a temporal field with `Date.parse` unless the
+ * data's `format.parse` says otherwise, and a compiled view hands the field
+ * over as epoch milliseconds. A spec converted on its own hands over the
+ * text its author wrote, so the same chart read "When is 2024-01-15" on its
+ * own and "When is 1/15/2024" once embedded. Parsed here the way Vega
+ * parses it, it reads the same both ways, on the same day. `Date.parse`
+ * takes a date written without a time as midnight UTC, and a date and time
+ * written without a zone as the reader's local time, and so does Vega.
+ *
+ * A field is left as written when the data declares a parse of its own for
+ * it (a `date:'%d/%m/%Y'` pattern, say), or none at all (`parse: null`), or
+ * when any of its values is text that is not an ISO date, or not a real one
+ * (`2024-13-45`). Rows from a compiled view hold no such text and come back
+ * as they are.
+ *
+ * @param rows - The layer's rows
+ * @param encoding - The layer's encoding
+ * @param data - The layer's `data`, for its `format.parse`
+ * @returns The rows to read
+ */
+function withParsedDates(
+  rows: Record<string, unknown>[],
+  encoding: VegaLiteEncoding,
+  data: unknown,
+): Record<string, unknown>[] {
+  const format = (data as { format?: { parse?: unknown } } | null | undefined)?.format;
+  if (format?.parse === null)
+    return rows;
+  const declared = (format?.parse ?? {}) as Record<string, unknown>;
+  const fields = new Set<string>();
+  for (const [key, channel] of Object.entries(encoding) as [string, VegaLiteChannelDef | undefined][]) {
+    // `x2` and `y2` take the type of the channel whose far end they are.
+    const typed = key === 'x2' || key === 'y2' ? encoding[key[0] as 'x' | 'y'] : channel;
+    const field = channel?.field;
+    if (typeof field !== 'string' || (typed?.type !== 'temporal' && typed?.timeUnit == null))
+      continue;
+    if (field in declared && declared[field] !== 'date')
+      continue;
+    fields.add(field);
+  }
+  const instant = (value: unknown): number => typeof value === 'string' && ISO_DATE.test(value) ? Date.parse(value) : Number.NaN;
+  const parsed = [...fields].filter(field =>
+    rows.some(row => typeof row[field] === 'string')
+    && rows.every(row => typeof row[field] !== 'string' || Number.isFinite(instant(row[field]))));
+  if (parsed.length === 0)
+    return rows;
+  return rows.map((row) => {
+    const next = { ...row };
+    for (const field of parsed) {
+      if (typeof row[field] === 'string')
+        next[field] = instant(row[field]);
+    }
+    return next;
+  });
+}
+
 /** A value Vega has parsed as a time, as epoch milliseconds, or `null`. */
 function parsedInstant(value: unknown): number | null {
   if (value instanceof Date)
@@ -5573,7 +5640,7 @@ function convertLayerSpec(
   const panelFilters = drawnScatter ? place.cellFilters : undefined;
   const panelRows = view && panelFilters ? resolveSceneMarkData(view, place.view, panelFilters, place.cellGroup) : undefined;
   const drawnPanelRows = panelRows && rowsCarryFields(panelRows, columnsReadAsIs(encoding)) ? panelRows : undefined;
-  const resolved = withTimeUnitColumns(drawnPanelRows ?? rowsOverride ?? resolveData(
+  const resolved = withTimeUnitColumns(withParsedDates(drawnPanelRows ?? rowsOverride ?? resolveData(
     spec,
     index,
     view,
@@ -5583,7 +5650,7 @@ function convertLayerSpec(
     // table does where its columns are asked for, so rows of another shape
     // fall through to the guessing rather than being read as zeros.
     sceneUnits && { units: sceneUnits, requiredFields: requiredFields ?? columnsReadAsIs(encoding) },
-  ), encoding);
+  ), encoding, spec.data), encoding);
   const rows = resolved.rows;
   encoding = resolved.encoding;
 
