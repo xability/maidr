@@ -99,10 +99,10 @@ afterEach(() => {
 });
 
 describe('a d3 heatmap joined bottom-up', () => {
-  it('is read upside down when nothing says otherwise', () => {
-    // The behaviour `yOrder` exists to let a caller escape. Pinned rather than
-    // fixed silently: without the scale there is nothing the binder could
-    // consult, so appearance order remains the only available default.
+  it('is read in join order when neither the caller nor the page says otherwise', () => {
+    // jsdom lays nothing out, so the cells have no boxes to read the drawn
+    // order off, and appearance order is the only default left -- upside down
+    // for this join. Laid out, the cells say (below).
     const { entry, afterUp } = walkUp(layerFor(BOTTOM_UP));
 
     expect(entry).toBe('third');
@@ -184,5 +184,76 @@ describe('an order that does not describe the grid', () => {
     const repeated = ['third', 'second', 'third', 'first'];
 
     expect((layerFor(BOTTOM_UP, repeated).data as HeatmapData).y).toEqual(DRAWN);
+  });
+});
+
+describe('a d3 heatmap whose cells are laid out', () => {
+  /**
+   * Gives each cell the box a band scale would draw it in.
+   * @param svg - The joined heatmap
+   * @param top - The rows from the top of the page down
+   * @param left - The columns from the left
+   */
+  function layOut(svg: SVGElement, top: string[], left: string[]): void {
+    for (const rect of Array.from(svg.querySelectorAll('rect.cell'))) {
+      const { xVar, yVar } = (rect as unknown as { __data__: { xVar: string; yVar: string } }).__data__;
+      const box = { x: 40 * left.indexOf(xVar), y: 30 * top.indexOf(yVar), width: 40, height: 30 };
+      rect.getBoundingClientRect = () => ({ ...box, top: box.y, left: box.x, right: box.x + 40, bottom: box.y + 30, toJSON: () => box }) as DOMRect;
+    }
+  }
+
+  /**
+   * The layer a laid-out heatmap converts to.
+   * @param top - The rows from the top of the page down
+   * @param left - The columns from the left
+   * @param yOrder - What the caller declares, if anything
+   * @returns The emitted layer
+   */
+  function laidOutLayer(top: string[], left: string[], yOrder?: string[]): MaidrLayer {
+    const svg = buildSvg(BOTTOM_UP);
+    layOut(svg, top, left);
+    return bindD3Heatmap(svg, {
+      selector: 'rect.cell',
+      title: 'cells',
+      x: 'xVar',
+      y: 'yVar',
+      value: 'val',
+      ...(yOrder ? { yOrder } : {}),
+    }).layer;
+  }
+
+  it('reads the rows top first off where the cells are drawn', () => {
+    // A band scale with range `[height, 0]`, as the d3 graph gallery's heatmap
+    // draws it: 'first' at the bottom. Measured in Chromium before this
+    // change, the reader entered at 'third', the top, and ArrowUp moved down.
+    const layer = laidOutLayer(DRAWN, ['c1', 'c2']);
+    const { entry, afterUp } = walkUp(layer);
+
+    expect((layer.data as HeatmapData).y).toEqual(DRAWN);
+    expect(entry).toBe('first');
+    expect(afterUp).toBe('second');
+  });
+
+  it('reads the columns left first off where the cells are drawn', () => {
+    const { x, points } = laidOutLayer(DRAWN, ['c2', 'c1']).data as HeatmapData;
+
+    expect(x).toEqual(['c2', 'c1']);
+    expect(points[0]).toEqual([6, 5]);
+  });
+
+  it('points model row 0 at a cell of the bottom row', () => {
+    const layer = laidOutLayer(DRAWN, ['c1', 'c2']);
+    const element = document.querySelector((layer.selectors as string[][])[0][0]);
+
+    expect((element as unknown as { __data__: { yVar: string } }).__data__.yVar).toBe('first');
+  });
+
+  it('keeps a declared order over the drawing', () => {
+    expect((laidOutLayer(DRAWN, ['c1', 'c2'], BOTTOM_UP).data as HeatmapData).y).toEqual(BOTTOM_UP);
+  });
+
+  it('keeps join order when two rows are drawn at one height', () => {
+    // Not a grid an order can be read off.
+    expect((laidOutLayer(['first', 'first', 'first'], ['c1', 'c2']).data as HeatmapData).y).toEqual(BOTTOM_UP);
   });
 });
