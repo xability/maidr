@@ -3659,6 +3659,8 @@ function orderedBins(
   scopes: readonly string[],
   starts: Map<string, number>,
 ): string[] {
+  // A compiled scale is also a function from a value to where it is drawn.
+  // Without one every position is NaN, and the bins take the default order.
   const scale: unknown = readScale(view, channel, scopes);
   const drawnAt = typeof scale === 'function' ? scale as (value: number) => unknown : undefined;
   const bins = [...starts].map(([name, start]) => ({ name, start, at: Number(drawnAt?.(start)) }));
@@ -3695,11 +3697,21 @@ function heatmapAxis(
   const binned = channel?.bin != null && channel.bin !== false;
   const { start, end } = binned ? binColumns(rows, field) : {};
   if (start !== undefined && end !== undefined) {
-    const labelOf = (row: Record<string, unknown>): string =>
-      binName(Number(row[start]), Number(row[end]));
+    // A null edge is not a bin: `Number(null)` would name it "0 through 0".
+    // Its row is labelled with nothing and so is left off the grid.
+    const edge = (value: unknown): number =>
+      (value === null || value === undefined || value === '' ? Number.NaN : Number(value));
+    const labelOf = (row: Record<string, unknown>): string => {
+      const low = edge(row[start]);
+      const high = edge(row[end]);
+      return Number.isFinite(low) && Number.isFinite(high) ? binName(low, high) : '';
+    };
     const starts = new Map<string, number>();
-    for (const row of rows)
-      starts.set(labelOf(row), Number(row[start]));
+    for (const row of rows) {
+      const label = labelOf(row);
+      if (label !== '')
+        starts.set(label, edge(row[start]));
+    }
     return { labels: orderedBins(view, axis, scopes, starts), labelOf };
   }
 

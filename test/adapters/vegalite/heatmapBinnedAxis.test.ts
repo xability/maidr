@@ -147,6 +147,16 @@ describe('a vega-lite heatmap with a binned axis', () => {
     });
   });
 
+  it('leaves a row whose bin edges are null off the grid', () => {
+    const rows = [...ROWS, { w: 'sun', bin_maxbins_10_temp: null, bin_maxbins_10_temp_end: null, __count: 9 }];
+
+    const grid = gridOf(rows, WEATHER, BINNED);
+
+    // Not a bin "0 through 0" holding the nine.
+    expect(grid.y).toEqual(['8 through 10', '6 through 8', '4 through 6']);
+    expect(grid.points.flat()).not.toContain(9);
+  });
+
   it('writes a bin edge without the noise of binary fractions', () => {
     const rows = [{ w: 'sun', bin_step_0_1_v: 0.30000000000000004, bin_step_0_1_v_end: 0.4, __count: 1 }];
 
