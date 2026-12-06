@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+  </head>
+  <body>
+    <div>
+      <script src="https://cdn.jsdelivr.net/npm/vega@6"></script>
+      <script src="https://cdn.jsdelivr.net/npm/vega-lite@6"></script>
+      <script src="https://cdn.jsdelivr.net/npm/vega-embed@7"></script>
+      <script src="../../../dist/vegalite.js"></script>
+      <div id="maidr-altair-f54c7949-8754-4f94-a05b-780a1ba469f2"></div>
+      <script type="text/javascript">
+        (function () {
+          function showError(msg) {
+            var el = document.getElementById('maidr-altair-f54c7949-8754-4f94-a05b-780a1ba469f2');
+            if (!el) return;
+            el.innerHTML = '';
+            var pre = document.createElement('pre');
+            pre.style.cssText =
+              'color:#b00020;background:#fdecea;' +
+              'border:1px solid #f5c2c0;padding:8px;' +
+              'font:12px/1.4 monospace;white-space:pre-wrap;';
+            pre.textContent = '[maidr] ' + msg;
+            el.appendChild(pre);
+          }
+          function bootstrap() {
+            if (!window.maidrVegaLite || typeof window.maidrVegaLite.embed !== 'function') {
+              showError('maidrVegaLite.embed is unavailable. ' + 'Check that vegalite.js loaded successfully.');
+              return;
+            }
+            var spec;
+            try {
+              spec = JSON.parse(
+                '{"config":{"view":{"continuousWidth":300,"continuousHeight":300}},"data":{"name":"data-19a58117ebcb73fe645fd757df94c694"},"mark":{"type":"bar"},"encoding":{"x":{"field":"day","sort":null,"title":"Day","type":"nominal"},"y":{"field":"count","title":"Count","type":"quantitative"}},"height":300,"title":"The Number of Tips by Day","width":400,"$schema":"https://vega.github.io/schema/vega-lite/v6.4.1.json","datasets":{"data-19a58117ebcb73fe645fd757df94c694":[{"day":"Thur","count":62},{"day":"Fri","count":19},{"day":"Sat","count":87},{"day":"Sun","count":76}]}}',
+              );
+            } catch (e) {
+              showError('Failed to parse Vega-Lite spec: ' + e.message);
+              return;
+            }
+            try {
+              window.maidrVegaLite
+                .embed('#' + 'maidr-altair-f54c7949-8754-4f94-a05b-780a1ba469f2', spec, {
+                  id: 'f54c7949-8754-4f94-a05b-780a1ba469f2',
+                })
+                .catch(function (err) {
+                  showError(String(err && err.message ? err.message : err));
+                });
+            } catch (err) {
+              showError(String(err && err.message ? err.message : err));
+            }
+          }
+          function startBootstrap() {
+            // Double rAF: first rAF fires before paint; second rAF
+            // fires after the browser has completed at least one
+            // layout+paint cycle, so getBoundingClientRect() returns
+            // real coordinates for SVG elements. This is required
+            // inside iframes where DOMContentLoaded fires before
+            // layout completes — the upstream visual-order sort
+            // functions (buildBoxPlotSelectorsFromDom,
+            // sortSimpleBarsByVisualOrder, sortHistogramBinsByVisualOrder,
+            // sortHeatmapCellsByVisualOrder,
+            // reorderSegmentedSeriesByVisualBottom) all bail out via
+            // isLaidOutForSort when bboxes are zero-dimensional.
+            requestAnimationFrame(function () {
+              requestAnimationFrame(bootstrap);
+            });
+          }
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', startBootstrap);
+          } else {
+            startBootstrap();
+          }
+        })();
+      </script>
+    </div>
+  </body>
+</html>
