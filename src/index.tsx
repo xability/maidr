@@ -1,6 +1,14 @@
 import type { MaidrLiveApi, MaidrRuntimeInfo } from './service/liveData';
 import type { Maidr } from './type/grammar';
-import { claimPlotlyExamination, deferWhilePlotlyDraws, extractPlotlyData, isPlotlyPlot, normalizePlotlySvg } from './adapters/plotly';
+import {
+  claimPlotlyExamination,
+  deferWhilePlotlyDraws,
+  extractPlotlyData,
+  followPlotlyRedraws,
+  forgetPlotlyExamination,
+  isPlotlyPlot,
+  normalizePlotlySvg,
+} from './adapters/plotly';
 import { installHostGuards } from './service/hostGuard';
 import { liveDataManager } from './service/liveData';
 import { DomEventType } from './type/event';
@@ -60,8 +68,29 @@ if (document.readyState !== 'complete') {
 let maidrAttributeObserver: MutationObserver | null = null;
 let plotlyDivObserver: MutationObserver | null = null;
 
+/** A plotly chart MAIDR bound by itself, and what it last read from it. */
+interface PlotlyBinding {
+  /** The layer of the drawing MAIDR is mounted on. */
+  svg: SVGSVGElement;
+  /** Where plotly keeps that layer, which MAIDR never moves. */
+  home: Node;
+  /** The id the chart was read under, which MAIDR is mounted under. */
+  id: string;
+  /** The last reading, serialised: a redraw that reads the same changed nothing. */
+  read: string;
+  /** Stops listening for plotly drawing the chart again. */
+  stopFollowing: () => void;
+}
+
 /**
- * Disconnects all MAIDR MutationObservers to prevent memory leaks.
+ * The plotly charts MAIDR bound by itself. Each is held until its drawing
+ * leaves the page or the page stops MAIDR's observers, whichever is first.
+ */
+const plotlyBindings = new Map<HTMLElement, PlotlyBinding>();
+
+/**
+ * Disconnects all MAIDR MutationObservers to prevent memory leaks, and stops
+ * listening for plotly's redraws.
  * Exposed as `window.disconnectMaidrObservers()` for SPA cleanup.
  */
 function disconnectMaidrObservers(): void {
@@ -73,6 +102,12 @@ function disconnectMaidrObservers(): void {
     plotlyDivObserver.disconnect();
     plotlyDivObserver = null;
   }
+  // The charts stay mounted, as every other chart does; they are no longer
+  // read again, and nothing here holds them once the page lets go of them.
+  for (const binding of plotlyBindings.values()) {
+    binding.stopFollowing();
+  }
+  plotlyBindings.clear();
 }
 
 // Expose cleanup function globally
@@ -287,9 +322,139 @@ function initPlotlyChart(gd: HTMLElement): void {
   if (!maidrData)
     return;
 
+  // `live` is what lets a later reading take the place of this one while
+  // the reader is inside the chart (see `rereadPlotlyChart`).
+  const reading: Maidr = { ...maidrData, live: true };
+  const home = svg.parentNode;
   gd.setAttribute('data-maidr-auto', '1');
-  normalizePlotlySvg(svg, maidrData);
-  initMaidrOnElement(maidrData, svg);
+  normalizePlotlySvg(svg, reading);
+  initMaidrOnElement(reading, svg);
+  if (home) {
+    plotlyBindings.set(gd, {
+      svg,
+      home,
+      id: reading.id,
+      read: JSON.stringify(reading),
+      stopFollowing: followPlotlyRedraws(gd, () => rereadPlotlyChart(gd)),
+    });
+  }
+}
+
+/**
+ * Whether plotly took away the layer MAIDR is mounted on and drew another, as
+ * a second `Plotly.newPlot` on the same element does.
+ *
+ * MAIDR lifts the layer out of the page to mount on it and puts it back a
+ * moment later, so a layer that is out of its place counts as taken away
+ * only once MAIDR is mounted.
+ */
+function isPlotlyLayerReplaced(binding: PlotlyBinding): boolean {
+  return liveDataManager.getData(binding.id) !== undefined && !binding.home.contains(binding.svg);
+}
+
+/**
+ * Whether the drawing MAIDR is mounted on is still the chart's: the chart
+ * was not taken out of the document, plotly did not clear the graph div
+ * (`Plotly.purge`), and it did not draw a new layer in place of this one.
+ */
+function isPlotlyDrawingStanding(gd: HTMLElement, binding: PlotlyBinding): boolean {
+  return gd.isConnected && gd.contains(binding.home) && !isPlotlyLayerReplaced(binding);
+}
+
+/**
+ * Lets go of a plotly chart: stops listening for its redraws, takes MAIDR
+ * off it, and leaves it to be bound again like a chart never seen.
+ */
+function releasePlotlyChart(gd: HTMLElement): void {
+  const binding = plotlyBindings.get(gd);
+  if (!binding)
+    return;
+
+  const replaced = isPlotlyLayerReplaced(binding);
+  binding.stopFollowing();
+  plotlyBindings.delete(gd);
+  // Taking MAIDR off puts the layer back where MAIDR's wrapper stood. A
+  // layer plotly had taken away is not the chart's any more, and would sit
+  // there beside the one plotly drew in its place.
+  disposeMaidrOnElement(binding.svg);
+  if (replaced)
+    binding.svg.remove();
+  gd.removeAttribute('data-maidr-auto');
+}
+
+/**
+ * Lets go of every chart whose drawing is no longer the chart's, so that
+ * neither MAIDR nor its listener outlives it. A chart put back, or drawn
+ * into again, is read as it then stands.
+ */
+function releaseRemovedPlotlyCharts(): void {
+  for (const [gd, binding] of plotlyBindings) {
+    if (!isPlotlyDrawingStanding(gd, binding)) {
+      releasePlotlyChart(gd);
+      forgetPlotlyExamination(gd);
+    }
+  }
+}
+
+/**
+ * Reads a bound plotly chart again after plotly has drawn it again, and
+ * hands MAIDR the new reading when it differs from the last.
+ *
+ * MAIDR read a chart once, when it bound it. After `Plotly.react`,
+ * `Plotly.restyle`, `Plotly.update`, `Plotly.addTraces`,
+ * `Plotly.extendTraces` or a second `Plotly.newPlot` on the same element it
+ * went on announcing the values it first read: a bar redrawn at 3 was still
+ * "Count is 23", a point added was never reached and one taken away still
+ * was.
+ *
+ * The reading is swapped in place (`setData` on a `live` figure), so a reader
+ * inside the chart keeps their focus, their modes and their place: the same
+ * position in the same series, the last one when the series got shorter, and
+ * the start of the chart when its layers are no longer the same kinds. The
+ * swap says nothing by itself, and a redraw that reads the same -- a zoom, a
+ * resize, a new colour -- is not handed over at all.
+ */
+function rereadPlotlyChart(gd: HTMLElement): void {
+  const binding = plotlyBindings.get(gd);
+  if (!binding)
+    return;
+
+  if (!isPlotlyDrawingStanding(gd, binding)) {
+    releasePlotlyChart(gd);
+    forgetPlotlyExamination(gd);
+    // Bound again at once where plotly has drawn a new layer; a chart that
+    // is gone has none, and is left alone.
+    if (gd.isConnected)
+      initPlotlyChart(gd);
+    return;
+  }
+
+  // A zoom or a pan keeps the traces and points plotly computed, and so
+  // everything MAIDR reads.
+  if (!claimPlotlyExamination(gd))
+    return;
+
+  const maidrData = extractPlotlyData(gd);
+  if (!maidrData) {
+    // The chart no longer draws anything MAIDR reads. Left bound, it would
+    // go on announcing what it used to draw.
+    releasePlotlyChart(gd);
+    return;
+  }
+
+  const reading: Maidr = { ...maidrData, live: true };
+  const read = JSON.stringify(reading);
+  if (read === binding.read)
+    return;
+  binding.read = read;
+
+  // A chart redrawn before MAIDR finished mounting on it has no instance to
+  // hand the reading to yet. Nobody is inside it, so it is mounted afresh.
+  if (liveDataManager.getData(reading.id) === undefined) {
+    initMaidrOnElement(reading, binding.svg);
+    return;
+  }
+  liveDataManager.setData(reading);
 }
 
 /**
@@ -307,7 +472,10 @@ function observeForPlotlyDivs(): void {
     return;
 
   plotlyDivObserver = new MutationObserver(() => {
-    // Charts MAIDR bound are done with; every other one is offered to
+    releaseRemovedPlotlyCharts();
+
+    // A chart MAIDR bound is read again when plotly draws it again (see
+    // `rereadPlotlyChart`); every other one is offered to
     // `initPlotlyChart`, which decides from the traces it holds now.
     const divs = document.querySelectorAll<HTMLElement>(
       '.js-plotly-plot:not([data-maidr-auto])',

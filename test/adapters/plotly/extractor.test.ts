@@ -99,6 +99,38 @@ const TWO_BY_TWO_RECTS = [
 ];
 
 describe('plotly extractor', () => {
+  describe('the figure id', () => {
+    const BARS = {
+      traces: [{ type: 'bar', x: ['a', 'b'], y: [1, 2] }],
+      layout: { xaxis: { domain: [0, 1] as [number, number] }, yaxis: { domain: [0, 1] as [number, number] } },
+    };
+
+    it('reads a graph div with no id under the same id every time', () => {
+      // A chart is read again after each redraw, and the later readings go to
+      // the instance mounted under the first one's id.
+      const gd = createGraphDiv({ ...BARS, id: '' });
+      const other = createGraphDiv({ ...BARS, id: '' });
+
+      const first = extractPlotlyData(gd)!.id;
+      gd._fullData = [{ type: 'bar', x: ['a', 'b'], y: [3, 4] }];
+      const second = extractPlotlyData(gd)!.id;
+
+      expect(first).toMatch(/^plotly-maidr-\d+$/);
+      expect(second).toBe(first);
+      expect(extractPlotlyData(other)!.id).not.toBe(first);
+    });
+
+    it('keeps the id a chart was first read under when the page renames its element', () => {
+      const gd = createGraphDiv({ ...BARS, id: 'sales' });
+
+      const first = extractPlotlyData(gd)!.id;
+      gd.id = 'renamed';
+
+      expect(first).toBe('sales');
+      expect(extractPlotlyData(gd)!.id).toBe('sales');
+    });
+  });
+
   describe('single-panel behavior (unchanged)', () => {
     it('emits a 1x1 grid without a subplot selector for a plain bar chart', () => {
       const gd = createGraphDiv({
@@ -315,7 +347,7 @@ describe('plotly extractor', () => {
       const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
       const gd = createGraphDiv({
         traces: [{ type: 'scatter3d', y: [1, 2, 3] }],
-        layout: { xaxis: { domain: [0, 1] }, yaxis: { domain: [0, 1] } },
+        layout: { xaxis: { domain: [0, 1] as [number, number] }, yaxis: { domain: [0, 1] as [number, number] } },
       });
 
       try {
@@ -4511,7 +4543,7 @@ describe('plotly extractor', () => {
           x: ['Chicago', 'Chicago', 'Boston'],
           y: [21, 19, 17],
         }],
-        layout: { xaxis: { domain: [0, 1] }, yaxis: { domain: [0, 1] } },
+        layout: { xaxis: { domain: [0, 1] as [number, number] }, yaxis: { domain: [0, 1] as [number, number] } },
       });
 
       // Still a scatter — and a scatter of labels has no numeric coordinates
@@ -4534,7 +4566,7 @@ describe('plotly extractor', () => {
           name: 'Terms',
           ...overrides,
         }],
-        layout: { xaxis: { domain: [0, 1] }, yaxis: { domain: [0, 1] } },
+        layout: { xaxis: { domain: [0, 1] as [number, number] }, yaxis: { domain: [0, 1] as [number, number] } },
       });
       const maidr = extractPlotlyData(gd);
       expect(maidr).not.toBeNull();
@@ -4577,7 +4609,7 @@ describe('plotly extractor', () => {
           text: ['a', 'b'],
           textfont: { size: 12 },
         }],
-        layout: { xaxis: { domain: [0, 1] }, yaxis: { domain: [0, 1] } },
+        layout: { xaxis: { domain: [0, 1] as [number, number] }, yaxis: { domain: [0, 1] as [number, number] } },
       });
 
       expect(extractPlotlyData(gd)!.subplots[0][0].layers[0].type)
@@ -5503,7 +5535,7 @@ describe('plotly extractor', () => {
     function fanGd(traces: PlotlyTrace[]): PlotlyGraphDiv {
       return createGraphDiv({
         traces,
-        layout: { xaxis: { domain: [0, 1] }, yaxis: { domain: [0, 1] } },
+        layout: { xaxis: { domain: [0, 1] as [number, number] }, yaxis: { domain: [0, 1] as [number, number] } },
         bgRects: [{ x: 0, y: 0 }],
       });
     }

@@ -81,6 +81,33 @@ import { boxPartSelector, splitBoxes } from './split';
 // Monotonic counter for generating unique IDs when the graph div has no id.
 let plotlyIdCounter = 0;
 
+/**
+ * The id each chart was first read under.
+ *
+ * A chart is read again each time plotly redraws it, and the later readings
+ * are handed to the instance mounted under the first one's id. The subplot
+ * selectors carry the id as well, and name groups the first reading put in
+ * the drawing. A graph div with no id of its own would otherwise be numbered
+ * afresh on every reading.
+ */
+const figureIds = new WeakMap<PlotlyGraphDiv, string>();
+
+/**
+ * The id a chart is read under: the graph div's own when it has one, a
+ * numbered one otherwise, and the same one on every later reading.
+ *
+ * @param gd - The plotly graph div.
+ * @returns The id.
+ */
+function figureIdOf(gd: PlotlyGraphDiv): string {
+  let id = figureIds.get(gd);
+  if (id === undefined) {
+    id = gd.id || `plotly-maidr-${++plotlyIdCounter}`;
+    figureIds.set(gd, id);
+  }
+  return id;
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -105,7 +132,7 @@ export function extractPlotlyData(element: HTMLElement): Maidr | null {
     return null;
   }
 
-  const id = gd.id || `plotly-maidr-${++plotlyIdCounter}`;
+  const id = figureIdOf(gd);
   const title = extractTitle(fullLayout);
 
   // Group traces by subplot (xaxis + yaxis combination).

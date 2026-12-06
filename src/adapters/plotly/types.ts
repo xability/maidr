@@ -14,6 +14,14 @@ export interface PlotlyGraphDiv extends HTMLElement {
    * map's outlines fetched over the network; emptied once they settle.
    */
   _promises?: Promise<unknown>[];
+  /**
+   * Plotly's own emitter, which it hangs on the graph div when it first
+   * draws into it and takes off again in `Plotly.purge`. Its events are not
+   * DOM events.
+   */
+  on?: (event: string, listener: () => void) => unknown;
+  /** Takes a listener off plotly's emitter; gone after `Plotly.purge`. */
+  removeListener?: (event: string, listener: () => void) => unknown;
 }
 
 export interface PlotlyTrace {
