@@ -120,7 +120,8 @@ export function buildCandlestickLayer(root: Element, config: D3CandlestickConfig
     const volumeVal = resolveAccessorOptional<number>(datum, volumeAccessor, index);
 
     return {
-      value: resolveAccessor<string>(datum, valueAccessor, index),
+      // A Date is carried as it is; `readDatePositions` writes its instant.
+      value: resolveAccessor<string | Date>(datum, valueAccessor, index) as string,
       open: openVal,
       high: highVal,
       low: lowVal,

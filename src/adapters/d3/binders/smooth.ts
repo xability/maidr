@@ -113,7 +113,8 @@ export function buildSmoothLayer(root: Element, config: D3SmoothConfig, panel?: 
       throw buildNoDatumError(selector, index);
     }
     return {
-      x: resolveAccessor<number>(datum, xAccessor, index),
+      // A Date is carried as it is; `readDatePositions` makes it an instant.
+      x: resolveAccessor<number | Date>(datum, xAccessor, index) as number,
       y: resolveAccessor<number>(datum, yAccessor, index),
       svg_x: resolveAccessor<number>(datum, svgXAccessor, index),
       svg_y: resolveAccessor<number>(datum, svgYAccessor, index),

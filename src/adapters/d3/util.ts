@@ -9,6 +9,8 @@
 
 import type { AxisConfig, AxisFormat, Maidr, MaidrLayer } from '../../type/grammar';
 import type { D3AxisInput, D3BinderConfig, D3BinderResult, D3BuiltLayer, DataAccessor } from './types';
+import { readTimesOfDay } from '../shared/timeOfDay';
+import { readDatePositions } from './dates';
 
 /**
  * Interface for DOM elements with D3's `__data__` property.
@@ -440,17 +442,20 @@ export function finalizeChart(
   }
 
   const { id = generateId(), title, subtitle, caption, autoApply } = config;
-  const layers = built.map(one => one.layer);
   const legend = built.flatMap(one => one.legend ?? []);
+  // An axis of `Date`s is read as dates, and dates less than a day apart are
+  // told apart by their time of day.
+  const subplots = readTimesOfDay([[{
+    ...(legend.length > 0 ? { legend } : {}),
+    layers: built.map(one => readDatePositions(one.layer)),
+  }]]);
+  const layers = subplots[0][0].layers;
   const maidr: Maidr = {
     id,
     title,
     subtitle,
     caption,
-    subplots: [[{
-      ...(legend.length > 0 ? { legend } : {}),
-      layers,
-    }]],
+    subplots,
   };
   applyMaidrData(svg, maidr, autoApply);
   return { maidr, layer: layers[0], layers };

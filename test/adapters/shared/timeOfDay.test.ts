@@ -199,6 +199,22 @@ describe('a date axis whose points are less than a day apart', () => {
     expect(formatOf(box(Orientation.HORIZONTAL), 'y')).toBe(DATE);
   });
 
+  it('reads a candle\'s place in time from its value', () => {
+    // Hourly candles were all announced as their day.
+    const candles = (times: (number | string)[]): MaidrLayer => ({
+      id: '0',
+      type: TraceType.CANDLESTICK,
+      axes: { x: { label: 'Time', format: DATE }, y: { label: 'Price', format: DATE } },
+      data: times.map(value => ({ value, open: 1, high: 2, low: 0, close: 1, volume: 0, trend: 'Bull' as const })),
+    } as unknown as MaidrLayer);
+
+    expect(formatOf(candles([MIDNIGHT + 9 * HOUR, MIDNIGHT + 10 * HOUR]))?.dateOptions).toMatchObject({ hour: 'numeric' });
+    expect(formatOf(candles([new Date(MIDNIGHT + 9 * HOUR).toISOString(), new Date(MIDNIGHT + 10 * HOUR).toISOString()]))?.dateOptions)
+      .toMatchObject({ hour: 'numeric' });
+    expect(formatOf(candles([MIDNIGHT, MIDNIGHT + DAY]))).toBe(DATE);
+    expect(formatOf(candles([MIDNIGHT + 9 * HOUR, MIDNIGHT + 10 * HOUR]), 'y')).toBe(DATE);
+  });
+
   it('reads instants written as date strings, as the format itself does', () => {
     // Chart.js names a point by its label when it has one, and a time
     // scale's labels are often ISO strings.

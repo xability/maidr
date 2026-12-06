@@ -134,7 +134,7 @@ function drawnBins(bins: ReadBin[], selector: string): ReadBin[] {
  * @throws Error when the x value is not a number a bin could be placed at
  */
 function zeroWidthBinEdge(
-  xValue: string | number,
+  xValue: string | number | Date,
   datum: unknown,
   index: number,
   selector: string,
@@ -195,15 +195,17 @@ export function buildHistogramLayer(root: Element, config: D3HistogramConfig, pa
 
     // For D3 bin data, the datum is typically an array with x0/x1 properties.
     // The "y" value is usually the array length (count of items in the bin).
-    const xValue = resolveAccessor<string | number>(datum, xAccessor, index);
+    const xValue = resolveAccessor<string | number | Date>(datum, xAccessor, index);
     const yValue = resolveAccessor<number | string>(datum, yAccessor, index);
 
+    // `d3.bin()` over Dates gives Date edges. They are carried as they are,
+    // and `readDatePositions` makes them instants once the layer is built.
     const statedMin = userSetXMin
-      ? resolveAccessor<number>(datum, xMinAccessor, index)
-      : resolveAccessorOptional<number>(datum, xMinAccessor, index);
+      ? resolveAccessor<number | Date>(datum, xMinAccessor, index)
+      : resolveAccessorOptional<number | Date>(datum, xMinAccessor, index);
     const statedMax = userSetXMax
-      ? resolveAccessor<number>(datum, xMaxAccessor, index)
-      : resolveAccessorOptional<number>(datum, xMaxAccessor, index);
+      ? resolveAccessor<number | Date>(datum, xMaxAccessor, index)
+      : resolveAccessorOptional<number | Date>(datum, xMaxAccessor, index);
     const xMin = statedMin ?? zeroWidthBinEdge(xValue, datum, index, selector);
     const xMax = statedMax ?? zeroWidthBinEdge(xValue, datum, index, selector);
 
@@ -216,14 +218,15 @@ export function buildHistogramLayer(root: Element, config: D3HistogramConfig, pa
       element,
       index,
       point: {
-        x: xValue,
+        x: xValue as string | number,
         y: yValue,
-        xMin,
-        xMax,
+        xMin: xMin as number,
+        xMax: xMax as number,
         yMin,
         yMax,
       },
-      zeroWide: statedMin !== undefined && statedMax !== undefined && xMin === xMax,
+      // Two Dates are equal edges when they name the same instant.
+      zeroWide: statedMin !== undefined && statedMax !== undefined && Number(xMin) === Number(xMax),
     };
   });
   const read = drawnBins(bins, selector);

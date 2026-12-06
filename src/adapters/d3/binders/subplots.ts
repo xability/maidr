@@ -35,6 +35,8 @@ import type {
   DataAccessor,
 } from '../types';
 import { TraceType } from '../../../type/grammar';
+import { readTimesOfDay } from '../../shared/timeOfDay';
+import { readDatePositions } from '../dates';
 import { ensureContainerId, PANEL_ATTRIBUTE } from '../selectors';
 import { applyMaidrData, generateId, getD3Datum, isMaidrOwned, resolveAccessorOptional } from '../util';
 import { buildAreaLayer } from './area';
@@ -210,7 +212,6 @@ function buildPanelGrid(
   const containerId = ensureContainerId(container);
 
   let panelIndex = 0;
-  const layers: MaidrLayer[] = [];
   const subplots: MaidrSubplot[][] = grid.map(row => row.map((cell) => {
     const index = panelIndex++;
     cell.panelEl.setAttribute(PANEL_ATTRIBUTE, String(index));
@@ -227,7 +228,6 @@ function buildPanelGrid(
     // The FIRST layer's title is the panel's display name in the core's
     // subplot navigation summaries — there is no subplot-level title field.
     built.layer.title = titleFor(cell.panelEl, index, built.layer.title);
-    layers.push(built.layer);
 
     // Deliberately NO subplot-level `selector`: the core deep-clones whatever
     // it matches into a hidden copy, and for a stamped panel that clone would
@@ -238,13 +238,15 @@ function buildPanelGrid(
     // convention the known-good examples/facet_barplot.html uses.
     return {
       ...(built.legend && built.legend.length > 0 ? { legend: built.legend } : {}),
-      layers: [built.layer],
+      layers: [readDatePositions(built.layer)],
     };
   }));
 
   stampAxesIdsIfClean(grid.flat().map(cell => cell.panelEl), containerId);
 
-  return { subplots, layers };
+  // Dates less than a day apart are told apart by their time of day.
+  const read = readTimesOfDay(subplots);
+  return { subplots: read, layers: read.flat().flatMap(subplot => subplot.layers) };
 }
 
 /** Dispatches a panel cell to the matching per-type extraction core. */

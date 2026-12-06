@@ -5,10 +5,11 @@
  * the MAIDR JSON schema for accessible heatmap interaction.
  */
 
-import type { HeatmapData, MaidrLayer } from '../../../type/grammar';
+import type { AxisConfig, HeatmapData, MaidrLayer } from '../../../type/grammar';
 import type { D3PanelScope } from '../selectors';
 import type { D3BinderResult, D3BuiltLayer, D3HeatmapConfig } from '../types';
 import { TraceType } from '../../../type/grammar';
+import { asDateAxis, isInstant } from '../dates';
 import { scopeSelector, stampOrderedSelectors } from '../selectors';
 import { buildAxes, buildNoDatumError, buildNoElementsError, finalizeSingleChart, generateId, inferAccessor, queryD3Elements, resolveAccessor } from '../util';
 
@@ -119,6 +120,38 @@ function orderedCategories(appearance: string[], declared?: string[]): string[] 
   return ordered.length === appearance.length ? ordered : appearance;
 }
 
+/**
+ * How one axis's values are written as the labels a heatmap names its cells
+ * by.
+ *
+ * A grid over days is drawn on a band scale of `Date`s, and `String` of one is
+ * its `toString()`: "Mon Jan 15 2024 00:00:00 GMT-0600 (Central Standard
+ * Time)". Where every value on the axis is a `Date`, each is written as its
+ * ISO instant instead, which a date format on the axis reads as the day, and
+ * the time of day, it is drawn at. So are epoch milliseconds on an axis the
+ * chart declares a date format for: written as digits, a date format could
+ * not read them.
+ *
+ * @param values - What the axis's accessor returned for each cell
+ * @param axis - The axis as the chart declared it
+ * @returns Whether the axis holds dates, and how to write a value of it
+ */
+function labelsOf(values: unknown[], axis: AxisConfig | undefined): { dated: boolean; label: (value: unknown) => string } {
+  if (values.length > 0 && values.every(isInstant)) {
+    return { dated: true, label: value => (isInstant(value) ? value.toISOString() : String(value)) };
+  }
+  const declaredDates = axis?.format?.type === 'date';
+  if (declaredDates && values.length > 0 && values.every(isEpoch)) {
+    return { dated: false, label: value => (isEpoch(value) ? new Date(value).toISOString() : String(value)) };
+  }
+  return { dated: false, label: value => String(value) };
+}
+
+/** Whether a value is a number of milliseconds a `Date` can hold. */
+function isEpoch(value: unknown): value is number {
+  return typeof value === 'number' && !Number.isNaN(new Date(value).getTime());
+}
+
 export function buildHeatmapLayer(root: Element, config: D3HeatmapConfig, panel?: D3PanelScope): D3BuiltLayer {
   const {
     title,
@@ -159,17 +192,25 @@ export function buildHeatmapLayer(root: Element, config: D3HeatmapConfig, panel?
   );
 
   // Extract raw cell data
-  const cells: { x: string; y: string; value: number; element: Element }[] = elements.map(({ element, datum, index }) => {
+  const read = elements.map(({ element, datum, index }) => {
     if (datum === undefined || datum === null) {
       throw buildNoDatumError(selector, index);
     }
     return {
-      x: String(resolveAccessor<string>(datum, xAccessor, index)),
-      y: String(resolveAccessor<string>(datum, yAccessor, index)),
+      x: resolveAccessor<unknown>(datum, xAccessor, index),
+      y: resolveAccessor<unknown>(datum, yAccessor, index),
       value: resolveAccessor<number>(datum, valueAccessor, index),
       element,
     };
   });
+  const declared = buildAxes(axes, format);
+  const columns = labelsOf(read.map(cell => cell.x), declared?.x);
+  const rows = labelsOf(read.map(cell => cell.y), declared?.y);
+  const cells: { x: string; y: string; value: number; element: Element }[] = read.map(cell => ({
+    ...cell,
+    x: columns.label(cell.x),
+    y: rows.label(cell.y),
+  }));
 
   // Build unique x and y labels (preserving order of appearance)
   const appearanceX: string[] = [];
@@ -193,8 +234,10 @@ export function buildHeatmapLayer(root: Element, config: D3HeatmapConfig, panel?
   // ascends is bottom-first, and for anything else is nobody's order in
   // particular. Unlike the library adapters there is no scale to consult here,
   // so the caller says: rows since #978, columns since #1013.
-  const yLabels = orderedCategories(appearanceY, yOrder);
-  const xLabels = orderedCategories(appearanceX, xOrder);
+  // A declared order is usually the band scale's domain, so on an axis of
+  // dates it names them as the cells do.
+  const yLabels = orderedCategories(appearanceY, yOrder?.map(rows.label));
+  const xLabels = orderedCategories(appearanceX, xOrder?.map(columns.label));
 
   // Build the 2D points grid using nested Maps to avoid key collisions
   const cellMap = new Map<string, Map<string, number>>();
@@ -266,7 +309,13 @@ export function buildHeatmapLayer(root: Element, config: D3HeatmapConfig, panel?
     type: TraceType.HEATMAP,
     title,
     selectors,
-    axes: buildAxes(axes, format),
+    axes: columns.dated || rows.dated
+      ? {
+          ...declared,
+          ...(columns.dated ? { x: asDateAxis(declared?.x) } : {}),
+          ...(rows.dated ? { y: asDateAxis(declared?.y) } : {}),
+        }
+      : declared,
     data,
     // Only meaningful for the fallback, where one selector still has to be
     // flattened: D3 joins rects row-major, while the model otherwise assumes

@@ -127,9 +127,9 @@ export interface D3BarConfig extends D3BinderConfig {
   /** CSS selector for the bar elements (e.g., `'rect.bar'`, `'rect'`, `'path'`). */
   selector: string;
   /** Accessor for the x-axis (category) value. @default 'x' */
-  x?: DataAccessor<string | number>;
+  x?: DataAccessor<string | number | Date>;
   /** Accessor for the y-axis (numeric) value. @default 'y' */
-  y?: DataAccessor<number | string>;
+  y?: DataAccessor<number | string | Date>;
   /** Chart orientation. @default Orientation.VERTICAL */
   orientation?: Orientation;
 }
@@ -149,7 +149,7 @@ export interface D3LineConfig extends D3BinderConfig {
    */
   pointSelector?: string;
   /** Accessor for the x-axis value of each point. @default 'x' */
-  x?: DataAccessor<number | string>;
+  x?: DataAccessor<number | string | Date>;
   /** Accessor for the y-axis value of each point. @default 'y' */
   y?: DataAccessor<number>;
   /** Accessor for the series/fill label. @default 'fill' */
@@ -252,9 +252,9 @@ export interface D3ScatterConfig extends D3BinderConfig {
   /** CSS selector for the point elements (e.g., `'circle'`, `'circle.dot'`). */
   selector: string;
   /** Accessor for the x-axis value. @default 'x' */
-  x?: DataAccessor<number>;
+  x?: DataAccessor<number | Date>;
   /** Accessor for the y-axis value. @default 'y' */
-  y?: DataAccessor<number>;
+  y?: DataAccessor<number | Date>;
 }
 
 /**
@@ -364,9 +364,9 @@ export interface D3HeatmapConfig extends D3BinderConfig {
   /** CSS selector for the cell elements (e.g., `'rect.cell'`, `'rect'`). */
   selector: string;
   /** Accessor for the x-axis category value. @default 'x' */
-  x?: DataAccessor<string>;
+  x?: DataAccessor<string | Date>;
   /** Accessor for the y-axis category value. @default 'y' */
-  y?: DataAccessor<string>;
+  y?: DataAccessor<string | Date>;
   /** Accessor for the cell value. @default 'value' */
   value?: DataAccessor<number>;
   /**
@@ -387,7 +387,7 @@ export interface D3HeatmapConfig extends D3BinderConfig {
    * every row is declined in favour of appearance order rather than dropping a
    * row the chart draws.
    */
-  yOrder?: string[];
+  yOrder?: (string | Date)[];
 
   /**
    * The column labels in the order the chart draws them, left first —
@@ -405,7 +405,7 @@ export interface D3HeatmapConfig extends D3BinderConfig {
    * every column is declined in favour of appearance order rather than
    * dropping a column the chart draws.
    */
-  xOrder?: string[];
+  xOrder?: (string | Date)[];
 }
 
 /**
@@ -511,13 +511,13 @@ export interface D3HistogramConfig extends D3BinderConfig {
   /** CSS selector for the histogram bar elements (e.g., `'rect.bar'`, `'rect'`). */
   selector: string;
   /** Accessor for the x-axis (bin label) value. @default 'x' */
-  x?: DataAccessor<string | number>;
+  x?: DataAccessor<string | number | Date>;
   /** Accessor for the y-axis (count/frequency) value. @default 'y' */
   y?: DataAccessor<number | string>;
   /** Accessor for bin min x value. @default 'x0' */
-  xMin?: DataAccessor<number>;
+  xMin?: DataAccessor<number | Date>;
   /** Accessor for bin max x value. @default 'x1' */
-  xMax?: DataAccessor<number>;
+  xMax?: DataAccessor<number | Date>;
   /** Accessor for bin min y value (typically 0). @default 0 */
   yMin?: DataAccessor<number>;
   /** Accessor for bin max y value. Defaults to the y accessor. */
@@ -542,7 +542,7 @@ export interface D3CandlestickConfig extends D3BinderConfig {
    */
   wickSelector?: string;
   /** Accessor for the label/date value. @default 'value' */
-  value?: DataAccessor<string>;
+  value?: DataAccessor<string | Date>;
   /** Accessor for the open price. @default 'open' */
   open?: DataAccessor<number>;
   /** Accessor for the high price. @default 'high' */
@@ -624,7 +624,7 @@ export interface D3SegmentedConfig extends D3BinderConfig {
    */
   orientation?: Orientation;
   /** Accessor for the x-axis (category) value. @default 'x' */
-  x?: DataAccessor<string | number>;
+  x?: DataAccessor<string | number | Date>;
   /** Accessor for the y-axis (numeric) value. @default 'y' */
   y?: DataAccessor<number | string>;
   /** Accessor for the fill/group identifier. @default 'fill' */
@@ -1060,7 +1060,7 @@ export interface D3SmoothConfig extends D3BinderConfig {
   /** CSS selector for the smooth curve point elements (e.g., `'circle.smooth'`). */
   selector: string;
   /** Accessor for the x-axis data value. @default 'x' */
-  x?: DataAccessor<number>;
+  x?: DataAccessor<number | Date>;
   /** Accessor for the y-axis data value. @default 'y' */
   y?: DataAccessor<number>;
   /** Accessor for the SVG x coordinate. @default 'svg_x' */
@@ -1162,7 +1162,7 @@ export interface D3ErrorBarConfig extends D3BinderConfig {
   /** CSS selector for the per-estimate elements (e.g. `'g.estimate'`). */
   selector: string;
   /** Accessor for the x-axis (category) value. @default 'x' */
-  x?: DataAccessor<string | number>;
+  x?: DataAccessor<string | number | Date>;
   /**
    * Accessor for the estimate itself. @default 'y', falling back to `value`,
    * `mean`, `estimate`, or `median`.
@@ -1463,7 +1463,7 @@ export interface D3PercentileBandConfig extends D3BinderConfig {
   /** CSS selector for the median's line path. */
   selector: string;
   /** Accessor for the position. @default 'x' */
-  x?: DataAccessor<number | string>;
+  x?: DataAccessor<number | string | Date>;
   /** Accessor for the median. @default 'y' */
   y?: DataAccessor<number>;
   /** The bands, in any order. */
