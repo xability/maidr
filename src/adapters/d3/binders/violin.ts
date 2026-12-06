@@ -15,6 +15,7 @@ import { selectorPrefix } from '../selectors';
 import { buildAxes, buildNoDatumError, buildNoElementsError, finalizeChart, generateId, inferAccessor, queryD3Elements, resolveAccessorOptional } from '../util';
 import { boxLinePart } from './box';
 import { stampSeriesSelectors } from './line';
+import { violinEdges } from './violinOutline';
 
 /**
  * Binds a D3.js violin plot to MAIDR, generating the accessible data
@@ -124,6 +125,8 @@ function buildViolinKdeLayer(
 
   const data: ViolinKdePoint[][] = [];
   const curvePaths: (Element | null)[] = [];
+  // Violins whose outline could not be read off their path.
+  let unread = 0;
 
   for (const { element, datum, index } of violins) {
     if (datum === undefined || datum === null) {
@@ -142,16 +145,37 @@ function buildViolinKdeLayer(
       index,
     ) ?? `Violin ${index + 1}`;
 
-    data.push(bins.map((bin, binIndex) => ({
-      x: label,
-      y: Number(resolveAccessorOptional<number>(bin, valueAccessor, binIndex) ?? Number.NaN),
-      density: Number(resolveAccessorOptional<number>(bin, densityAccessor, binIndex) ?? Number.NaN),
-    })));
+    // Each sample at both edges of the violin, where the path says where they
+    // are drawn: the trace outlines a sample only at the coordinates it is
+    // sent, and folds the two points of one reading into one stop.
+    const edges = violinEdges(element, bins.length, orientation);
+    if (edges === null) {
+      unread++;
+    }
+    data.push(bins.flatMap((bin, binIndex) => {
+      const point: ViolinKdePoint = {
+        x: label,
+        y: Number(resolveAccessorOptional<number>(bin, valueAccessor, binIndex) ?? Number.NaN),
+        density: Number(resolveAccessorOptional<number>(bin, densityAccessor, binIndex) ?? Number.NaN),
+      };
+      return edges === null
+        ? [point]
+        : edges[binIndex].map(edge => ({ ...point, svg_x: edge.x, svg_y: edge.y }));
+    }));
     curvePaths.push(element);
   }
 
   if (data.length === 0) {
     throw buildNoElementsError(root, selector, 'violin path with KDE samples');
+  }
+  if (unread > 0) {
+    console.warn(
+      `[maidr/d3] ${unread} of the ${data.length} violins matched by "${selector}" `
+      + 'are announced but not outlined: the outline is read off a path `d3.area()` '
+      + 'draws through every KDE sample, one vertex per sample on each edge, with no '
+      + '`transform` of its own. A curve that passes through its points (linear, '
+      + 'Catmull-Rom, monotone, natural) is read; basis and step curves are not.',
+    );
   }
 
   const layer: MaidrLayer = {
