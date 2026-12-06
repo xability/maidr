@@ -1567,6 +1567,7 @@ function groupIntoHexbinRows(bins: HexbinBin[]): HexbinBin[][] {
  * distribution's row of the selector grid names its rectangles, so each stop
  * outlines its own box (see `boxenBoxSelectors`); the row is the
  * distribution's place in the data, which is its place in the chart's.
+ * Where a segment has no height, nothing is named, with a warning.
  * Otherwise no selector is generated, and a chart that wants a highlight
  * passes one as `selectorOverride`.
  */
@@ -1620,6 +1621,20 @@ function buildBoxenLayer(
   }
 
   const resolved = orientation ?? Orientation.VERTICAL;
+  // A segment of no height is drawn as no element by Recharts 3 and as an
+  // empty one by Recharts 2, so where one is, the boxes after it in its
+  // `<Bar>` cannot be named by their place: named anyway, a distribution
+  // took the next one's box there. No outline is better than another
+  // distribution's.
+  const flat = boxClassName === undefined || selectorOverride !== undefined
+    ? undefined
+    : points.find(point => hasFlatSegment(point));
+  if (flat !== undefined) {
+    console.warn(
+      `[MAIDR Recharts] boxen: "${flat.z}" has two ladder positions of one value, so one of its segments has no height, `
+      + 'and Recharts draws no box there to name. The boxes are not outlined.',
+    );
+  }
 
   return {
     id: '0',
@@ -1627,11 +1642,30 @@ function buildBoxenLayer(
     selectors: selectorOverride
       ?? (boxClassName === undefined
         ? getRechartsSelector(chartType, undefined, chartId, panelScope)
-        : boxenSelectors(boxClassName, outlierClassName, data, places, [lowerOutliersKey, upperOutliersKey], chartId, panelScope)),
+        : flat !== undefined
+          ? undefined
+          : boxenSelectors(boxClassName, outlierClassName, data, places, [lowerOutliersKey, upperOutliersKey], chartId, panelScope)),
     orientation: resolved,
     axes: barAxes(xLabel, yLabel, resolved === Orientation.HORIZONTAL),
     data: points,
   };
+}
+
+/**
+ * Whether a distribution's ladder has two neighbouring positions of one
+ * value, which stacked bars draw as a segment of no height.
+ *
+ * @param point - One distribution
+ * @returns True when a segment between its positions has no height
+ */
+function hasFlatSegment(point: BoxenPoint): boolean {
+  const outward = [...point.levels].sort((a, b) => a.p - b.p);
+  const positions = [
+    ...outward.map(level => level.lo),
+    point.median,
+    ...[...outward].reverse().map(level => level.hi),
+  ];
+  return positions.some((value, index) => index > 0 && value === positions[index - 1]);
 }
 
 /**
