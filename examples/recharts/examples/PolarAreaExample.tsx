@@ -25,6 +25,21 @@ export function PolarAreaExample(): JSX.Element {
         each wedge is panned to its position around the dial and a sweep goes
         out and comes back rather than running left to right.
       </p>
+      <p>
+        The reading starts at June, not January. The
+        {' '}
+        <code>&lt;Pie&gt;</code>
+        {' '}
+        below is left at Recharts&apos; default angles, which draw the wedges
+        counterclockwise from 3 o&apos;clock, so January is at 2 o&apos;clock
+        and June at 4 o&apos;clock. Right arrow moves clockwise round every
+        circle MAIDR reads. It starts at the first wedge clockwise from 3
+        o&apos;clock, June, and goes round to January. Drawing the wedges
+        clockwise from 12 o&apos;clock, with
+        {' '}
+        <code>startAngle=&#123;90&#125; endAngle=&#123;-270&#125;</code>
+        , would make the reading start at January.
+      </p>
       <MaidrRecharts
         id="coxcomb-example"
         title="Deaths by Month"
