@@ -128,3 +128,60 @@ describe('a scale that names rows the chart never drew', () => {
     expect(points).toHaveLength(3);
   });
 });
+
+describe('a matrix chart on the controller\'s own numeric scales', () => {
+  /**
+   * The heatmap data a matrix chart on number scales converts to.
+   * @param scales - The resolved scales, as Chart.js leaves them
+   * @param scales.x - The x scale
+   * @param scales.y - The y scale
+   * @param rows - The y values, in the order the points list them
+   * @returns The emitted data
+   */
+  function numericData(
+    scales: { x: Record<string, unknown>; y: Record<string, unknown> },
+    rows: number[] = [1, 2, 3],
+  ): HeatmapData {
+    const data = rows.flatMap(y => [{ x: 1, y, v: y * 10 + 1 }, { x: 2, y, v: y * 10 + 2 }]);
+    const chart = {
+      canvas: { id: 'matrix-chart' },
+      config: { type: 'matrix' },
+      data: { datasets: [{ type: 'matrix', data }] },
+      options: { scales },
+    } as unknown as ChartJsChart;
+    const layer = extractChartData(chart).maidr.subplots[0][0].layers[0];
+    if (!layer)
+      throw new Error('no layer emitted');
+    return layer.data as HeatmapData;
+  }
+
+  it('puts the smallest row first, because the default reversed y scale draws it at the top', () => {
+    // Measured on Chart.js 4.6.2 with chartjs-chart-matrix 2.1.1: with no
+    // scales declared, `scales.y` resolves to `{ type: 'linear', reverse:
+    // true }` and row 1 is drawn at the top. Turned over as a category axis
+    // is, the payload led with row 3 and ArrowUp moved down the page.
+    const { y, points } = numericData({ x: { type: 'linear', reverse: false }, y: { type: 'linear', reverse: true } });
+
+    expect(y).toEqual(['1', '2', '3']);
+    expect(points).toEqual([[11, 12], [21, 22], [31, 32]]);
+  });
+
+  it('puts the largest row first on an upright y scale', () => {
+    const { y } = numericData({ x: { type: 'linear' }, y: { type: 'linear', reverse: false } });
+
+    expect(y).toEqual(['3', '2', '1']);
+  });
+
+  it('orders the rows by value, not by the order the points list them', () => {
+    const { y } = numericData({ x: { type: 'linear' }, y: { type: 'linear', reverse: true } }, [2, 3, 1]);
+
+    expect(y).toEqual(['1', '2', '3']);
+  });
+
+  it('runs the columns from the largest on a reversed x scale', () => {
+    const { x, points } = numericData({ x: { type: 'linear', reverse: true }, y: { type: 'linear', reverse: true } });
+
+    expect(x).toEqual(['2', '1']);
+    expect(points[0]).toEqual([12, 11]);
+  });
+});

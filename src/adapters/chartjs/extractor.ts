@@ -3784,6 +3784,9 @@ function extractCandlestickLayers(
 // Heatmap / Matrix chart extraction (chartjs-chart-matrix plugin)
 // ---------------------------------------------------------------------------
 
+/** The Chart.js scales that place a position by its numeric value. */
+const NUMERIC_SCALES: ReadonlySet<string> = new Set(['linear', 'logarithmic', 'time', 'timeseries']);
+
 /**
  * The order an axis actually draws its categories in.
  *
@@ -3806,16 +3809,36 @@ function extractCandlestickLayers(
  * listed order is right precisely when it is absent, since an inferred domain
  * is* the order the points were listed in.
  *
+ * A **numeric** scale is another matter, and it is the matrix controller's
+ * own default: `x` linear, `y` linear with `reverse: true`. A number is drawn
+ * where its value puts it, not where it was listed, and a vertical number
+ * scale runs upward -- so `reverse` there puts the smallest value at the
+ * top, the opposite of what it does to a category scale. Measured on
+ * Chart.js 4.6.2 with `chartjs-chart-matrix` 2.1.1, a grid of rows `1, 2, 3`
+ * on the default scales drew row 1 at the top; read as a category axis, the
+ * reader started there and ArrowUp moved down the page. So a numeric scale
+ * whose positions are all numbers is ordered by value.
+ *
  * @param scale   - The resolved scale for this axis, if the chart has one
+ * @param axis    - Which axis it is: a number scale runs up on `y`
  * @param listed  - The categories in the order the points named them
  * @param present - Which of them the data actually filled
  * @returns The categories in drawn order
  */
 function drawnCategoryOrder(
-  scale: { labels?: unknown[]; reverse?: boolean } | undefined,
+  scale: { type?: string; labels?: unknown[]; reverse?: boolean } | undefined,
+  axis: 'x' | 'y',
   listed: string[],
   present: Set<string>,
 ): string[] {
+  const byValue = NUMERIC_SCALES.has(scale?.type ?? '') ? numericOrder(listed) : null;
+  if (byValue) {
+    // Ascending runs left to right on x and bottom to top on y; `reverse`
+    // turns either round. The payload runs left-first and top-first.
+    const ascendingFirst = (axis === 'x') !== (scale?.reverse === true);
+    return ascendingFirst ? byValue : byValue.reverse();
+  }
+
   const declared = (scale?.labels ?? listed).map(String);
   const drawn = scale?.reverse === true ? [...declared].reverse() : declared;
 
@@ -3825,6 +3848,22 @@ function drawnCategoryOrder(
   // is the safer answer.
   const filled = drawn.filter(label => present.has(label));
   return filled.length === listed.length ? filled : listed;
+}
+
+/**
+ * Labels sorted by the numbers they spell, smallest first.
+ *
+ * @param labels - The positions, as the points named them
+ * @returns The sorted labels, or null when one of them is not a number
+ */
+function numericOrder(labels: string[]): string[] | null {
+  const values = labels.map(label => (label.trim() === '' ? Number.NaN : Number(label)));
+  if (!values.every(Number.isFinite))
+    return null;
+  return labels
+    .map((label, index) => ({ label, value: values[index] }))
+    .sort((a, b) => a.value - b.value)
+    .map(entry => entry.label);
 }
 
 /**
@@ -4752,8 +4791,8 @@ function extractHeatmapLayers(
   //
   // The columns were left out when the rows were fixed (#974), which is the
   // argument for asking once here rather than at each axis.
-  const finalX = drawnCategoryOrder(chart.options.scales?.x, xLabels, xSet);
-  const finalY = drawnCategoryOrder(chart.options.scales?.y, yLabels, ySet);
+  const finalX = drawnCategoryOrder(chart.options.scales?.x, 'x', xLabels, xSet);
+  const finalY = drawnCategoryOrder(chart.options.scales?.y, 'y', yLabels, ySet);
 
   const points: number[][] = finalY.map(y =>
     finalX.map(x => valueMap.get(`${x}\0${y}`) ?? 0),
