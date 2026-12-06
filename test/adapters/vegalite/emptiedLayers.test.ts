@@ -27,6 +27,7 @@ const ROWS = [
 
 const DAY = { field: 'a', type: 'ordinal' };
 const PICKED = [{ filter: { param: 'pick', empty: false } }];
+const NO_ROWS = [{ filter: 'datum.b > 100' }];
 
 /** Bars of `b`, and a lollipop of `c` drawn for the picked bar alone. */
 const LAYERS = [
@@ -50,11 +51,12 @@ function mark(marktype: string, name: string, rows: Array<Record<string, unknown
  * A compiled view whose bars are drawn and whose lollipop is not.
  * @param prefix - What the layers' names begin with: `''` at the top level, `concat_0_` in a concat
  * @param picked - The rows the lollipop is drawn for
+ * @param bars - The rows the bars are drawn for
  * @returns The view
  */
-function view(prefix: string, picked: Array<Record<string, unknown>> = []): VegaView {
+function view(prefix: string, picked: Array<Record<string, unknown>> = [], bars = ROWS): VegaView {
   const marks = [
-    mark('rect', `${prefix}layer_0_marks`, ROWS),
+    mark('rect', `${prefix}layer_0_marks`, bars),
     mark('rule', `${prefix}layer_1_marks`, picked),
     mark('symbol', `${prefix}layer_2_marks`, picked),
   ];
@@ -73,6 +75,28 @@ function view(prefix: string, picked: Array<Record<string, unknown>> = []): Vega
     runAsync: async (): Promise<unknown> => undefined,
     scale: () => undefined,
     scenegraph: () => ({ root }),
+  } as unknown as VegaView;
+}
+
+/**
+ * A compiled view of a single bar mark drawn with no item, whose guessed
+ * `data_0` holds every row.
+ * @param name - The mark's name
+ * @returns The view
+ */
+function single(name: string): VegaView {
+  const drawn = mark('rect', name, []);
+  const datasets: Record<string, unknown[]> = { data_0: ROWS, source_0: ROWS, [name]: [] };
+  return {
+    data: (dataset: string) => {
+      if (!datasets[dataset])
+        throw new Error(`no dataset ${dataset}`);
+      return datasets[dataset];
+    },
+    container: () => null,
+    runAsync: async (): Promise<unknown> => undefined,
+    scale: () => undefined,
+    scenegraph: () => ({ root: { marktype: 'group', name: 'root', items: [{ items: [drawn] }] } }),
   } as unknown as VegaView;
 }
 
@@ -101,6 +125,27 @@ describe('layers a filter leaves nothing to draw', () => {
     const maidr = vegaLiteToMaidr({ data, hconcat: [child] } as VegaLiteSpec, view('concat_0_'));
 
     expect(types(maidr)).toEqual(['bar']);
+  });
+
+  it('leave a chart of one such layer with none, as an unsupported chart is', () => {
+    const one = { data: { values: ROWS }, layer: [{ transform: NO_ROWS, mark: 'bar', encoding: { x: DAY, y: { field: 'b', type: 'quantitative' } } }] };
+
+    const maidr = vegaLiteToMaidr(one as VegaLiteSpec, single('layer_0_marks'));
+
+    // Before: a bar layer of every row, which the page does not draw. The
+    // binding skips a chart of no layers, with a console warning.
+    expect(maidr.subplots).toEqual([[{ layers: [] }]]);
+  });
+
+  it('leave a chart all of whose layers draw nothing with none', () => {
+    expect(vegaLiteToMaidr(spec as VegaLiteSpec, view('', [], [])).subplots).toEqual([[{ layers: [] }]]);
+  });
+
+  it('leave a single view whose filter keeps every row out with none', () => {
+    const unit = { data: { values: ROWS }, transform: NO_ROWS, mark: 'bar', encoding: { x: DAY, y: { field: 'b', type: 'quantitative' } } };
+
+    // Before: a bar layer of every row.
+    expect(vegaLiteToMaidr(unit as VegaLiteSpec, single('marks')).subplots).toEqual([[{ layers: [] }]]);
   });
 
   it('are read once they draw something', () => {

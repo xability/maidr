@@ -192,8 +192,12 @@ export function vegaLiteToMaidr(
   }
 
   // Single view. One drawn with a path overlay is a layer of it, named as
-  // the top level is, its path keeping the view's name (`markViews`).
-  const layer = convertLayerSpec(spec, 0, view, undefined, false, domOrder, { view: name, scopes: unitScopes(name, '', []) });
+  // the top level is, its path keeping the view's name (`markViews`). One
+  // whose marks are drawn with no item, every row filtered out, has nothing
+  // to read, as a layer of a layered spec has none (`convertLayers`).
+  const drawsNothing = view !== undefined
+    && markViews(spec, name).some(unit => drawnMarkRows(view, unit, { view: name, scopes: [name], path: [] })?.length === 0);
+  const layer = drawsNothing ? null : convertLayerSpec(spec, 0, view, undefined, false, domOrder, { view: name, scopes: unitScopes(name, '', []) });
   if (!layer) {
     return buildMaidr(id, title, subtitle, caption, [[{ layers: [] }]]);
   }
