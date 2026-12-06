@@ -4013,7 +4013,9 @@ function expressionTest(expression: string, made: ReadonlySet<string>): RowTest 
  *
  * Applied as Vega-Lite compiles each: `equal` and `oneOf` by strict
  * equality, `lt`, `lte`, `gt`, `gte` and `range` (bounds included, `null`
- * open) on numbers, `valid` as not `null` and a number.
+ * open) by JavaScript's comparison, whatever the row holds, as Vega's
+ * expressions compare (a bound must be a number), and `valid` as Vega's
+ * `isValid(v) && isFinite(+v)`.
  *
  * @param predicate - The filter
  * @param made - The fields transforms above it make
@@ -4070,11 +4072,18 @@ function predicateTest(predicate: unknown, made: ReadonlySet<string>, parsed: Re
     case 'range': {
       if (!Array.isArray(bound) || bound.length !== 2 || !bound.every(end => end === null || isNumber(end)))
         return undefined;
-      const [low, high] = bound as Array<number | null>;
+      // `inrange` when both ends are given, which takes them in either order.
+      const [first, second] = bound as Array<number | null>;
+      const [low, high] = first !== null && second !== null && first > second ? [second, first] : [first, second];
       return row => (low === null || (value(row) as number) >= low) && (high === null || (value(row) as number) <= high);
     }
     case 'valid': {
-      const valid = (row: Record<string, unknown>): boolean => value(row) !== null && !Number.isNaN(Number(value(row)));
+      // `isValid(v) && isFinite(+v)`: not null or undefined, and a finite
+      // number once coerced (so not NaN): '' is valid, Infinity is not.
+      const valid = (row: Record<string, unknown>): boolean => {
+        const v = value(row);
+        return v != null && Number.isFinite(Number(v));
+      };
       return typeof bound === 'boolean' ? row => valid(row) === bound : undefined;
     }
     default:

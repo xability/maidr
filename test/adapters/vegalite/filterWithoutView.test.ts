@@ -91,10 +91,19 @@ describe('a vega-lite spec with a filter converted without a view', () => {
     expect(categoriesOf(filtered(filter))).toEqual([kept]);
   });
 
-  it('counts empty text as valid, as Vega\'s isNaN does', () => {
-    const maidr = vegaLiteToMaidr({ data: { values: [{ c: 'e', w: '' }, { c: 'n', w: null }, { c: 's', w: 'text' }] }, transform: [{ filter: { field: 'w', valid: true } }], ...BARS } as unknown as VegaLiteSpec);
+  it('reads valid as Vega-Lite compiles it, isValid and isFinite', () => {
+    const values = [{ c: 'e', w: '' }, { c: 'n', w: null }, { c: 's', w: 'text' }, { c: 'i', w: Infinity }, { c: 'u' }, { c: 'k', w: 2 }];
+    const maidr = vegaLiteToMaidr({ data: { values }, transform: [{ filter: { field: 'w', valid: true } }], ...BARS } as unknown as VegaLiteSpec);
 
-    expect(categoriesOf(maidr)).toEqual([['e']]);
+    expect(categoriesOf(maidr)).toEqual([['e', 'k']]);
+  });
+
+  it('takes a range written high end first, as inrange does', () => {
+    expect(categoriesOf(filtered({ field: 'w', range: [4, 1] }))).toEqual([['x', 'y']]);
+  });
+
+  it('compares loosely where the expression does', () => {
+    expect(categoriesOf(filtered('datum.w == \'4\''))).toEqual([['y']]);
   });
 
   it('does not apply an expression Vega would not read, written in capitals', () => {
