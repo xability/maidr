@@ -45,6 +45,9 @@ function keysOf(layer: MaidrLayer, axis: 'x' | 'y'): readonly string[] {
       return [`${axis}Min`, `${axis}Max`];
     case TraceType.BOX:
       return (layer.orientation === Orientation.HORIZONTAL ? 'x' : 'y') === axis ? BOX_KEYS : [];
+    // A candle's place on the time axis is its `value`.
+    case TraceType.CANDLESTICK:
+      return axis === 'x' ? ['value'] : [];
     default:
       return [axis];
   }
