@@ -186,6 +186,23 @@ describe('a vega-lite scatter coloured by a field', () => {
       expect(warn.mock.calls.filter(([message]) => String(message).includes('without an outline'))).toHaveLength(1);
     });
 
+    it('names no places when a position is a field a calculate adds, which the spec\'s rows do not hold', () => {
+      warn.mockClear();
+      // Null for the rows of 5 or less, which Vega then leaves undrawn.
+      const spec = {
+        ...scatter(SPECIES),
+        transform: [{ calculate: 'datum.length > 5 ? datum.length : null', as: 'long' }],
+        encoding: { ...POINTS.encoding, x: { field: 'long', type: 'quantitative' } },
+      };
+
+      const layers = layersOf(vegaLiteToMaidr(spec as VegaLiteSpec));
+
+      // Without a view the calculate is not run: no row holds the position,
+      // so which ones Vega draws cannot be known from them.
+      expect(layers.map(layer => layer.selectors)).toEqual(layers.map(() => undefined));
+      expect(warn.mock.calls.filter(([message]) => String(message).includes('without an outline'))).toHaveLength(1);
+    });
+
     it('names places through a transform that only adds a field', () => {
       warn.mockClear();
 
