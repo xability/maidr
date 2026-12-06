@@ -203,6 +203,8 @@ describe('a vega-lite spec converted without a view under a transform that resha
     ['density', { transform: [{ density: 'a' }], mark: 'area', encoding: { x: { field: 'value', type: 'quantitative' }, y: { field: 'density', type: 'quantitative' } } }],
     // 0, 0, 0 for the 1 and 6 drawn.
     ['pivot', { transform: [{ pivot: 'g', value: 'a', groupby: ['c'] }], mark: 'bar', encoding: { x: C, y: { field: 'p', type: 'quantitative' } } }],
+    // All three bars, for the two a sample of 2 draws.
+    ['sample', { transform: [{ sample: 2 }], mark: 'bar', encoding: { x: C, y: { field: 'a', type: 'quantitative' } } }],
     // One point a line, for the two drawn with the imputed 0.
     ['impute', { transform: [{ impute: 'a', key: 'c', groupby: ['g'], value: 0 }], mark: 'line', encoding: { x: C, y: { field: 'a', type: 'quantitative' }, color: { field: 'g', type: 'nominal' } } }],
   ])('does not read a layer drawn after a %s', (kind, spec) => {
@@ -210,6 +212,13 @@ describe('a vega-lite spec converted without a view under a transform that resha
 
     expect(layersOf(maidr).flatMap(pointsOf)).toEqual([]);
     expect(warn.mock.calls.filter(([message]) => String(message).includes(`a "${kind}"`))).toHaveLength(1);
+  });
+
+  it('reads a sample that keeps every row, as it is drawn', () => {
+    const maidr = vegaLiteToMaidr({ data: { values: BY_GROUP }, transform: [{ sample: 10 }], mark: 'bar', encoding: { x: C, y: { field: 'a', type: 'quantitative' } } } as unknown as VegaLiteSpec);
+
+    expect(valuesOf(maidr)).toEqual([[1, 4, 6]]);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -3868,16 +3868,24 @@ function writtenFields(step: VegaLiteTransform): string[] {
  * with. A `filter` keeps or drops rows and writes no field, so it is not
  * counted here.
  *
+ * A `sample` of at least as many rows as the spec holds keeps them all, and
+ * is read as main read it.
+ *
  * @param encoding - The layer's encoding, merged with any parent's
  * @param transform - The transforms that made its rows, outermost first
+ * @param rowCount - How many rows the spec's inline values hold
  * @returns Each reason, as the warning names it: `"w2"`, or `a "fold"`
  */
 function calculatedChannelFields(
   encoding: VegaLiteEncoding,
   transform: readonly VegaLiteTransform[] | undefined,
+  rowCount = Number.POSITIVE_INFINITY,
 ): string[] {
   const steps = transform ?? [];
-  const reshaping = steps.flatMap(step => RESHAPING_TRANSFORMS.filter(kind => kind in step))
+  const keepsAll = (step: VegaLiteTransform): boolean =>
+    typeof step.sample === 'number' && step.sample >= rowCount;
+  const reshaping = steps.filter(step => !keepsAll(step))
+    .flatMap(step => RESHAPING_TRANSFORMS.filter(kind => kind in step))
     .map(kind => `a "${kind}"`);
   const written = new Set(steps.flatMap(writtenFields));
   const read = Object.entries(encoding)
@@ -3886,6 +3894,17 @@ function calculatedChannelFields(
     .filter((field): field is string => typeof field === 'string' && written.has(field))
     .map(field => `"${field}"`);
   return [...new Set([...read, ...reshaping])];
+}
+
+/**
+ * How many rows a spec's inline values hold.
+ *
+ * @param spec - The spec
+ * @returns The count, or infinity where the spec writes none
+ */
+function inlineRowCount(spec: VegaLiteSpec): number {
+  const values = (spec.data as { values?: unknown } | undefined)?.values;
+  return Array.isArray(values) ? values.length : Number.POSITIVE_INFINITY;
 }
 
 /**
@@ -3905,6 +3924,7 @@ function readsTransformedField(
   return spec !== undefined && calculatedChannelFields(
     { ...parent.encoding, ...spec.encoding },
     [...(parent.transform ?? []), ...(spec.transform ?? [])],
+    inlineRowCount(spec),
   ).length > 0;
 }
 
@@ -5902,7 +5922,7 @@ function convertLayerSpec(
   // values were all 0. Its layer is read with no rows instead, and left out
   // where it has siblings that read (`convertLayers`). Read before the rows
   // are, which can rename a channel's field.
-  const untransformed = view ? [] : calculatedChannelFields(encoding, transform);
+  const untransformed = view ? [] : calculatedChannelFields(encoding, transform, inlineRowCount(spec));
   if (untransformed.length > 0) {
     untransformed.forEach(field => uncalculatedFields.add(field));
     rowsOverride = [];
