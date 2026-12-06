@@ -8,7 +8,7 @@
  */
 
 import type { MuiChartProps } from '@adapters/mui-x-charts/types';
-import type { BarPoint, LinePoint, MaidrLayer, ScatterPoint, SegmentedPoint } from '@type/grammar';
+import type { BarPoint, HeatmapData, LinePoint, MaidrLayer, ScatterPoint, SegmentedPoint } from '@type/grammar';
 import type { ReactElement } from 'react';
 import {
   convertMuiChart,
@@ -405,6 +405,71 @@ describe('line charts', () => {
       expect(xs).toEqual(days.map(day => day.getTime()));
       expect(read(layer, 'x', xs)).toEqual(['1/15/2024', '1/16/2024', '1/17/2024']);
       expect(layer.axes?.y?.format).toBeUndefined();
+    });
+
+    it('reads a heatmap\'s dated labels as the days its axes draw them on', () => {
+      // In ISO form the columns read "2024-01-15T06:00:00.000Z" in Chicago and
+      // "2024-01-14T15:00:00.000Z" in Seoul, under the tick labelled Jan 15.
+      const [byColumn] = convertMuiChart('heatmap', {
+        xAxis: [{ data: days, label: 'Day' }],
+        yAxis: [{ data: ['am', 'pm'], label: 'Half' }],
+        series: [{ data: [[0, 0, 1], [1, 0, 2], [2, 1, 3]] }],
+      }, SCOPE).layers;
+      const [byRow] = convertMuiChart('heatmap', {
+        xAxis: [{ data: ['am', 'pm'] }],
+        yAxis: [{ data: days, reverse: true }],
+        series: [{ data: [[0, 0, 1], [1, 2, 2]] }],
+      }, SCOPE).layers;
+      const columns = (byColumn.data as HeatmapData).x;
+      const rows = (byRow.data as HeatmapData).y;
+
+      expect(columns).toEqual(days.map(day => day.getTime()));
+      expect(byColumn.axes).toEqual({ x: { label: 'Day', format: { type: 'date' } }, y: { label: 'Half' } });
+      expect(read(byColumn, 'x', columns)).toEqual(['1/15/2024', '1/16/2024', '1/17/2024']);
+      expect((byColumn.data as HeatmapData).y).toEqual(['am', 'pm']);
+
+      // The rows follow the drawn order, here turned round, and the other
+      // axis keeps its names.
+      expect(rows).toEqual([...days].reverse().map(day => day.getTime()));
+      expect(byRow.axes).toEqual({ y: { format: { type: 'date' } } });
+      expect(read(byRow, 'y', rows)).toEqual(['1/17/2024', '1/16/2024', '1/15/2024']);
+      expect((byRow.data as HeatmapData).x).toEqual(['am', 'pm']);
+    });
+
+    it('reads the time of day on a heatmap whose dated labels are hours apart', () => {
+      const maidr = convertMuiChartsToMaidr({ id: 'c' }, 'heatmap', {
+        xAxis: [{ data: hours }],
+        yAxis: [{ data: ['a'] }],
+        series: [{ data: [[0, 0, 1], [1, 0, 2], [2, 0, 3]] }],
+      }, SCOPE);
+      const layer = maidr.subplots[0][0].layers[0];
+
+      expect(read(layer, 'x', (layer.data as HeatmapData).x))
+        .toEqual(['1/15/2024, 9:00 AM', '1/15/2024, 10:00 AM', '1/15/2024, 11:00 AM']);
+    });
+
+    it('keeps a heatmap\'s labels as text through a formatter, among names and without dates', () => {
+      const cells = { series: [{ data: [[0, 0, 1], [1, 0, 2]] }] };
+      const [formatted] = convertMuiChart('heatmap', {
+        ...cells,
+        xAxis: [{ data: days.slice(0, 2), valueFormatter: (day: Date) => `day ${day.getDate()}` }],
+        yAxis: [{ data: ['a'] }],
+      }, SCOPE).layers;
+      const [mixed] = convertMuiChart('heatmap', {
+        ...cells,
+        xAxis: [{ data: [new Date(Date.UTC(2024, 0, 15)), 'later'] }],
+        yAxis: [{ data: ['a'] }],
+      }, SCOPE).layers;
+      const [numbered] = convertMuiChart('heatmap', cells, SCOPE).layers;
+
+      expect((formatted.data as HeatmapData).x).toEqual(['day 15', 'day 16']);
+      expect(formatted.axes).toEqual({});
+      // A date among names is still spelled out.
+      expect((mixed.data as HeatmapData).x).toEqual(['2024-01-15', 'later']);
+      expect(mixed.axes).toEqual({});
+      // An axis without `data` is numbered, and its numbers are names.
+      expect((numbered.data as HeatmapData).x).toEqual(['0', '1']);
+      expect(numbered.axes).toEqual({});
     });
 
     it('leaves an axis of numbers or names with no format', () => {
