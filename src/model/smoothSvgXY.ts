@@ -35,7 +35,12 @@ export class SmoothTraceSvgXY extends SmoothTrace {
       // HighlightService, which in turn clones them into a visible ring.
       // Cloning a hidden clone would inherit `visibility="hidden"` and the
       // highlight would never appear.
-      const domElements = Svg.selectAllElements(selectors[r], false);
+      //
+      // Only elements drawn where they stand count, as for a line: a marker
+      // template matplotlib writes into a `<defs>` beside the curve matches
+      // a `g[id=...] path` selector too, and is neither a point's mark nor
+      // the curve the markers below are placed beside.
+      const domElements = SmoothTraceSvgXY.drawnMatches(selectors[r]);
       if (domElements.length === expected && domElements.length > 0) {
         allFailed = false;
         svgElements.push(domElements);
@@ -45,7 +50,7 @@ export class SmoothTraceSvgXY extends SmoothTrace {
 
       // Fallback: build overlay circles from svg_x/svg_y on the data points
       // (useful for path-only smooth curves that render a single <path>).
-      const lineElement = Svg.selectElement(selectors[r], false);
+      const lineElement = domElements[0] ?? null;
       if (!lineElement) {
         svgElements.push([]);
         continue;
