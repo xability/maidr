@@ -26,6 +26,7 @@ import {
 } from './declaration';
 import {
   classifySeriesKind,
+  columnFields,
   extractFlowLinks,
   extractGanttItems,
   extractHierarchyNodes,
@@ -243,10 +244,6 @@ interface FilteredSeries {
   items: AmDataItem[];
 }
 
-function isHorizontalColumn(series: AmXYSeries): boolean {
-  return typeof series.get('categoryYField') === 'string';
-}
-
 /**
  * Mirror `extractBarPoints` / `extractSegmentedPoints`: keep only items with a
  * non-null category and a finite value on the series' orientation field pair.
@@ -259,9 +256,7 @@ function isHorizontalColumn(series: AmXYSeries): boolean {
  * move with the payload or the overlay outlines the wrong mark (#1024).
  */
 function filterColumnItems(series: AmXYSeries): AmDataItem[] {
-  const horizontal = isHorizontalColumn(series);
-  const categoryField = horizontal ? 'categoryY' : 'categoryX';
-  const valueField = horizontal ? 'valueX' : 'valueY';
+  const { category: categoryField, value: valueField } = columnFields(series);
   const kept: AmDataItem[] = [];
   for (const item of orderedDataItems(series)) {
     const category = item.get(categoryField);

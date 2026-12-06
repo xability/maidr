@@ -174,6 +174,10 @@ The **declared** rows are declared rather than detected — see [Declaring What 
 
 > Box plots, candlestick, violin, and smooth/regression layers are **not** supported by the amCharts binder.
 
+### Dates
+
+A line, step or column series over a `DateAxis` is announced in dates, in the zone the root draws its dates in: UTC when the root's `utc` is set, else the root's `timezone`, else the reader's own. A point reads "1/15/2024", or "1/15/2024, 9:00 AM" when two points are less than a day apart. Columns bound to a date axis with `valueXField` (or `valueYField` for columns lying on their side) are read as a bar chart over those dates.
+
 ## Declaring What a Chart Means
 
 Some readings amCharts leaves no signature for. A Kaplan-Meier curve and a step line are one series class. An error bar is a second series of floating columns, which is also how a waterfall and a dumbbell are drawn. A volcano, a Manhattan and a plain scatter are all a `LineSeries` with its stroke switched off and bullets pushed on, and so is a dot plot. An alluvial is an `am5flow.Sankey`. Every one of those configurations is worn by an ordinary chart, so the adapter's heuristics cannot separate them and do not try: a step line read as a survival curve announces censoring the chart never carried, which is worse than reading it as the step line it is.
