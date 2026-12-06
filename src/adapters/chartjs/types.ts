@@ -69,7 +69,7 @@ export type ChartJsDataValue
      */
     | [ChartJsRangeBound, ChartJsRangeBound]
     | ChartJsPointValue
-    | { x: number | string; o: number; h: number; l: number; c: number }
+    | { x: number | string | Date; o: number; h: number; l: number; c: number }
     | {
       min: number;
       q1: number;
