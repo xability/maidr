@@ -5910,9 +5910,15 @@ function placeConcatPanels(
     const childPath = [...path, i];
     const child = viewName(childSpec, names.scopes[0], `concat_${i}`);
     const nested = concatChildren(childSpec);
-    const grid = nested
-      ? placeConcatPanels(nested.specs, nested.direction, nested.columns, childPath, { ...names, scopes: [child, ...names.scopes] }, view, domOrder, counter, [...(transform ?? []), ...(childSpec.transform ?? [])])
-      : concatPanel(childSpec, childPath, { child, given: compiledName(names.scopes[0], `concat_${i}`), ...names }, view, domOrder, counter, transform);
+    const repeat = nested ? null : describeRepeat(childSpec);
+    let grid: PanelGrid | null;
+    if (nested) {
+      grid = placeConcatPanels(nested.specs, nested.direction, nested.columns, childPath, { ...names, scopes: [child, ...names.scopes] }, view, domOrder, counter, [...(transform ?? []), ...(childSpec.transform ?? [])]);
+    } else if (repeat) {
+      grid = repeatGrid(repeatPanels(childSpec, repeat, view, domOrder, { scopes: [child, ...names.scopes], counter, transform, ids: `${childPath.join('_')}_` }));
+    } else {
+      grid = concatPanel(childSpec, childPath, { child, given: compiledName(names.scopes[0], `concat_${i}`), ...names }, view, domOrder, counter, transform);
+    }
     if (!grid)
       return null;
     grids.push(grid);
@@ -5925,6 +5931,24 @@ function placeConcatPanels(
   // A wrapping `concat` lays its children out in rows of `columns`; without
   // it, Vega-Lite's default, in a single unbounded row.
   return underEachOther(chunkIntoRows(grids, columns).map(besideEachOther));
+}
+
+/**
+ * The panels of a repeat that is a concat's child, each where the repeat
+ * draws it: Vega-Lite turns a repeat into a concat of its cells, so its grid
+ * takes the child's place as a nested concat's does.
+ *
+ * @param rows - The repeat's panels, row by row, or `null` when it has none to read
+ * @returns The grid they make, or `null`
+ */
+function repeatGrid(rows: MaidrSubplot[][] | null): PanelGrid | null {
+  if (!rows)
+    return null;
+  return {
+    panels: rows.flatMap((cells, row) => cells.map((subplot, col) => ({ subplot, row, col }))),
+    rows: rows.length,
+    cols: rows.reduce((most, cells) => Math.max(most, cells.length), 0),
+  };
 }
 
 /** What a concat's children are named after (see `names.ts`). */
@@ -6759,6 +6783,48 @@ function buildRepeatMaidr(
   view?: VegaView,
   domOrder?: 'series-major' | 'subject-major',
 ): Maidr {
+  // The concat a repeat is compiled to is named as the top level is.
+  const subplots = repeatPanels(spec, descriptor, view, domOrder, { scopes: [viewName(spec, '', '')], counter: { layer: 0 }, ids: '' });
+  return buildMaidr(id, title, subtitle, caption, subplots ?? [[{ layers: [] }]]);
+}
+
+/** Where a repeat is drawn: at the top level, or as a child of a concat. */
+interface RepeatPlace {
+  /**
+   * The compiled name of the concat Vega-Lite turns the repeat into, which
+   * owns the scales its cells share, then those of the views around it.
+   */
+  scopes: readonly string[];
+  /**
+   * The running layer count each layer's dataset is guessed by: Vega numbers
+   * `data_<k>` datasets in sequence across the whole compiled spec, not per
+   * repeated cell, nor per concat child.
+   */
+  counter: { layer: number };
+  /** The transforms of the concats above the repeat, outermost first. */
+  transform?: VegaLiteTransform[];
+  /** What its layers' ids begin with, which keeps them apart from those of a concat's other children. */
+  ids: string;
+}
+
+/**
+ * Convert a `repeat` spec's cells to panels, row by row.
+ *
+ * @param spec - The repeat spec
+ * @param descriptor - Its fields and the spec it repeats
+ * @param view - The compiled view, when bound
+ * @param domOrder - A caller-supplied DOM order for segmented layers
+ * @param place - Where the repeat is drawn
+ * @returns The panels, or `null`, with a warning, when a cell has no layer to
+ * read or the repeat has no cell
+ */
+function repeatPanels(
+  spec: VegaLiteSpec,
+  descriptor: RepeatDescriptor,
+  view: VegaView | undefined,
+  domOrder: 'series-major' | 'subject-major' | undefined,
+  place: RepeatPlace,
+): MaidrSubplot[][] | null {
   const childSpec = descriptor.childSpec;
   // `describeRepeat` only answers for `spec.repeat` + `spec.spec`, so the
   // child is always a separate node the entry check never saw. Warn once
@@ -6795,16 +6861,14 @@ function buildRepeatMaidr(
 
   if (grid.length === 0) {
     console.warn('[maidr/vegalite] Repeat spec produced no panels.');
-    return buildMaidr(id, title, subtitle, caption, [[{ layers: [] }]]);
+    return null;
   }
 
-  // Track a global layer counter for dataset-name guessing, mirroring
-  // buildConcatMaidr: Vega numbers `data_<k>` datasets sequentially across
-  // the whole compiled spec, not per repeated child.
-  let globalLayerIndex = 0;
-  // The concat a repeat is compiled to, named as the top level is, owns the
-  // scales its cells share.
-  const repeat = viewName(spec, '', '');
+  // The repeat's transforms run before every cell's, after those of the
+  // concats above it.
+  const repeatTransform = place.transform?.length
+    ? [...place.transform, ...(spec.transform ?? [])]
+    : spec.transform;
   let flatIndex = 0;
   let hasEmptyPanel = false;
 
@@ -6822,18 +6886,17 @@ function buildRepeatMaidr(
       cellSpec.data,
     );
     const parentEncoding = isLayered ? cellSpec.encoding : undefined;
-    // The repeat's transforms run before every cell's, and a layered cell's
-    // before each of its layers'.
+    // A layered cell's transforms run before each of its layers'.
     const parentTransform = isLayered
-      ? [...(spec.transform ?? []), ...(cellSpec.transform ?? [])]
-      : spec.transform;
+      ? [...(repeatTransform ?? []), ...(cellSpec.transform ?? [])]
+      : repeatTransform;
 
-    const first = globalLayerIndex;
-    globalLayerIndex += layerSpecs.length;
+    const first = place.counter.layer;
+    place.counter.layer += layerSpecs.length;
     const rawLayers = isLayered
       ? convertLayers(layerSpecs, { encoding: parentEncoding, transform: parentTransform }, view, domOrder, {
           view: childName,
-          scopes: [childName, repeat],
+          scopes: [childName, ...place.scopes],
           cell: childName,
           composite: 'repeat',
           path: [],
@@ -6847,7 +6910,7 @@ function buildRepeatMaidr(
             parentEncoding,
             isLayered,
             domOrder,
-            { view: childName, scopes: [childName, repeat], composite: 'repeat' },
+            { view: childName, scopes: [childName, ...place.scopes], composite: 'repeat' },
             undefined,
             parentTransform,
           );
@@ -6855,7 +6918,7 @@ function buildRepeatMaidr(
         });
     const layers = coalesceSiblingLineLayers(rawLayers, parentEncoding);
     layers.forEach((layer, j) => {
-      layer.id = `${flatIndex}_${j}`;
+      layer.id = `${place.ids}${flatIndex}_${j}`;
     });
     if (layers.length === 0) {
       hasEmptyPanel = true;
@@ -6871,8 +6934,8 @@ function buildRepeatMaidr(
 
   if (hasEmptyPanel) {
     console.warn('[maidr/vegalite] Repeat spec uses an unsupported mark type.');
-    return buildMaidr(id, title, subtitle, caption, [[{ layers: [] }]]);
+    return null;
   }
 
-  return buildMaidr(id, title, subtitle, caption, subplots);
+  return subplots;
 }
