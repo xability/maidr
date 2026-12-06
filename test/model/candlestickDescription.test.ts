@@ -129,6 +129,29 @@ describe('the span the chart covers', () => {
     expect(statOf(description, 'Net change')).toBe('-1 (-7.69%)');
   });
 
+  test('writes the first and last period as the axis writes a date', () => {
+    // A chart of dates announced each candle as "1/15/2024" and summed them
+    // up as "2024-01-15T06:00:00.000Z to 2024-01-19T06:00:00.000Z".
+    const first = new Date(2024, 0, 15).toISOString();
+    const last = new Date(2024, 0, 19).toISOString();
+    const axes = { x: { label: 'Date', format: { type: 'date' as const } }, y: { label: 'Price' } };
+
+    const description = describedBy(layerOf([candle(first, 10, 13), candle(last, 13, 12)], axes));
+
+    expect(statOf(description, 'Period covered')).toBe('1/15/2024 to 1/19/2024');
+  });
+
+  test('writes the periods of a horizontal chart as its y axis writes them', () => {
+    const first = new Date(2024, 0, 15).toISOString();
+    const last = new Date(2024, 0, 19).toISOString();
+    const axes = { x: { label: 'Price' }, y: { label: 'Date', format: { type: 'date' as const } } };
+    const candles = [candle(first, 10, 13), candle(last, 13, 12)];
+
+    const description = describedBy(layerOf(candles, axes, Orientation.HORIZONTAL));
+
+    expect(statOf(description, 'Period covered')).toBe('1/15/2024 to 1/19/2024');
+  });
+
   test('says nothing about a single-candle chart', () => {
     const description = describedBy(layerOf([candle('mon', 10, 13)]));
 
