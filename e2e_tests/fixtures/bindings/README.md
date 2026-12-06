@@ -43,6 +43,11 @@ py-maidr version wrote the page.
 | `py-seaborn-heat`                | py-maidr after xability/py-maidr#807 | `sns.heatmap()`                               |
 | `r-base-survival`                | r-maidr 0.5.0.9000 (6cf62beb)        | `plot(survfit(... ~ sex, lung))` (#1433)      |
 | `py-seaborn-boxen`               | py-maidr 1.28.2 (6180075)            | `sns.boxenplot()`, a box a rung (#1682)       |
+| `py-altair-bar`                  | py-maidr 1.29.0 (fad6519)            | `mark_bar()`, `x="day:N"`                     |
+| `py-altair-line-temporal`        | py-maidr 1.29.0 (fad6519)            | `mark_line(point=True)`, `x="date:T"`         |
+| `py-altair-bar-timeunit`         | py-maidr 1.29.0 (fad6519)            | `x="yearmonth(date):T"`, `y="sum(sales):Q"`   |
+| `py-altair-heat`                 | py-maidr 1.29.0 (fad6519)            | `mark_rect()`, `color="mean(visits):Q"`       |
+| `py-altair-layered`              | py-maidr 1.29.0 (fad6519)            | `alt.layer(mark_bar(), mark_line())`          |
 
 ## Refreshing one
 
@@ -60,6 +65,25 @@ maidr.save_html(fig, file="py-seaborn-dodged.html", use_cdn=False)
 ```bash
 sed -i 's#src="lib/maidr-[0-9.]*/maidr\.js"#src="../../../dist/maidr.js"#' r-ggplot2-dodged.html
 ```
+
+An Altair page has no SVG of its own: py-maidr writes the chart's Vega-Lite
+spec into the page, which loads Vega, Vega-Lite and Vega-Embed from jsDelivr
+and draws it through `vegalite.js`. These were saved with Altair 6.3, which
+writes Vega-Lite 6. `save_html` takes no `use_cdn` here, so the script to point
+at this build is the CDN one:
+
+```python
+maidr.save_html(chart, file="py-altair-bar.html")
+```
+
+```bash
+sed -i 's#src="https://cdn.jsdelivr.net/npm/maidr@[0-9.]*/dist/vegalite\.js"#src="../../../dist/vegalite.js"#' py-altair-bar.html
+```
+
+The dates of `py-altair-line-temporal` and `py-altair-bar-timeunit` are
+pandas timestamps with no zone, which Altair writes without one
+(`"2024-01-15T00:00:00"`) and Vega-Lite reads as local times: the reader
+hears the same day in every zone, and the spec reads them in two.
 
 Keep the legacy pages as they are: what they pin is that a shape producers
 already shipped keeps working, and regenerating one with a current binding

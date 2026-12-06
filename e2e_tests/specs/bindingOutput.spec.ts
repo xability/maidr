@@ -59,6 +59,95 @@ const FIXTURES: ReadonlyArray<{ name: string; check: Check }> = [
 ];
 
 /**
+ * py-maidr's Altair pages. py-maidr draws nothing for these itself: it writes
+ * the chart's Vega-Lite spec into the page and hands it to
+ * `maidrVegaLite.embed` from `vegalite.js`, which draws it with Vega and reads
+ * the drawing, so what a reader gets is this repository's Vega-Lite adapter.
+ *
+ * The pages load Vega, Vega-Lite and Vega-Embed from jsDelivr, as py-maidr
+ * writes them; none of the three is a dependency of this repository. These
+ * tests therefore need the network, which CI has.
+ *
+ * Each reading is the text MAIDR shows after one key, and `moves` says where
+ * the outline goes on that key: `right` and `up` are a step across the
+ * chart, `same` a key that changes layer and stays on the same x.
+ */
+interface AltairStep {
+  readonly key: string;
+  readonly heard: string;
+  readonly moves?: 'right' | 'up' | 'same';
+}
+
+/**
+ * A fixture, the keys pressed on it and what each is heard as. `bars` checks
+ * the outlined bars rank as the announced values do; `points` checks the
+ * outlined points do, a larger value drawn higher.
+ */
+const ALTAIR: ReadonlyArray<{ name: string; steps: AltairStep[]; bars?: boolean; points?: boolean }> = [
+  {
+    name: 'py-altair-bar',
+    bars: true,
+    steps: [
+      { key: 'ArrowRight', heard: 'Day is Thur, Count is 62' },
+      { key: 'ArrowRight', heard: 'Day is Fri, Count is 19', moves: 'right' },
+      { key: 'ArrowRight', heard: 'Day is Sat, Count is 87', moves: 'right' },
+    ],
+  },
+  {
+    // Dates with no zone: Vega-Lite draws them at local midnight, so the
+    // reader hears the day the tick is drawn at, in every zone (#1746).
+    name: 'py-altair-line-temporal',
+    points: true,
+    steps: [
+      { key: 'ArrowRight', heard: 'Date is 1/15/2024, Price is 101' },
+      { key: 'ArrowRight', heard: 'Date is 1/16/2024, Price is 104', moves: 'right' },
+      { key: 'ArrowRight', heard: 'Date is 1/17/2024, Price is 98', moves: 'right' },
+    ],
+  },
+  {
+    // `yearmonth(date)`, the bar's height a sum: one bar a month, read from
+    // the time unit's column rather than the raw dates (#1748).
+    name: 'py-altair-bar-timeunit',
+    bars: true,
+    steps: [
+      { key: 'ArrowRight', heard: 'Month is Jan 2024, Sales is 30' },
+      { key: 'ArrowRight', heard: 'Month is Feb 2024, Sales is 55', moves: 'right' },
+      { key: 'ArrowRight', heard: 'Month is Mar 2024, Sales is 20', moves: 'right' },
+    ],
+  },
+  {
+    // Coloured by `mean(visits)`, an aggregate (#1747). PM is the lower row,
+    // and the reader starts there.
+    name: 'py-altair-heat',
+    steps: [
+      { key: 'ArrowRight', heard: 'Day is Mon, Shift is PM, Mean visits is 16' },
+      { key: 'ArrowRight', heard: 'Day is Tue, Shift is PM, Mean visits is 26', moves: 'right' },
+      { key: 'ArrowUp', heard: 'Day is Tue, Shift is AM, Mean visits is 22', moves: 'up' },
+    ],
+  },
+  {
+    // Bars with a line over them: Page Up moves to the line at the same month.
+    name: 'py-altair-layered',
+    steps: [
+      { key: 'ArrowRight', heard: 'Month is Jan, Rainfall (mm) is 40' },
+      { key: 'ArrowRight', heard: 'Month is Feb, Rainfall (mm) is 55', moves: 'right' },
+      { key: 'PageUp', heard: 'Layer 2 of 2: single line plot at Month is Feb, Rainfall (mm) is 50', moves: 'same' },
+      { key: 'ArrowRight', heard: 'Month is Mar, Rainfall (mm) is 48', moves: 'right' },
+    ],
+  },
+];
+
+/**
+ * Where an outline is, as its centre.
+ * @param reading - A reading with an outline
+ * @returns The outline's centre, in page coordinates
+ */
+function centre(reading: Reading): { x: number; y: number } {
+  const box = reading.box as NonNullable<Reading['box']>;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/**
  * The first pair of readings whose outlined heights do not rank the way their
  * announced values do, or null when every pair does.
  * @param readings - One reading per step, each with a value and an outline
@@ -158,3 +247,60 @@ test.describe('language binding output', () => {
     });
   }
 });
+
+// Read on either side of Greenwich: a date read in the wrong zone names the
+// day before west of it and can name the day after east of it.
+for (const zone of ['America/Chicago', 'Asia/Seoul']) {
+  test.describe(`py-maidr Altair output, read in ${zone}`, () => {
+    test.use({ timezoneId: zone, locale: 'en-US' });
+
+    for (const { name, steps, bars, points } of ALTAIR) {
+      test(`${name}: each key is heard and the outline follows it`, async ({ page }) => {
+        const errors: string[] = [];
+        page.on('pageerror', error => errors.push(error.message));
+        page.on('console', (message) => {
+          if (message.text().toLowerCase().includes('[maidr'))
+            errors.push(`${message.type()}: ${message.text()}`);
+        });
+        // The chart is MAIDR's once its figure holds the svg Vega drew.
+        const binding = new BindingOutputPage(page, 'bindings', '[id^="maidr-figure-"] svg');
+        await binding.open(name);
+        await binding.enter();
+
+        const readings: Reading[] = [];
+        for (const { key } of steps) {
+          readings.push(await binding.step(key));
+        }
+
+        expect(readings.map(r => r.text)).toEqual(steps.map(s => s.heard));
+        expect(errors).toEqual([]);
+        for (const [i, reading] of readings.entries()) {
+          expect(reading.outlined, `${name}: nothing outlined after "${reading.text}"`).toBeGreaterThan(0);
+          const moves = steps[i].moves;
+          if (!moves) {
+            continue;
+          }
+          const from = centre(readings[i - 1]);
+          const to = centre(reading);
+          if (moves === 'right') {
+            expect(to.x, `${name}: the outline did not move right to "${reading.text}"`).toBeGreaterThan(from.x + 1);
+          } else if (moves === 'up') {
+            expect(to.y, `${name}: the outline did not move up to "${reading.text}"`).toBeLessThan(from.y - 1);
+            expect(Math.abs(to.x - from.x)).toBeLessThan(1);
+          } else {
+            expect(Math.abs(to.x - from.x), `${name}: the outline left the month on "${reading.text}"`).toBeLessThan(1);
+          }
+        }
+        if (bars) {
+          expect(misranked(readings), `${name}: the outlined bar is not the announced one`).toBeNull();
+        }
+        if (points) {
+          const byValue = [...readings].sort((a, b) => (a.value ?? 0) - (b.value ?? 0));
+          const heights = byValue.map(r => -centre(r).y);
+          expect(heights, `${name}: a larger value is not outlined higher`)
+            .toEqual([...heights].sort((a, b) => a - b));
+        }
+      });
+    }
+  });
+}
