@@ -499,16 +499,6 @@ function layerAxes(
   };
 }
 
-/** The `axes` of a layer whose positions are announced as text: labels alone. */
-function labelAxes(props: MuiChartProps): MaidrLayer['axes'] {
-  const x = axisLabel(props.xAxis?.[0]);
-  const y = axisLabel(props.yAxis?.[0]);
-  return {
-    ...(x ? { x: { label: x } } : {}),
-    ...(y ? { y: { label: y } } : {}),
-  };
-}
-
 /**
  * Says so when the chart draws its marks in a way the selectors cannot name.
  *
@@ -1235,6 +1225,31 @@ function heatmapAxisValues(axis: MuiAxisConfig | undefined, entries: unknown[][]
 }
 
 /**
+ * A heatmap axis' labels, in the order they are drawn.
+ *
+ * A label is announced as text. Where every category of the axis is a `Date`
+ * and the axis has no formatter of its own, the labels are carried as their
+ * instants instead, and the layer's axis gets a date format (see
+ * {@link dateFormatOf}): the heatmap reads a numeric label through its axis's
+ * format, which writes the instant in the reader's own zone, where MUI draws
+ * it. Spelled in ISO form, which is UTC, a column of local midnights read
+ * "2024-01-15T06:00:00.000Z" in Chicago and "2024-01-14T15:00:00.000Z" in
+ * Seoul under the tick MUI labels with 15 January.
+ *
+ * @param raw - The axis' categories, in data order
+ * @param order - The data index of each drawn position
+ * @param axis - The axis
+ * @returns The labels, typed as the grammar types a heatmap's
+ */
+function heatmapLabels(raw: readonly unknown[], order: readonly number[], axis: MuiAxisConfig | undefined): string[] {
+  const dated = dateFormatOf(axis, raw) !== undefined;
+  const labels = order.map(i => (dated ? formatAxisValue(raw[i], axis, true) : String(formatAxisValue(raw[i], axis))));
+  // The grammar types the labels as text; an instant among them is a number,
+  // as the Vega-Lite adapter carries a temporal heatmap's.
+  return labels as string[];
+}
+
+/**
  * Converts a Pro `<Heatmap>`.
  *
  * MUI draws only the first series, one cell per `[xIndex, yIndex, value]`
@@ -1242,6 +1257,9 @@ function heatmapAxisValues(axis: MuiAxisConfig | undefined, entries: unknown[][]
  * data order, with the first y category at the top. The payload is the
  * grammar's top-first grid. A cell the data leaves out, or leaves without a
  * value, is a gap; a drawn cell is outlined, whatever its value.
+ *
+ * An axis whose categories are `Date`s is read in dates, as a line's or a
+ * bar's is (see {@link heatmapLabels}).
  */
 function convertHeatmap(props: MuiChartProps, scope: string): MuiConvertedChart {
   const xAxis = props.xAxis?.[0];
@@ -1280,15 +1298,15 @@ function convertHeatmap(props: MuiChartProps, scope: string): MuiConvertedChart 
   }
 
   const data: HeatmapData = {
-    x: columns.map(i => String(formatAxisValue(xRaw[i], xAxis))),
-    y: rows.map(i => String(formatAxisValue(yRaw[i], yAxis))),
+    x: heatmapLabels(xRaw, columns, xAxis),
+    y: heatmapLabels(yRaw, rows, yAxis),
     points,
   };
   return {
     layers: [{
       id: '0',
       type: TraceType.HEATMAP,
-      axes: labelAxes(props),
+      axes: layerAxes(props, { x: xRaw, y: yRaw }),
       // The grammar's selector grid runs bottom row first.
       selectors: [...cells].reverse(),
       data,
