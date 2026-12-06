@@ -479,7 +479,7 @@ function convertLayers(
     const unit = layerUnitPlace(layerSpecs, i, place);
     let rows = place.rowsOf?.(i);
     if (!rows && place.cellFilters) {
-      const drawn = view ? resolveSceneMarkData(view, unit.view, place.cellFilters, place.cellGroup) : undefined;
+      const drawn = view ? panelMarkRows(view, unit.view, place.cellFilters, place.cellGroup) : undefined;
       rows = drawn ?? inPanel(resolveData(layerSpecs[i], i), place);
     }
     if (rows?.length === 0) {
@@ -2480,6 +2480,63 @@ function isPanel(datum: unknown, panel: ReadonlyArray<readonly [field: string, k
     return false;
   const row = datum as Record<string, unknown>;
   return panel.every(([field, key]) => String(row[field]) === key);
+}
+
+/**
+ * The rows a unit view's marks are drawn from inside a facet's panel, or none
+ * when it is a composite mark whose parts are drawn there with no item.
+ *
+ * An `errorband`, a `boxplot` or an `errorbar` is a layer of its parts, drawn
+ * a level or more down (`<unit>_layer_<k>_marks`), so no mark of the unit's
+ * own name is drawn, and its rows were read from its dataset narrowed to the
+ * panel. Vega-Lite splits the rows into panels before a layer's filter runs,
+ * so a filter that keeps the mark out of a panel leaves its parts there with
+ * no item, while its dataset still holds the panel's rows.
+ *
+ * @param view - The compiled view
+ * @param unit - The unit view's compiled name
+ * @param panel - The panel's values, field by field
+ * @param cellGroup - The compiled name of the group whose items are the
+ * facet's panels
+ * @returns The rows in drawn order, none when the unit's composite parts draw
+ * nothing in the panel, or `undefined` when neither is drawn
+ */
+function panelMarkRows(
+  view: VegaView,
+  unit: string,
+  panel: ReadonlyArray<readonly [field: string, key: string]>,
+  cellGroup: string | undefined,
+): Record<string, unknown>[] | undefined {
+  const own = resolveSceneMarkData(view, unit, panel, cellGroup);
+  if (own)
+    return own;
+  let root: unknown;
+  try {
+    root = view.scenegraph?.()?.root;
+  } catch {
+    return undefined;
+  }
+  const prefix = compiledName(unit, 'layer_');
+  let parts = 0;
+  let items = 0;
+  const walk = (mark: SceneMark): void => {
+    if (mark.name?.startsWith(prefix) && mark.name.endsWith('_marks') && mark.marktype !== 'group') {
+      parts++;
+      items += mark.items?.length ?? 0;
+      return;
+    }
+    if (mark.marktype !== 'group')
+      return;
+    for (const item of mark.items ?? []) {
+      if (mark.name === (cellGroup ?? 'cell') && !isPanel(item.datum, panel))
+        continue;
+      for (const child of item.items ?? [])
+        walk(child);
+    }
+  };
+  if (typeof root === 'object' && root !== null)
+    walk(root as SceneMark);
+  return parts > 0 && items === 0 ? [] : undefined;
 }
 
 /**
@@ -6797,10 +6854,11 @@ function buildFacetMaidr(
       // which a filter of its own leaves with none in the panels it keeps out.
       // Its panel's share of its dataset, matched to it by the heuristics
       // above, is read where it draws no marks of its own name: a composite's
-      // parts are named further down.
+      // parts are named further down, and leave it none where they draw
+      // nothing in the panel.
       const panelRows = (j: number): Record<string, unknown>[] => {
         const unit = isLayered ? layerName(layerSpecs, j, place) : names.child;
-        const drawn = view ? resolveSceneMarkData(view, unit, cell.filters, names.cellGroup) : undefined;
+        const drawn = view ? panelMarkRows(view, unit, cell.filters, names.cellGroup) : undefined;
         const encoding = { ...parentEncoding, ...layerSpecs[j].encoding };
         return drawn && (drawn.length === 0 || rowsCarryFields(drawn, columnsReadAsIs(encoding)))
           ? drawn
