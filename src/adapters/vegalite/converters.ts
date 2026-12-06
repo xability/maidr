@@ -6961,14 +6961,52 @@ function resolveFacetLayerDatasets(
  * @param channel - The facet channel
  * @param field - The field it splits by
  * @param value - The panel's value of it
+ * @param carried - The value as the rows carry it, before it was written as text
  * @returns The panel's name
  */
-function panelName(channel: VegaLiteChannelDef | undefined, field: string, value: string): string {
+function panelName(channel: VegaLiteChannelDef | undefined, field: string, value: string, carried: unknown = value): string {
   const header = (channel as { header?: { title?: unknown } | null } | undefined)?.header;
   const written = header?.title !== undefined ? header.title : (channel as { title?: unknown } | undefined)?.title;
+  const name = panelValueName(channel, value, carried);
   if (written === null)
+    return name;
+  return `${titleText(written) || field}: ${name}`;
+}
+
+/** A date a facet's header writes with no time unit to say which fields: "Jan 09, 2024". */
+const PANEL_DAY: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: '2-digit' };
+
+/**
+ * A facet panel's value as its header writes it.
+ *
+ * A facet over a date or a time unit is split by the instant, which the
+ * rows carry as Vega does: epoch milliseconds, or a `Date`, once a view has
+ * parsed them, and the text the spec wrote without one. Read as they were,
+ * the panels were "date: 1704844800000" under headers reading "Jan" (#1855).
+ * The instant is written with the fields its time unit keeps ("January"),
+ * or as a day ("Jan 09, 2024"), in the zone the header is drawn in: the
+ * reader's own, or UTC under a `utc` unit or scale. Text is parsed as Vega
+ * parses it, so a year written as `"2024"` is that year and not 2024
+ * milliseconds after 1970; text the instant cannot be read from is written
+ * as it is.
+ *
+ * @param channel - The facet channel
+ * @param value - The panel's value of its field, as text
+ * @param carried - The value as the rows carry it
+ * @returns The value as the panel is named by it
+ */
+function panelValueName(channel: VegaLiteChannelDef | undefined, value: string, carried: unknown): string {
+  const format = temporalFormat(channel);
+  if (format === undefined)
     return value;
-  return `${titleText(written) || field}: ${value}`;
+  const time = carried instanceof Date
+    ? carried.getTime()
+    : typeof carried === 'number' ? carried : Date.parse(String(carried));
+  if (!Number.isFinite(time))
+    return value;
+  const options = format.dateOptions ?? {};
+  const fields = Object.keys(options).some(option => option !== 'timeZone') ? options : { ...PANEL_DAY, ...options };
+  return new Intl.DateTimeFormat('en-US', fields).format(time);
 }
 
 /**
@@ -7058,6 +7096,9 @@ function buildFacetMaidr(
   // annotation layer covering a subset of facet values) must not hide
   // panels that a fuller layer's data would produce.
   const allRows = layerRows.flat();
+  // A panel's value as the rows carry it, for its name: its key is text.
+  const carriedValue = (field: string, key: string): unknown =>
+    allRows.find(row => String(row[field]) === key)?.[field] ?? key;
 
   // Build the grid of cell definitions in visual reading order.
   const grid: FacetCellDef[][] = [];
@@ -7067,7 +7108,7 @@ function buildFacetMaidr(
       ?? resolveDomainKeys(field, allRows, view, compiledName(names.facet, 'facet_domain'));
     const cells = keys.map(key => ({
       filters: [[field, key]] as FacetCellDef['filters'],
-      title: panelName(descriptor.wrapChannel, field, key),
+      title: panelName(descriptor.wrapChannel, field, key, carriedValue(field, key)),
     }));
     grid.push(...chunkIntoRows(cells, descriptor.columns));
   } else {
@@ -7113,11 +7154,11 @@ function buildFacetMaidr(
         const titleParts: string[] = [];
         if (rowField && rowKey !== null) {
           filters.push([rowField, rowKey]);
-          titleParts.push(panelName(descriptor.rowChannel, rowField, rowKey));
+          titleParts.push(panelName(descriptor.rowChannel, rowField, rowKey, carriedValue(rowField, rowKey)));
         }
         if (colField && colKey !== null) {
           filters.push([colField, colKey]);
-          titleParts.push(panelName(descriptor.columnChannel, colField, colKey));
+          titleParts.push(panelName(descriptor.columnChannel, colField, colKey, carriedValue(colField, colKey)));
         }
         cellsInRow.push({ filters, title: titleParts.join(', ') });
       }
