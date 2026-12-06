@@ -592,6 +592,12 @@ Left and Right move between slices; Up and Down are out of bounds, since a pie i
 
 ## Advanced Usage
 
+### Dates
+
+A series on a `datetime` axis is announced in dates, in the time zone the chart draws its ticks in: "1/15/2024", or "1/15/2024, 9:00 AM" when two points are less than a day apart. That zone is UTC unless the chart says otherwise: `time.timezone`, `time.useUTC: false` (the reader's own zone), or, before Highcharts 12, the old global `useUTC` and a whole-hour `time.timezoneOffset`. This holds for line, area, scatter, column and bar series, whether the positions were given as milliseconds, as date strings, through `pointStart`, or as `{ x: new Date(...) }`. A candle on a `datetime` axis is named by its date in the same zone, "Jan 15, 2024", with the time of day when the candles are less than a day apart.
+
+A `Date` in the array form of a point (`[new Date(...), 3]`) is not read as a date by Highcharts itself, which draws it at 1970; give it as milliseconds or as `{ x: date }`.
+
 ### Inverted charts (horizontal bars)
 
 The adapter inspects `chart.options.chart.inverted` and produces a horizontal-oriented MAIDR layer when set. No extra configuration is needed:

@@ -167,6 +167,13 @@ export interface HighchartsChart {
   time?: {
     timezone?: string;
     useUTC?: boolean;
+    /**
+     * Before Highcharts 12: a fixed offset the chart draws its dates at, in
+     * minutes behind UTC, as `Date#getTimezoneOffset` counts them.
+     */
+    timezoneOffset?: number;
+    /** Before Highcharts 12: where a named `timezone` is kept. */
+    options?: { timezone?: string };
   };
   /**
    * The Highmaps view (v10+) — the thing that knows the projection a map is
@@ -253,6 +260,11 @@ export interface HighchartsSeries {
   nodes?: HighchartsNode[];
   xAxis: HighchartsAxis;
   yAxis: HighchartsAxis;
+  /**
+   * The chart the series is drawn in, which says the time zone a `datetime`
+   * axis draws its dates in.
+   */
+  chart?: HighchartsChart;
   /**
    * The colour axis a heatmap or a map shades its cells by, when the chart
    * has one. Its title, when drawn, names what the colours measure.

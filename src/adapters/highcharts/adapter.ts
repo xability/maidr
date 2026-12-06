@@ -71,6 +71,7 @@ import type { DeclarationContext } from '../shared/traceDeclaration';
 import type { HighchartsAdapterOptions, HighchartsAxis, HighchartsChart, HighchartsNode, HighchartsPoint, HighchartsSeries } from './types';
 import { Orientation, TraceType } from '../../type/grammar';
 import { isAngle, pieGeometry } from '../shared/pieGeometry';
+import { readTimesOfDay } from '../shared/timeOfDay';
 import {
   isFlagValue,
   readDeclarationSlot,
@@ -250,13 +251,15 @@ export function buildSubplotGrid(
 
     const total = rows.reduce((count, row) => count + row.length, 0);
     if (total > 1) {
-      return rows;
+      return readTimesOfDay(rows);
     }
     // Fewer than two usable panes survived conversion — fall through to the
     // single-subplot path so the output matches a plain chart exactly.
   }
 
-  return [[buildSubplot(seriesList, chart, containerId, options)]];
+  // A datetime axis is read as dates ({@link dateAxisFormat}), with the time
+  // of day where two of a layer's points are less than a day apart.
+  return readTimesOfDay([[buildSubplot(seriesList, chart, containerId, options)]]);
 }
 
 /**
@@ -600,12 +603,49 @@ function seriesName(series: { name?: unknown } | undefined): string | undefined 
  * @returns The axis' label, or none
  */
 function getAxisLabel(series: HighchartsSeries, axis: 'x' | 'y'): AxisConfig {
+  const format = dateAxisFormat(series, axis === 'x' ? series.xAxis : series.yAxis);
+  return format === undefined ? axisTitle(series, axis) : { ...axisTitle(series, axis), format };
+}
+
+/**
+ * An axis' title alone, for a layer whose positions are not read through the
+ * axis' format: a heatmap's columns and rows are named by index or category,
+ * and a candle is named by a date already written out.
+ *
+ * @param series - The series whose axis is named
+ * @param axis - Which of its two axes
+ * @returns The axis' label, or none
+ */
+function axisTitle(series: HighchartsSeries, axis: 'x' | 'y'): AxisConfig {
   const axisObj = axis === 'x' ? series.xAxis : series.yAxis;
   if (axisObj?.options?.visible === false) {
     return {};
   }
   const label = axisObj?.options?.title?.text;
   return typeof label === 'string' && label.trim() !== '' ? { label } : {};
+}
+
+/**
+ * The format a `datetime` axis's positions are announced in: a date, in the
+ * time zone the chart draws its dates in.
+ *
+ * Highcharts keeps a position on such an axis as milliseconds since 1970,
+ * whether the chart gave it as a number, as a date string or through
+ * `pointStart`. Announced as it is kept, a point read "When is
+ * 1,705,276,800,000". The chart draws its ticks in UTC unless `time` says
+ * otherwise, so the zone is named: read in the reader's own, a chart of UTC
+ * midnights announced each day as the one before anywhere west of Greenwich.
+ *
+ * @param series - The series, for the chart whose `time` settings apply
+ * @param axis - One of its axes
+ * @returns The format, or undefined on an axis that does not count time
+ */
+function dateAxisFormat(series: HighchartsSeries, axis: HighchartsAxis | undefined): AxisFormat | undefined {
+  if (!isDatetimeAxis(axis)) {
+    return undefined;
+  }
+  const timeZone = chartTimeZone(series.chart);
+  return timeZone === undefined ? { type: 'date' } : { type: 'date', dateOptions: { timeZone } };
 }
 
 /**
@@ -666,10 +706,26 @@ function axisCategoryAt(
  * @returns Its label, or its `x` when nothing names it
  */
 function pointLabel(point: HighchartsPoint): string | number {
-  return axisCategoryAt(point.series?.xAxis, point.x)
+  return position(axisCategoryAt(point.series?.xAxis, point.x)
     ?? point.category
     ?? point.name
-    ?? point.x;
+    ?? point.x);
+}
+
+/**
+ * A point's position as MAIDR carries it: a `Date` as the milliseconds since
+ * 1970 it stands for.
+ *
+ * A point given as `{ x: new Date(...) }` keeps the `Date` on its `x` and its
+ * `category`, though the chart draws it at the instant. Carried as it was, it
+ * reached the page as an ISO string in UTC, and a scatter of them skipped
+ * points as it was walked.
+ *
+ * @param value - The position as Highcharts keeps it
+ * @returns The same position, a `Date` as a number
+ */
+function position<T>(value: T): T | number {
+  return value instanceof Date ? value.getTime() : value;
 }
 
 /**
@@ -3151,18 +3207,19 @@ const TIMELINE_EVENT_LABEL = 'Event';
 const TIMELINE_BLANK_EVENT = '(blank)';
 
 /**
- * Writes each event's date, on a timeline whose x axis counts time.
+ * Writes each point's date, for a series whose x axis counts time and whose
+ * points are named in text: a timeline's events and a price series' candles.
  *
  * The dates are written as the gantt's are -- in English, like every other
  * word this adapter writes, with the day, month and year, the time of day
- * only where some event is not at midnight, in the zone the chart draws its
+ * only where some point is not at midnight, in the zone the chart draws its
  * dates in.
  *
  * @param chart - The chart, for the time zone it draws dates in
- * @param points - The timeline's events
- * @returns The date of an event, or undefined where it has none
+ * @param points - The series' points
+ * @returns The date of a point, or undefined where it has none
  */
-function timelineDates(
+function pointDates(
   chart: HighchartsChart,
   points: HighchartsPoint[],
 ): (point: HighchartsPoint) => string | undefined {
@@ -3170,7 +3227,7 @@ function timelineDates(
   try {
     format = new Intl.DateTimeFormat('en-US', chartDateOptions(chart, points.map(point => point.x)));
   } catch {
-    // A zone this browser cannot name: the event is still named by its box.
+    // A zone this browser cannot name: the point keeps the name it has.
     return () => undefined;
   }
   return point => (Number.isFinite(point.x) ? format.format(new Date(point.x)) : undefined);
@@ -3225,7 +3282,7 @@ function convertTimelineSeries(
   // visibility map makes.
   const drawsGaps = series.options.nullInteraction === true;
   const events = series.data.filter(point => point.visible !== false && (point.isNull !== true || drawsGaps));
-  const dateOf = isDatetimeAxis(series.xAxis) ? timelineDates(chart, events) : undefined;
+  const dateOf = isDatetimeAxis(series.xAxis) ? pointDates(chart, events) : undefined;
 
   const taken = new Set<string>();
   const data: TreemapPoint[] = events.map((point) => {
@@ -4857,22 +4914,50 @@ function chartDateOptions(chart: HighchartsChart, stamps: number[]): Intl.DateTi
  * The time zone a chart draws its dates in, or undefined for the browser's
  * own.
  *
- * Highcharts 12 and later resolve it onto `chart.time.timezone`, leaving it
- * undefined for the browser's zone; earlier versions say so with `useUTC`.
- * Both default to UTC, which is what a chart that carries no `time` gets.
+ * Highcharts 12 and later resolve it onto `chart.time.timezone`, whichever of
+ * `time.timezone`, `time.useUTC` and `time.timezoneOffset` the chart set, and
+ * leave it undefined for the browser's zone. Earlier versions keep the three
+ * apart: `useUTC` is false for the browser's zone, whether the chart's own
+ * `time` or the old `global.useUTC` said so; a named zone stays in the
+ * options; and a fixed offset is `timezoneOffset`. Both default to UTC, which
+ * is what a chart that carries no `time` gets.
  *
- * @param chart - The chart
+ * @param chart - The chart, when the series knows it
  * @returns An IANA zone name, or undefined
  */
-function chartTimeZone(chart: HighchartsChart): string | undefined {
-  const time = chart.time;
+function chartTimeZone(chart: HighchartsChart | undefined): string | undefined {
+  const time = chart?.time;
   if (time === undefined) {
     return 'UTC';
   }
   if ('timezone' in time) {
     return typeof time.timezone === 'string' ? time.timezone : undefined;
   }
-  return time.useUTC === false ? undefined : 'UTC';
+  if (time.useUTC === false) {
+    return undefined;
+  }
+  const named = time.options?.timezone;
+  if (typeof named === 'string' && named !== '') {
+    return named;
+  }
+  return fixedOffsetZone(time.timezoneOffset) ?? 'UTC';
+}
+
+/**
+ * The zone a fixed `time.timezoneOffset` draws in, named as Highcharts 12
+ * names it: `Etc/GMT+5` is five hours behind UTC, which is an offset of 300.
+ *
+ * `Intl` has no such name for an offset that is not a whole number of hours.
+ * Those are left to UTC, as the chart's dates were read before.
+ *
+ * @param offset - Minutes behind UTC, as `Date#getTimezoneOffset` counts them
+ * @returns The zone's name, or undefined when there is none to give
+ */
+function fixedOffsetZone(offset: unknown): string | undefined {
+  if (typeof offset !== 'number' || !Number.isFinite(offset) || offset === 0 || offset % 60 !== 0) {
+    return undefined;
+  }
+  return `Etc/GMT${offset > 0 ? '+' : ''}${offset / 60}`;
 }
 
 /**
@@ -5083,7 +5168,7 @@ function convertScatterSeries(
   const data: ScatterPoint[] = series.data
     .filter(p => p.y !== null)
     .map(p => ({
-      x: p.x,
+      x: position(p.x),
       y: p.y as number,
       ...(typeof p.z === 'number' ? { z: p.z } : {}),
       ...(named ? { xLabel: String(pointLabel(p)) } : {}),
@@ -5722,8 +5807,8 @@ function convertHeatmapSeries(
     name: seriesName(series),
     selectors: heatmapSelectors(containerId, series.index, rows, cols, topFirst, leftFirst),
     axes: {
-      x: getAxisLabel(series, 'x'),
-      y: getAxisLabel(series, 'y'),
+      x: axisTitle(series, 'x'),
+      y: axisTitle(series, 'y'),
       ...(valueLabel === undefined ? {} : { z: { label: valueLabel } }),
     },
     data,
@@ -6314,6 +6399,10 @@ function convertCandlestickSeries(
   // filtering on the open declined a real chart, and defaulting it would have
   // announced an opening price the series never recorded. `CandlestickPoint`
   // declares it optional for exactly this (#1188).
+  // A price series is usually drawn on a datetime axis, where a candle's
+  // position is milliseconds since 1970: "1705276800000" names no day. It is
+  // written as the date the axis draws it at, as a timeline's event is.
+  const dateOf = isDatetimeAxis(series.xAxis) ? pointDates(chart, series.data) : undefined;
   const data: CandlestickPoint[] = series.data
     .filter(p => p.close != null)
     .map((p) => {
@@ -6332,7 +6421,7 @@ function convertCandlestickSeries(
       const volume = p.options?.volume;
 
       return {
-        value: p.category ?? p.name ?? String(p.x),
+        value: dateOf?.(p) ?? p.category ?? p.name ?? String(p.x),
         ...(open === undefined ? {} : { open }),
         high,
         low,
@@ -6354,7 +6443,9 @@ function convertCandlestickSeries(
     name: seriesName(series),
     selectors: candlestickSelectors(containerId, series.index, data.length),
     axes: {
-      x: getAxisLabel(series, 'x'),
+      // The candles carry their dates as text, which a date format would
+      // read a second time, in another zone.
+      x: axisTitle(series, 'x'),
       y: getAxisLabel(series, 'y'),
     },
     data,

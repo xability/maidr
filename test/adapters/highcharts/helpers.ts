@@ -81,6 +81,8 @@ export interface FakeChartInput {
   inverted?: boolean;
   /** The Highmaps view, for a chart whose regions carry projected centroids. */
   mapView?: HighchartsChart['mapView'];
+  /** The time settings the chart draws its dates with. */
+  time?: HighchartsChart['time'];
 }
 
 export function fakeChart(input: FakeChartInput): HighchartsChart {
@@ -88,7 +90,7 @@ export function fakeChart(input: FakeChartInput): HighchartsChart {
   renderTo.id = input.renderToId ?? `fake-chart-${elementCounter++}`;
   doc.body.appendChild(renderTo);
 
-  return {
+  const chart = {
     series: input.series,
     xAxis: input.xAxis ?? [...new Set(input.series.map(s => s.xAxis))],
     yAxis: input.yAxis ?? [...new Set(input.series.map(s => s.yAxis))],
@@ -105,7 +107,14 @@ export function fakeChart(input: FakeChartInput): HighchartsChart {
       },
       plotOptions: input.plotOptions,
     },
+    time: input.time,
   } as HighchartsChart;
+  // Highcharts gives every series its chart, which is where a datetime axis'
+  // time zone is read from.
+  for (const series of input.series) {
+    series.chart = chart;
+  }
+  return chart;
 }
 
 /**
