@@ -7482,7 +7482,13 @@ function buildFacetMaidr(
   // Union across ALL layers: a sparse layer declared first (e.g. an
   // annotation layer covering a subset of facet values) must not hide
   // panels that a fuller layer's data would produce.
-  const allRows = layerRows.flat();
+  // Without a view the rows are the spec's own, before the facet's filter:
+  // the panels are the values of the rows it keeps, as Vega draws them
+  // (#1863). A filter that cannot be applied leaves them all.
+  const facetFilter = view || spec.facet == null || spec.spec == null
+    ? undefined
+    : rowFilter(spec.transform, childSpec.encoding ?? {});
+  const allRows = layerRows.flat().filter(row => !facetFilter || facetFilter(row));
   // A panel's value as the rows carry it, for its name: its key is text.
   const carriedValue = (field: string, key: string): unknown =>
     allRows.find(row => String(row[field]) === key)?.[field] ?? key;

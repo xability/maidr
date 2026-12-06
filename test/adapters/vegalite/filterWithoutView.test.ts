@@ -133,3 +133,23 @@ describe('a vega-lite spec with a filter converted without a view', () => {
     expect(said()).toEqual([]);
   });
 });
+
+describe('a vega-lite facet whose filter removes every row of a value, converted without a view', () => {
+  it('draws no panel for that value', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const maidr = vegaLiteToMaidr({
+        data: { values: [{ c: 'x', w: 1, g: 'A' }, { c: 'y', w: 4, g: 'B' }, { c: 'z', w: 6, g: 'B' }] },
+        transform: [{ filter: { field: 'w', gt: 1 } }],
+        facet: { column: { field: 'g' } },
+        spec: BARS,
+      } as unknown as VegaLiteSpec);
+
+      // Vega draws B alone; before, A was a panel too.
+      expect(maidr.subplots.flat().map(panel => panel.layers[0].title)).toEqual(['g: B']);
+      expect(categoriesOf(maidr)).toEqual([['y', 'z']]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
