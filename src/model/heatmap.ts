@@ -3,7 +3,9 @@ import type { HeatmapData, MaidrLayer } from '@type/grammar';
 import type { Movable } from '@type/movable';
 import type { XValue } from '@type/navigation';
 import type { AudioState, AxisType, BrailleState, DescriptionState, TextState } from '@type/state';
+import type { BinRange } from '@util/binEdges';
 import type { Dimension, NearestPoint } from './abstract';
+import { heatmapBins } from '@util/binEdges';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { joinSelectorList, legacyListProblem, warnSelectors } from '@util/selectors';
@@ -92,6 +94,13 @@ export class Heatmap extends AbstractTrace {
   private readonly x: string[];
   private readonly y: string[];
 
+  /**
+   * The bin each column covers, where the producer gave `xEdges`, and each
+   * row, bottom row first like {@link y}, where it gave `yEdges`.
+   */
+  private readonly xBins: BinRange[] | undefined;
+  private readonly yBins: BinRange[] | undefined;
+
   private readonly min: number;
   private readonly max: number;
 
@@ -108,6 +117,8 @@ export class Heatmap extends AbstractTrace {
     // the same spec announced no column at all.
     this.x = [...data.x];
     this.y = [...data.y].reverse();
+    this.xBins = Heatmap.binsOf(data.xEdges, data.x.length, 'xEdges');
+    this.yBins = Heatmap.binsOf(data.yEdges, data.y.length, 'yEdges')?.reverse();
     this.heatmapValues = [...data.points].reverse().map(measuredRow);
 
     // Measured cells only. `MathUtil.minMax` seeds from the first element and
@@ -169,10 +180,36 @@ export class Heatmap extends AbstractTrace {
     };
   }
 
+  /**
+   * The bins a heatmap's columns or rows cover.
+   *
+   * @param edges - The edges the producer gave, if any
+   * @param labels - How many columns or rows they bound
+   * @param field - The field's name, for the warning
+   * @returns One bin per column or row, or `undefined` where the producer
+   *   gave no edges, or gave edges that do not fit
+   */
+  private static binsOf(edges: unknown, labels: number, field: string): BinRange[] | undefined {
+    if (edges === undefined) {
+      return undefined;
+    }
+    const bins = heatmapBins(edges, labels);
+    if (bins === undefined) {
+      console.warn(`[Heatmap] ${field} ignored: expected ${labels + 1} finite numbers, one more than the labels.`);
+    }
+    return bins;
+  }
+
   protected get text(): TextState {
+    // A binned heatmap's column and row are named by their bins where the
+    // producer gives the edges, as a histogram's bar is.
+    const xBin = this.xBins?.[this.col];
+    const yBin = this.yBins?.[this.row];
     return {
       main: { label: this.xAxis, value: this.x[this.col] },
       cross: { label: this.yAxis, value: this.y[this.row] },
+      ...(xBin === undefined ? {} : { range: xBin }),
+      ...(yBin === undefined ? {} : { crossRange: { ...yBin, bin: true } }),
       z: {
         label: this.z,
         value: this.heatmapValues[this.row][this.col],

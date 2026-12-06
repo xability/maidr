@@ -966,6 +966,24 @@ export interface HeatmapData {
    * two-year chart of ten records is 731 cells with 721 holes.
    */
   points: (number | null)[][];
+  /**
+   * The numeric edges of the columns of a binned heatmap (a 2D histogram),
+   * one more than `x`: column `i` lies between `xEdges[i]` and
+   * `xEdges[i + 1]`.
+   *
+   * MAIDR then words a column as it words a histogram bin, "{min} through
+   * {max}" in the reader's language (`text.rangeThrough`), each edge in the x
+   * axis's format, instead of reading its label. Edges that are not
+   * `x.length + 1` finite numbers are ignored with a warning, and the labels
+   * read as before.
+   */
+  xEdges?: number[];
+  /**
+   * The numeric edges of the rows, one more than `y` and in the same order,
+   * **top row first**: row `i` lies between `yEdges[i]` and `yEdges[i + 1]`,
+   * read in the y axis's format. See {@link HeatmapData.xEdges}.
+   */
+  yEdges?: number[];
 }
 
 /**
@@ -1775,6 +1793,26 @@ export interface ThresholdOptions {
  */
 export interface SegmentedPoint extends BarPoint {
   z: string;
+  /**
+   * The bin the bar covers on the x axis, for a stacked, dodged or normalized
+   * histogram drawn upright: both edges, or neither.
+   *
+   * MAIDR then words the bar's place as it words a histogram bin, "{min}
+   * through {max}" in the reader's language (`text.rangeThrough`), each edge
+   * in the x axis's format, instead of reading `x`. A point without both
+   * reads `x` as before. A producer can keep a text label in `x` for older
+   * releases.
+   */
+  xMin?: number;
+  /** The upper edge of the bin; see {@link SegmentedPoint.xMin}. */
+  xMax?: number;
+  /**
+   * The bin the bar covers on the y axis, for such a histogram drawn
+   * sideways (`orientation: 'horz'`); see {@link SegmentedPoint.xMin}.
+   */
+  yMin?: number;
+  /** The upper edge of the bin; see {@link SegmentedPoint.yMin}. */
+  yMax?: number;
 }
 
 /**

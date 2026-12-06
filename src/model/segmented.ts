@@ -2,6 +2,7 @@ import type { ExtremaTarget } from '@type/extrema';
 import type { MaidrLayer, SegmentedPoint } from '@type/grammar';
 import type { DescriptionState, HighlightState, TextState } from '@type/state';
 import { Orientation, TraceType } from '@type/grammar';
+import { segmentedBin } from '@util/binEdges';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { joinSelectorList, legacyListProblem, warnSelectors } from '@util/selectors';
@@ -391,8 +392,17 @@ export class SegmentedTrace extends AbstractBarPlot<SegmentedPoint> {
   }
 
   protected override get text(): TextState {
+    // A bar of a stacked, dodged or normalized histogram is named by its bin
+    // where the producer gives the edges, as a histogram's bar is. The sum
+    // row has no point of its own, so it takes the first series' bin.
+    const sideways = this.orientation === Orientation.HORIZONTAL;
+    const point = this.row === this.points.length - 1
+      ? this.points[0]?.[this.col]
+      : this.points[this.row]?.[this.col];
+    const bin = point === undefined ? undefined : segmentedBin(point, sideways);
     return {
       ...super.text,
+      ...(bin === undefined ? {} : { range: bin }),
       z: {
         label: this.seriesLabel,
         value: this.seriesNameAt(this.row),

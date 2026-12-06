@@ -567,6 +567,22 @@ The data property is defined as a list of objects where each object is a record 
     ]
   }
 
+  // Optional on a point of a dodged, stacked or normalized bar layer that
+  // draws a histogram split by a group: "xMin" and "xMax" (on a "horz" layer,
+  // "yMin" and "yMax"), the edges of the bin the bar covers. Given both, MAIDR
+  // names the bar by its bin as it names a histogram's, "{min} through {max}"
+  // in the reader's language, each edge in that axis's format (dates in the
+  // format's time zone), instead of reading "x". A point without both reads
+  // "x" as before, so a producer can keep a text label there for older
+  // releases.
+  maidr = {
+    "type": "stacked_bar",
+    "data":[
+      [ { "x": "0 through 2", "xMin": 0, "xMax": 2, "y": 4, "z": "ann" } ],
+      [ { "x": "0 through 2", "xMin": 0, "xMax": 2, "y": 1, "z": "bob" } ]
+    ]
+  }
+
    // heatmap maidr.data structure: a 2D array of values
   maidr = {
         "data": {
@@ -585,6 +601,24 @@ The data property is defined as a list of objects where each object is a record 
                 "BiLSTM",
                 "BiLSTM+Attn",
               ]
+            }
+   }
+
+   // Optional on a heatmap that bins both axes (a 2D histogram): "xEdges" and
+   // "yEdges", the numeric edges of the columns and of the rows, one more than
+   // "x" and "y" and in the same order (rows top first): column i lies between
+   // xEdges[i] and xEdges[i + 1]. MAIDR then names a column and a row by their
+   // bins, as it names a histogram's, "{min} through {max}" in the reader's
+   // language, each edge in that axis's format, instead of reading the label.
+   // Either may be given alone. Edges that are not one more than the labels,
+   // or not all finite numbers, are ignored with a console warning.
+   maidr = {
+        "data": {
+              "points": [ [ 3, 1 ], [ 5, 2 ] ],
+              "x": [ "0 through 5", "5 through 10" ],
+              "y": [ "10 through 20", "0 through 10" ],
+              "xEdges": [ 0, 5, 10 ],
+              "yEdges": [ 20, 10, 0 ]
             }
    }
 
