@@ -574,7 +574,8 @@ The data property is defined as a list of objects where each object is a record 
   // in the reader's language, each edge in that axis's format (dates in the
   // format's time zone), instead of reading "x". A point without both reads
   // "x" as before, so a producer can keep a text label there for older
-  // releases.
+  // releases. Give every series the same bins at the same place: the Sum
+  // row is named by the first series' bin there.
   maidr = {
     "type": "stacked_bar",
     "data":[
