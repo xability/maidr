@@ -396,6 +396,35 @@ export class RadarTrace extends LineTrace {
     // `LineTrace` reports itself as a 'single line' or 'multiline' plot, which
     // is what the instruction text and the layer-switch cue announce. A reader
     // told they are on a line plot has been told the wrong chart.
-    return { ...base, plotType: this.spokenPlotType(t(PLOT_TYPE_LABEL[this.variant])) };
+    const plotType = this.spokenPlotType(t(PLOT_TYPE_LABEL[this.variant]));
+    const dialAngle = this.wedgeAngle();
+    return dialAngle === undefined ? { ...base, plotType } : { ...base, plotType, dialAngle };
+  }
+
+  /**
+   * Where the wedge under the cursor is centred on the dial, for a polar
+   * area: the angle its tone is panned by, as degrees clockwise from
+   * 12 o'clock.
+   *
+   * A polar area's wedge fills a share of the dial, as a pie's slice does,
+   * and `p` on a pie says where its slice is. On a polar area it said which
+   * wedge the reader was on and not where: "Position is 3 of 8" on the wedge
+   * drawn at 3 o'clock, and "Position is 1 of 6" on a Recharts coxcomb's
+   * June, drawn at 4 o'clock, where Right starts on a chart laid out
+   * counterclockwise from 3. A radar's spoke is a place on an outline rather
+   * than a mark that fills an arc, and says nothing here.
+   *
+   * @returns The angle, from 0 up to 360, or undefined on a radar
+   */
+  private wedgeAngle(): number | undefined {
+    if (this.variant !== 'polar') {
+      return undefined;
+    }
+    const angle = this.spokeAngles[this.drawnSpoke(this.row, this.col)];
+    if (angle === undefined) {
+      return undefined;
+    }
+    const degrees = (angle * 180) / Math.PI;
+    return ((degrees % 360) + 360) % 360;
   }
 }
