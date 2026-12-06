@@ -446,6 +446,23 @@ export interface BoxenSelector {
 }
 
 /**
+ * DOM selectors for one boxen distribution that no element holds: its boxes,
+ * as a row of a boxen's selector grid lists them, and the marks of the
+ * outliers drawn beyond them.
+ *
+ * A stacked bar chart draws each box of a ladder in a `<Bar>` of its own, so
+ * there is no element to name as a {@link BoxenSelector}'s `ladder`, and a
+ * grid row has no place for the outliers' marks. `boxes` is read as a grid
+ * row is, and `outliers` as a {@link BoxenSelector}'s.
+ */
+export interface BoxenBoxesSelector {
+  /** The distribution's boxes, lowest value first; a `null` names none. */
+  boxes: (string | null)[];
+  /** The marks of its outliers, one per value of `lowerOutliers` and `upperOutliers` together. */
+  outliers?: string[];
+}
+
+/**
  * DOM selectors for boxplot visual elements.
  */
 export interface BoxSelector {
@@ -2102,7 +2119,8 @@ export interface MaidrLayer {
    * with `querySelectorAll`; a list is one element per point for a bar, one per
    * series for the line family, and resolved entry by entry for most others; a
    * grid names one element per cell of a segmented layer or a heat map, and
-   * a boxen's boxes, one row per distribution. A layer whose selectors
+   * a boxen's boxes, one row per distribution, which a
+   * {@link BoxenBoxesSelector} names with its outliers. A layer whose selectors
    * resolve to nothing is still read aloud, and MAIDR says so in the console.
    *
    * A grid cell may be `null`, which says the chart drew **no element** for
@@ -2119,7 +2137,7 @@ export interface MaidrLayer {
    * an element and no value, while the slots outside the year have neither
    * (#1174).
    */
-  selectors?: string | string[] | (string | null)[][] | BoxSelector[] | BoxenSelector[] | CandlestickSelector;
+  selectors?: string | string[] | (string | null)[][] | BoxSelector[] | BoxenSelector[] | BoxenBoxesSelector[] | CandlestickSelector;
   /**
    * Which way the layer is drawn. Defaults to {@link Orientation.VERTICAL}.
    *

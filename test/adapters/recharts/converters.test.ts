@@ -2493,6 +2493,40 @@ describe('convertRechartsToMaidr', () => {
       ]);
     });
 
+    it('names each distribution\'s outliers past those of the rows before it, a row of none naming none', () => {
+      const layer = convertRechartsToMaidr({
+        ...boxenConfig,
+        data: [distributions[0], { region: 'North', median: 200, levels: [{ p: 0.25, lo: 190, hi: 230 }] }, distributions[1]],
+        boxenConfig: { ...boxenConfig.boxenConfig, boxClassName: 'boxen-box', outlierClassName: 'boxen-outlier' },
+      }).subplots[0][0].layers[0];
+
+      // East's two points, then none for North, then West's one.
+      expect(layer.selectors).toEqual([
+        {
+          boxes: ['#maidr-article-latency .boxen-box .recharts-bar-rectangle:nth-child(1) .recharts-rectangle'],
+          outliers: ['#maidr-article-latency .boxen-outlier .recharts-scatter-symbol:nth-child(n+1):nth-child(-n+2) .recharts-symbols'],
+        },
+        {
+          boxes: ['#maidr-article-latency .boxen-box .recharts-bar-rectangle:nth-child(2) .recharts-rectangle'],
+          outliers: [],
+        },
+        {
+          boxes: ['#maidr-article-latency .boxen-box .recharts-bar-rectangle:nth-child(3) .recharts-rectangle'],
+          outliers: ['#maidr-article-latency .boxen-outlier .recharts-scatter-symbol:nth-child(n+3):nth-child(-n+3) .recharts-symbols'],
+        },
+      ]);
+    });
+
+    it('lets selectorOverride win over outlierClassName', () => {
+      const layer = convertRechartsToMaidr({
+        ...boxenConfig,
+        boxenConfig: { ...boxenConfig.boxenConfig, boxClassName: 'boxen-box', outlierClassName: 'boxen-outlier' },
+        selectorOverride: '.boxen-outer .recharts-rectangle',
+      }).subplots[0][0].layers[0];
+
+      expect(layer.selectors).toBe('.boxen-outer .recharts-rectangle');
+    });
+
     it('lets selectorOverride win over boxClassName', () => {
       const layer = convertRechartsToMaidr({
         ...boxenConfig,

@@ -699,6 +699,19 @@ export interface BoxenLadderConfig {
    * passes one as `selectorOverride`. A `selectorOverride` wins over it.
    */
   boxClassName?: string;
+  /**
+   * A class name on the one `<Scatter>` that draws the outliers. With it and
+   * `boxClassName`, each outlier outlines its own point; without it, an
+   * outlier outlines every box of its distribution.
+   *
+   * The `<Scatter>`'s `data` lists one point per outlier the rows list under
+   * `lowerOutliersKey` and `upperOutliersKey`, a row's points together and
+   * the rows in the order of `data`, as
+   * `data.flatMap(row => [...row.low, ...row.high].map(value => ({ region: row.region, value })))`
+   * writes them. The points are found by their place among the `<Scatter>`'s,
+   * so it draws nothing else: no `line`, and no children.
+   */
+  outlierClassName?: string;
 }
 
 /**

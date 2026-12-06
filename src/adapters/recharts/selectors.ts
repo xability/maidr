@@ -518,6 +518,47 @@ export function boxenBoxSelectors(
 }
 
 /**
+ * Each distribution's outlier marks, in a boxen whose outliers one
+ * `<Scatter>` carrying `className` draws, one point per outlier, each
+ * distribution's together and in the order of the chart's data.
+ *
+ * Recharts draws a `<Scatter>`'s points as sibling groups, one per point in
+ * the order of its `data`, each holding the symbol, so a distribution's
+ * points are a run of them, named by two `:nth-child`s. The run starts past
+ * the points of every row before it in the data, a row not read for want
+ * of a median among them, since the `<Scatter>` draws its outliers all the
+ * same. Which of a distribution's points is which outlier does not matter:
+ * the model pairs them by where they are drawn. Measured on Recharts 3.8.1.
+ *
+ * @param className - The class name the `<Scatter>` carries
+ * @param counts - How many outliers each row of the chart's data lists, both sides together
+ * @param places - Each distribution's place in the chart's data, from 0
+ * @param chartId - When set, scopes the selectors to the chart's article
+ * @param panelScope - When set, additionally scopes them to one panel
+ * @returns One list per distribution, of the selector naming its outliers'
+ *   symbols, or of none for a distribution without outliers
+ */
+export function boxenOutlierSelectors(
+  className: string,
+  counts: readonly number[],
+  places: readonly number[],
+  chartId?: string,
+  panelScope?: string,
+): string[][] {
+  return places.map((place) => {
+    const before = counts.slice(0, place).reduce((sum, count) => sum + count, 0);
+    const count = counts[place] ?? 0;
+    return count === 0
+      ? []
+      : [scoped(
+          `.${cssEscape(className)} .recharts-scatter-symbol:nth-child(n+${before + 1}):nth-child(-n+${before + count}) .recharts-symbols`,
+          chartId,
+          panelScope,
+        )];
+  });
+}
+
+/**
  * Returns the unscoped leaf selector for a Recharts chart type.
  */
 function baseRechartsSelector(chartType: RechartsChartType): string | undefined {

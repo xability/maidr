@@ -1,4 +1,4 @@
-import { boxenBoxSelectors, getRechartsSelector, seriesDotSelectors } from '@adapters/recharts/selectors';
+import { boxenBoxSelectors, boxenOutlierSelectors, getRechartsSelector, seriesDotSelectors } from '@adapters/recharts/selectors';
 
 describe('getRechartsSelector', () => {
   describe('single series (no seriesIndex)', () => {
@@ -199,6 +199,23 @@ describe('boxenBoxSelectors', () => {
   it('scopes each row to the chart and its panel, and escapes the class name', () => {
     expect(boxenBoxSelectors('box:a', [0], 'chart', '.maidr-panel-0-1')).toEqual([
       ['#maidr-article-chart .maidr-panel-0-1 .box\\:a .recharts-bar-rectangle:nth-child(1) .recharts-rectangle'],
+    ]);
+  });
+});
+
+describe('boxenOutlierSelectors', () => {
+  it('names each distribution\'s run of the scatter\'s points, past those of every row before it', () => {
+    // Rows of 3, 1 and 2 outliers; the second is not read.
+    expect(boxenOutlierSelectors('boxen-outlier', [3, 1, 2], [0, 2])).toEqual([
+      ['.boxen-outlier .recharts-scatter-symbol:nth-child(n+1):nth-child(-n+3) .recharts-symbols'],
+      ['.boxen-outlier .recharts-scatter-symbol:nth-child(n+5):nth-child(-n+6) .recharts-symbols'],
+    ]);
+  });
+
+  it('names none for a distribution without outliers, and scopes the rest', () => {
+    expect(boxenOutlierSelectors('out:a', [0, 2], [0, 1], 'chart', '.maidr-panel-0-1')).toEqual([
+      [],
+      ['#maidr-article-chart .maidr-panel-0-1 .out\\:a .recharts-scatter-symbol:nth-child(n+1):nth-child(-n+2) .recharts-symbols'],
     ]);
   });
 });
