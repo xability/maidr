@@ -375,9 +375,10 @@ export interface D3HeatmapConfig extends D3BinderConfig {
    * Usually `yScale.domain()`, or its reverse for a band scale whose domain
    * ascends up the page. Without it the rows are read top-first off where the
    * cells are laid out, and, where the page cannot say -- an SVG not yet
-   * attached, or rows drawn at one height -- in order of appearance in the
-   * DOM, which is the order the join happened to run in and need not be the
-   * order anything is drawn in (#978).
+   * attached, rows drawn at one height, or cells bound while a transition is
+   * still moving them, which is warned about -- in order of appearance in
+   * the DOM, which is the order the join happened to run in and need not be
+   * the order anything is drawn in (#978).
    *
    * Getting it wrong is silent — a matrix of numbers looks the same either way
    * up — and what goes wrong is the reader's model of the chart rather than any

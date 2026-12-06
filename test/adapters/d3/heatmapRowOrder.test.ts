@@ -22,7 +22,7 @@
  */
 import type { HeatmapData, MaidrLayer } from '@type/grammar';
 import { bindD3Heatmap } from '@adapters/d3/binders/heatmap';
-import { afterEach, describe, expect, it } from '@jest/globals';
+import { afterAll, afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { TraceFactory } from '@model/factory';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -94,8 +94,21 @@ function walkUp(layer: MaidrLayer): { entry: unknown; afterUp: unknown } {
   return { entry, afterUp: trace.state.text?.cross?.value };
 }
 
+// The binder warns when a laid-out page cannot say how the cells are drawn;
+// silenced for the whole file, cleared per test, and asserted where it is the
+// behaviour under test.
+const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+beforeEach(() => {
+  warn.mockClear();
+});
+
 afterEach(() => {
   document.body.innerHTML = '';
+});
+
+afterAll(() => {
+  warn.mockRestore();
 });
 
 describe('a d3 heatmap joined bottom-up', () => {
@@ -255,5 +268,114 @@ describe('a d3 heatmap whose cells are laid out', () => {
   it('keeps join order when two rows are drawn at one height', () => {
     // Not a grid an order can be read off.
     expect((laidOutLayer(['first', 'first', 'first'], ['c1', 'c2']).data as HeatmapData).y).toEqual(BOTTOM_UP);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('drawn at one place'));
+  });
+
+  it('says nothing about a grid whose cells are in place', () => {
+    laidOutLayer(DRAWN, ['c1', 'c2']);
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('says nothing about a page not laid out yet', () => {
+    layerFor(BOTTOM_UP);
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('a d3 heatmap bound before its cells are in place', () => {
+  /** A cell's box, or null for one with no size yet. */
+  type Place = { x: number; y: number } | null;
+
+  /**
+   * Binds a heatmap joined bottom-up whose cells stand where `placeOf` says,
+   * 40 by 30 each.
+   * @param placeOf - Where a cell's top left corner is, by its column and row
+   * @param orders - What the caller declares, if anything
+   * @param orders.xOrder - The declared column order
+   * @returns The emitted data
+   */
+  function boundAt(
+    placeOf: (x: string, y: string) => Place,
+    orders: { xOrder?: string[] } = {},
+  ): HeatmapData {
+    const svg = buildSvg(BOTTOM_UP);
+    for (const rect of Array.from(svg.querySelectorAll('rect.cell'))) {
+      const { xVar, yVar } = (rect as unknown as { __data__: { xVar: string; yVar: string } }).__data__;
+      const place = placeOf(xVar, yVar);
+      const box = place === null
+        ? { x: 0, y: 0, width: 0, height: 0 }
+        : { ...place, width: 40, height: 30 };
+      rect.getBoundingClientRect = () => ({
+        ...box,
+        top: box.y,
+        left: box.x,
+        right: box.x + box.width,
+        bottom: box.y + box.height,
+        toJSON: () => box,
+      }) as DOMRect;
+    }
+    return bindD3Heatmap(svg, {
+      selector: 'rect.cell',
+      title: 'cells',
+      x: 'xVar',
+      y: 'yVar',
+      value: 'val',
+      ...orders,
+    }).layer.data as HeatmapData;
+  }
+
+  /** Where a settled grid draws a cell: rows top-down as {@link DRAWN}, c1 left of c2. */
+  function settled(x: string, y: string): Place {
+    return { x: x === 'c1' ? 0 : 40, y: 30 * DRAWN.indexOf(y) };
+  }
+
+  it('keeps join order, and warns, when some cells are not laid out', () => {
+    // Cells that grow from nothing: the top row has no size yet.
+    const data = boundAt((x, y) => (y === 'third' ? null : settled(x, y)));
+
+    expect(data.y).toEqual(BOTTOM_UP);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('2 of the 6 cells are not laid out'));
+  });
+
+  it('keeps join order, and warns, half-way through a staggered transition', () => {
+    // Cells sliding down from y = 0 to a settled grid of rows 30 apart,
+    // 'third' on top, each starting a little after the one joined before it.
+    // Half-way, the bottom row's first cell is at 40 and its second has not
+    // moved; 'second' is at 30. Placed by the mean of its cells, 'first' sits
+    // at 35, above 'second', and the rows were read third, first, second --
+    // neither the drawn order nor the join order.
+    const halfWay: Record<string, Record<string, number>> = {
+      first: { c1: 40, c2: 0 },
+      second: { c1: 30, c2: 30 },
+      third: { c1: 0, c2: 0 },
+    };
+    const data = boundAt((x, y) => ({ x: x === 'c1' ? 0 : 40, y: halfWay[y][x] }));
+
+    expect(data.y).toEqual(BOTTOM_UP);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('the cells of "first" are not drawn in one line'));
+  });
+
+  it('keeps join order on both axes, and warns for each, when every cell starts at one point', () => {
+    const data = boundAt(() => ({ x: 0, y: 0 }));
+
+    expect(data.y).toEqual(BOTTOM_UP);
+    expect(data.x).toEqual(['c1', 'c2']);
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a declared xOrder over a drawing, and reads only the rows off it', () => {
+    // The columns are still moving, but the caller has said how they run, so
+    // there is nothing to read off them and nothing to warn about.
+    const data = boundAt(
+      (x, y) => ({ x: x === 'c1' ? 40 + DRAWN.indexOf(y) * 7 : 0, y: settled(x, y)?.y ?? 0 }),
+      { xOrder: ['c2', 'c1'] },
+    );
+
+    expect(data.x).toEqual(['c2', 'c1']);
+    expect(data.y).toEqual(DRAWN);
+    expect(warn).not.toHaveBeenCalled();
   });
 });

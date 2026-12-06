@@ -42,8 +42,9 @@ import { buildAxes, buildNoDatumError, buildNoElementsError, finalizeSingleChart
  * schema orders a heatmap's rows top-first and its columns left-first. Without
  * {@link D3HeatmapConfig.yOrder} and {@link D3HeatmapConfig.xOrder} the binder
  * reads that order off the cells where the page has laid them out, and
- * otherwise -- an SVG not yet attached, or cells it cannot tell apart by
- * position -- takes the order they appear in the DOM, the order your
+ * otherwise -- an SVG not yet attached, cells it cannot tell apart by
+ * position, or cells a transition is still moving, the last two with a
+ * console warning -- takes the order they appear in the DOM, the order your
  * `.data().join()` ran in. That need not be the order your scales draw: a band
  * scale whose range runs `[height, 0]` draws its first row at the bottom, and
  * read in join order the chart is upside down, the cursor entering at the top
@@ -121,43 +122,115 @@ function orderedCategories(appearance: string[], declared?: string[]): string[] 
 }
 
 /**
+ * How far apart, in CSS pixels, two places on an axis have to be to be two
+ * places, and how far one label's cells may stray from each other and still
+ * stand in one row or column.
+ */
+const PLACE_TOLERANCE = 0.5;
+
+/**
  * The labels of one axis in the order the page draws them: top first for
  * rows, left first for columns.
  *
- * Each label is placed at the mean centre of its cells' laid-out boxes. The
- * order is declined -- and appearance order kept -- when a cell has no box,
- * as in an SVG not attached to a laid-out page, or when two labels sit at the
- * same place, which is not a grid this can read an order off.
+ * Each label is placed at the centre of its cells' laid-out boxes. The order
+ * is declined, and appearance order kept, when the page cannot say:
+ *
+ * - no cell has a box, as in an SVG not attached to a laid-out page -- the
+ *   ordinary case before rendering, declined without a word;
+ * - some cells have a box and others none, as when cells grow from nothing
+ *   in a transition;
+ * - a label's cells are not all at one place on the axis, as when cells are
+ *   bound while a staggered transition is moving them -- half-way, a row's
+ *   cells are spread up the page and their mean can sit on the wrong side of
+ *   another row's;
+ * - two labels sit at one place, which is not a grid an order can be read
+ *   off, and is where every cell of a transition from one point starts.
+ *
+ * Only the first case is silent: in the others the page is drawn, the binder
+ * cannot tell how, and the rows or columns may be read in another order than
+ * the reader sees, so it says so.
  *
  * @param cells - The cells, each with its label on this axis and its element
  * @param labelOf - The cell's label on this axis
  * @param axis - Which axis: rows are placed by `y`, columns by `x`
+ * @param selector - The caller's cell selector, for the warning
  * @returns The labels in drawn order, or null when the drawing cannot say
  */
 function drawnOrder<T extends { element: Element }>(
   cells: readonly T[],
   labelOf: (cell: T) => string,
   axis: 'x' | 'y',
+  selector: string,
 ): string[] | null {
-  const sums = new Map<string, { total: number; count: number }>();
+  const places = new Map<string, { min: number; max: number }>();
+  let unboxed = 0;
   for (const cell of cells) {
     const box = cell.element.getBoundingClientRect();
     if (!(box.width > 0) || !(box.height > 0)) {
-      return null;
+      unboxed++;
+      continue;
     }
     const centre = axis === 'y' ? box.y + box.height / 2 : box.x + box.width / 2;
-    const sum = sums.get(labelOf(cell)) ?? { total: 0, count: 0 };
-    sum.total += centre;
-    sum.count += 1;
-    sums.set(labelOf(cell), sum);
+    const place = places.get(labelOf(cell));
+    places.set(labelOf(cell), place
+      ? { min: Math.min(place.min, centre), max: Math.max(place.max, centre) }
+      : { min: centre, max: centre });
   }
-  const placed = [...sums].map(([label, sum]) => ({ label, at: sum.total / sum.count })).sort((a, b) => a.at - b.at);
+  if (unboxed === cells.length) {
+    return null;
+  }
+
+  const which = axis === 'y' ? 'rows' : 'columns';
+  const declare = axis === 'y' ? 'yOrder' : 'xOrder';
+  const decline = (why: string): null => {
+    console.warn(
+      `[maidr/d3] Heatmap cells matched by "${selector}": ${why}, so the ${which} `
+      + `are read in the order the cells were joined, which may not be the order `
+      + `they are drawn in. Bind once the cells are in place (after any `
+      + `transition ends), or pass \`${declare}\`.`,
+    );
+    return null;
+  };
+  if (unboxed > 0) {
+    return decline(`${unboxed} of the ${cells.length} cells are not laid out`);
+  }
+  for (const [label, place] of places) {
+    if (place.max - place.min > PLACE_TOLERANCE) {
+      return decline(`the cells of "${label}" are not drawn in one line`);
+    }
+  }
+  const placed = [...places]
+    .map(([label, place]) => ({ label, at: (place.min + place.max) / 2 }))
+    .sort((a, b) => a.at - b.at);
   for (let i = 1; i < placed.length; i++) {
-    if (placed[i].at - placed[i - 1].at < 0.5) {
-      return null;
+    if (placed[i].at - placed[i - 1].at < PLACE_TOLERANCE) {
+      return decline(`"${placed[i - 1].label}" and "${placed[i].label}" are drawn at one place`);
     }
   }
   return placed.map(entry => entry.label);
+}
+
+/**
+ * The order one axis is read in: the declared one where it names every
+ * label, else the drawn one where the page says, else appearance order.
+ *
+ * The drawing is only read when no usable order is declared, so a chart that
+ * declares one is never warned about how it is drawn.
+ *
+ * @param appearance - The labels in the order the cells were joined
+ * @param declared - The caller's `yOrder` or `xOrder`, as labels
+ * @param drawn - Reads the drawn order; see {@link drawnOrder}
+ * @returns The labels, in the order they are read
+ */
+function axisOrder(
+  appearance: string[],
+  declared: string[] | undefined,
+  drawn: () => string[] | null,
+): string[] {
+  const ordered = orderedCategories(appearance, declared);
+  // `orderedCategories` hands `appearance` itself back when nothing is
+  // declared or the declared order leaves a label out.
+  return ordered !== appearance ? ordered : drawn() ?? appearance;
 }
 
 /**
@@ -280,13 +353,15 @@ export function buildHeatmapLayer(root: Element, config: D3HeatmapConfig, panel?
   // left.
   // A declared order is usually the band scale's domain, so on an axis of
   // dates it names them as the cells do.
-  const yLabels = orderedCategories(
-    drawnOrder(cells, cell => cell.y, 'y') ?? appearanceY,
+  const yLabels = axisOrder(
+    appearanceY,
     yOrder?.map(rows.label),
+    () => drawnOrder(cells, cell => cell.y, 'y', selector),
   );
-  const xLabels = orderedCategories(
-    drawnOrder(cells, cell => cell.x, 'x') ?? appearanceX,
+  const xLabels = axisOrder(
+    appearanceX,
     xOrder?.map(columns.label),
+    () => drawnOrder(cells, cell => cell.x, 'x', selector),
   );
 
   // Build the 2D points grid using nested Maps to avoid key collisions
