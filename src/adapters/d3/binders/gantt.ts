@@ -23,6 +23,9 @@ import { buildAxes, buildNoDatumError, buildNoElementsError, finalizeSingleChart
 /** Attribute the binder stamps on each interval to key its highlight. */
 const INTERVAL_ATTRIBUTE = 'data-maidr-gantt-index';
 
+/** The unit a length between two dates is counted in: epoch milliseconds. */
+const MILLISECONDS = 'ms';
+
 /**
  * Coerces an interval end to a number on the axis.
  *
@@ -36,27 +39,27 @@ const INTERVAL_ATTRIBUTE = 'data-maidr-gantt-index';
  * @param value - Whatever the accessor produced
  * @param end - Which end, for the error message
  * @param index - Position of the interval in the selection
- * @returns The position on the axis
+ * @returns The position on the axis, and whether it was a date
  * @throws Error when the value is neither a number nor a parsable date
  */
-function coerceTime(value: unknown, end: 'start' | 'end', index: number): number {
+function coerceTime(value: unknown, end: 'start' | 'end', index: number): { time: number; instant: boolean } {
   if (typeof value === 'number' && Number.isFinite(value)) {
-    return value;
+    return { time: value, instant: false };
   }
   if (value instanceof Date) {
     const time = value.getTime();
     if (Number.isFinite(time)) {
-      return time;
+      return { time, instant: true };
     }
   }
   if (typeof value === 'string') {
     const numeric = Number(value);
     if (value.trim() !== '' && Number.isFinite(numeric)) {
-      return numeric;
+      return { time: numeric, instant: false };
     }
     const parsed = Date.parse(value);
     if (Number.isFinite(parsed)) {
-      return parsed;
+      return { time: parsed, instant: true };
     }
   }
   throw new Error(
@@ -78,8 +81,9 @@ function coerceTime(value: unknown, end: 'start' | 'end', index: number): number
  *
  * **Dates become epoch milliseconds.** A `Date`, or a string one parses from,
  * is coerced so the trace can measure lengths; pair it with
- * `format: { type: 'date' }` so the ends are announced as dates. `unit` names
- * what a length is counted in, which a bare number cannot say.
+ * `format: { type: 'date' }` so the ends are announced as dates. A length
+ * between dates is then read as a span of time ("1 hour"). `unit` names what
+ * a length is counted in, which a bare number cannot say.
  *
  * @remarks
  * **Timing — call after D3 has rendered.** Like every D3 binder, this reads
@@ -175,6 +179,8 @@ export function buildGanttLayer(root: Element, config: D3GanttConfig, panel?: D3
   );
   const grouped: GanttPoint[][] = laneOrder.map(() => []);
   const groupedElements: Element[][] = laneOrder.map(() => []);
+  // Whether any end was a date, and so was coerced to epoch milliseconds.
+  let instants = false;
 
   for (const { element, datum, index } of elements) {
     if (datum === undefined || datum === null) {
@@ -195,11 +201,10 @@ export function buildGanttLayer(root: Element, config: D3GanttConfig, panel?: D3
       groupedElements.push([]);
     }
 
-    const point: GanttPoint = {
-      x: laneName,
-      start: coerceTime(resolveAccessor(datum, startAccessor, index), 'start', index),
-      end: coerceTime(resolveAccessor(datum, endAccessor, index), 'end', index),
-    };
+    const start = coerceTime(resolveAccessor(datum, startAccessor, index), 'start', index);
+    const end = coerceTime(resolveAccessor(datum, endAccessor, index), 'end', index);
+    instants ||= start.instant || end.instant;
+    const point: GanttPoint = { x: laneName, start: start.time, end: end.time };
     // The interval's own name, when the lane is not already it. A lane
     // commonly holds several intervals, and the label is what distinguishes
     // them; omitted when the datum carries none, since an interval labelled
@@ -213,13 +218,24 @@ export function buildGanttLayer(root: Element, config: D3GanttConfig, panel?: D3
     groupedElements[row].push(element);
   }
 
+  const layerAxes = buildAxes(axes, format);
+  // A schedule drawn against dates has its ends in epoch milliseconds, so a
+  // length is a count of milliseconds, and was read as one: "Length is
+  // 3,600,000" for a task of one hour. Named as `ms`, the trace reads it as
+  // the span of time it is. The ends are dates where the binder coerced one,
+  // or where the time axis is declared to read them as dates. A unit the
+  // chart names is kept, and a schedule over plain numbers names none.
+  const timeAxis = orientation === Orientation.HORIZONTAL ? layerAxes?.x : layerAxes?.y;
+  const lengthUnit = unit
+    ?? (instants || timeAxis?.format?.type === 'date' ? MILLISECONDS : undefined);
+
   const data: GanttData = {
     points: grouped,
     // Declared lane names travel with the payload only when the chart declared
     // them: they exist for the lanes that carry no interval to name themselves,
     // and the trace prefers a lane's own intervals wherever both are present.
     ...(declaredLanes !== undefined ? { lanes: laneOrder } : {}),
-    ...(unit !== undefined ? { unit } : {}),
+    ...(lengthUnit !== undefined ? { unit: lengthUnit } : {}),
   };
 
   const ordered = groupedElements.flat();
@@ -237,7 +253,7 @@ export function buildGanttLayer(root: Element, config: D3GanttConfig, panel?: D3
       ? stampOrderedSelectors(root, selector, INTERVAL_ATTRIBUTE, ordered, panel)
       : scopeSelector(root, selector, panel),
     orientation,
-    axes: buildAxes(axes, format),
+    axes: layerAxes,
     data,
   };
 
