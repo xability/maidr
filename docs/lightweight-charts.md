@@ -60,7 +60,7 @@ Everything is read off the chart's public API — `chart.panes()`, `pane.getSeri
 
 - **Panes become subplots.** A chart with a price pane and a volume pane is a two-subplot figure. As in every MAIDR multi-panel figure, the reader starts on the figure, moves between panes with the arrow keys (Up is the pane above), and presses **Enter** to go into one. Subplots are numbered from the top pane down, and the figure opens on the top one.
 - **Series become layers.** A candlestick series with a moving average drawn over it is one subplot with two layers; **Page Up / Page Down** switch between them, keeping the reader on the same date.
-- **Times become labels.** A business day or a `yyyy-mm-dd` string is announced as written. A timestamp is announced as its UTC date — with the time of day as well once any bar on the chart falls other than at midnight, so every layer spells the same bar the same way. Pass `formatTime` to announce times your own way.
+- **Times become labels.** A business day or a `yyyy-mm-dd` string is announced as written. A timestamp is announced as its UTC date, which is where Lightweight Charts draws it — with the time of day as well once any bar on the chart falls other than at midnight, so every layer spells the same bar the same way. A chart given its own `localization.timeFormatter`, such as one that draws its bars in the reader's time zone or in an exchange's, is announced with that formatter instead: each bar is read as the chart labels it on its crosshair, so bars it labels alike are announced alike. Pass `formatTime` to announce times your own way; it takes precedence over both.
 - **Series titles become names.** A series' `title` option names its layer, which Page Up / Page Down announce ("Layer 2 of 2: 10-day average"), and labels its value axis ("close ACME is 98.08"). A series without one falls back to the `axes.y` option, then to `Price` (candlestick and OHLC bars) or `Value`. In a chart of several panes, each pane is named after its first series ("Subplot 2 of 2, ACME"). The chart's title is the `title` option's.
 - **Price formats carry over.** A series' `priceFormat` of type `price` announces values with its `precision`. Volume and percentage values are announced as they are.
 
@@ -222,7 +222,7 @@ maidrLightweightCharts.bindLightweightChart(chart, { title: 'ACME daily prices',
 | `title`, `subtitle`, `caption` | — | Announced when the chart is focused. |
 | `axes.x` | `Time` | Label of the time axis. |
 | `axes.y` | per series | Value label for series without a `title`. |
-| `formatTime` | see [How It Works](#how-it-works) | `(time) => string` for the announced time labels. |
+| `formatTime` | the chart's `localization.timeFormatter`, else see [How It Works](#how-it-works) | `(time) => string` for the announced time labels. |
 | `live` | `true` | Enables monitor mode and in-place updates. |
 | `maxWidth` | — | Keep only the newest N bars of each series in MAIDR. |
 | `highlight` | `true` | Draw the highlight box over the canvas. |

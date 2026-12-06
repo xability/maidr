@@ -64,10 +64,11 @@ export interface LightweightChartsOptions {
    */
   axes?: { x?: string; y?: string };
   /**
-   * Turns a horizontal-scale item into the label MAIDR announces. By default a
-   * business day or a `yyyy-mm-dd` string is read as it is written, and a
-   * timestamp as its UTC date -- with the time of day as well when any bar on
-   * the chart falls other than at midnight.
+   * Turns a horizontal-scale item into the label MAIDR announces. By default
+   * it is the chart's own `localization.timeFormatter`, when the chart has
+   * one. Without either, a business day or a `yyyy-mm-dd` string is read as it
+   * is written, and a timestamp as its UTC date -- with the time of day as well
+   * when any bar on the chart falls other than at midnight.
    */
   formatTime?: (time: LwcTime) => string;
   /**
@@ -191,6 +192,46 @@ export function defaultTimeFormatter(times: Iterable<LwcTime>): (time: LwcTime) 
     }
     const clock = `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
     return `${utcDate(date)} ${seconds ? `${clock}:${pad(date.getUTCSeconds())}` : clock}`;
+  };
+}
+
+/**
+ * The chart's own label for a bar, when the page gave it one.
+ *
+ * Lightweight Charts draws timestamps in UTC. A page that wants them in
+ * another zone writes its own `localization.timeFormatter`, usually with a
+ * `tickMarkFormatter` beside it, and the chart labels its crosshair with it.
+ * Read in UTC, a bar the chart labelled "1/15/2024, 4:00:00 AM" (New York)
+ * was announced "2024-01-15 09:00". The formatter is handed the time as the
+ * page gave it, as the chart hands it.
+ *
+ * The chart calls the formatter only when the crosshair is shown, so one that
+ * throws can go unseen on the page. A time it throws on is read the default
+ * way, with a warning, rather than losing the chart.
+ *
+ * @param chart - The chart
+ * @param fallback - How to read a time the formatter throws on
+ * @returns The formatter, or `undefined` when the chart has none
+ */
+function chartTimeFormatter(
+  chart: LwcChart,
+  fallback: (time: LwcTime) => string,
+): ((time: LwcTime) => string) | undefined {
+  const formatter = chart.options?.().localization?.timeFormatter;
+  if (typeof formatter !== 'function') {
+    return undefined;
+  }
+  let warned = false;
+  return (time) => {
+    try {
+      return String(formatter(time));
+    } catch (error) {
+      if (!warned) {
+        warned = true;
+        console.warn('MAIDR Lightweight Charts adapter: the chart\'s localization.timeFormatter threw; reading its times in UTC instead.', error);
+      }
+      return fallback(time);
+    }
   };
 }
 
@@ -446,7 +487,8 @@ export function readLightweightChart(
     return [{ series, index, kind, seriesOptions, data }];
   }));
 
-  const label = options.formatTime ?? defaultTimeFormatter(everyTime);
+  const fallback = defaultTimeFormatter(everyTime);
+  const label = options.formatTime ?? chartTimeFormatter(chart, fallback) ?? fallback;
   const maxWidth = options.maxWidth !== undefined && options.maxWidth > 0 ? options.maxWidth : undefined;
 
   const readings: SeriesReading[] = [];

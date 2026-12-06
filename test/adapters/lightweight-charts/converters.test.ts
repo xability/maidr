@@ -1,4 +1,5 @@
-import type { CandlestickPoint, LinePoint } from '@type/grammar';
+import type { LwcChart } from '@adapters/lightweight-charts/types';
+import type { CandlestickPoint, LinePoint, Maidr } from '@type/grammar';
 import {
   defaultTimeFormatter,
   fromLightweightChart,
@@ -262,6 +263,73 @@ describe('readLightweightChart', () => {
     const { maidr } = readLightweightChart(chart, { formatTime: time => `t${String(time)}` });
 
     expect((maidr.subplots[0][0].layers[0].data as CandlestickPoint[])[0].value).toBe(`t${day(2)}`);
+  });
+
+  describe('a chart with a timeFormatter of its own', () => {
+    // A page that draws its bars in New York rather than in UTC, as the
+    // Lightweight Charts time-zone guide does it.
+    const newYork = (time: unknown): string =>
+      new Date((time as number) * 1000).toLocaleString('en-US', { timeZone: 'America/New_York' });
+    const hours = [9, 10].map(hour => Date.UTC(2025, 0, 2, hour) / 1000);
+    const withFormatter = (timeFormatter: ((time: unknown) => string) | null): LwcChart => ({
+      ...fakeChart([{ series: [fakeSeries('Line', hours.map((time, i) => ({ time, value: i + 1 })))] }]),
+      options: () => ({ localization: { timeFormatter } }),
+    });
+    const xs = (maidr: Maidr): unknown[] =>
+      (maidr.subplots[0][0].layers[0].data as LinePoint[][])[0].map(point => point.x);
+
+    it('announces each bar as the chart labels it, not in UTC', () => {
+      const { maidr } = readLightweightChart(withFormatter(newYork));
+
+      expect(xs(maidr)).toEqual(['1/2/2025, 4:00:00 AM', '1/2/2025, 5:00:00 AM']);
+    });
+
+    it('hands the formatter each time as the page gave it', () => {
+      const seen: unknown[] = [];
+      const chart: LwcChart = {
+        ...fakeChart([{ series: [fakeSeries('Line', [
+          { time: { year: 2025, month: 1, day: 2 }, value: 1 },
+          { time: '2025-01-03', value: 2 },
+        ])] }]),
+        options: () => ({
+          localization: {
+            timeFormatter: (time) => {
+              seen.push(time);
+              return 'bar';
+            },
+          },
+        }),
+      };
+
+      readLightweightChart(chart);
+
+      expect(seen).toEqual([{ year: 2025, month: 1, day: 2 }, '2025-01-03']);
+    });
+
+    it('reads a time the formatter throws on in UTC, with a warning', () => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const { maidr } = readLightweightChart(withFormatter((time) => {
+        if (time === hours[0]) {
+          throw new Error('no');
+        }
+        return newYork(time);
+      }));
+
+      expect(xs(maidr)).toEqual(['2025-01-02 09:00', '1/2/2025, 5:00:00 AM']);
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives way to a formatTime option', () => {
+      const { maidr } = readLightweightChart(withFormatter(newYork), { formatTime: time => `t${String(time)}` });
+
+      expect(xs(maidr)).toEqual(hours.map(time => `t${time}`));
+    });
+
+    it('reads in UTC when the formatter was taken off', () => {
+      const { maidr } = readLightweightChart(withFormatter(null));
+
+      expect(xs(maidr)).toEqual(['2025-01-02 09:00', '2025-01-02 10:00']);
+    });
   });
 
   describe('precision-recall curves', () => {
