@@ -97,6 +97,9 @@ interface FakeChart {
   yData?: FakeLabel[];
   xName?: string;
   yName?: string;
+  /** The axes' `inverse` option, as the author set it. */
+  xInverse?: boolean;
+  yInverse?: boolean;
 }
 
 function fakeInstance(chart: FakeChart): EChartsInstance {
@@ -105,11 +108,13 @@ function fakeInstance(chart: FakeChart): EChartsInstance {
       name: chart.xName,
       type: chart.xData ? 'category' : 'value',
       data: chart.xData,
+      inverse: chart.xInverse,
     }],
     yAxis: [{
       name: chart.yName,
       type: chart.yData ? 'category' : 'value',
       data: chart.yData,
+      inverse: chart.yInverse,
     }],
     title: [],
   };
@@ -275,6 +280,44 @@ describe('an eCharts heat grid', () => {
     expect(highlighted(trace, 0, 2)).toEqual(['mark-2']);
     expect(highlighted(trace, 1, 0)).toEqual(['mark-3']);
     expect(highlighted(trace, 1, 2)).toEqual(['mark-5']);
+  });
+
+  it('keeps the rows as they are on an inverse y axis, which draws y = 0 at the top', () => {
+    // Measured on echarts 6.1.0: `yAxis.inverse` draws `r0` at the top. Turned
+    // over anyway, the reader started on the top row and ArrowUp moved down.
+    const [layer] = layersOf({ ...GRID, yInverse: true }, drawnChart(6, true));
+
+    expect(layer.data as HeatmapData).toEqual({
+      x: ['c0', 'c1', 'c2'],
+      y: ['r0', 'r1'],
+      points: [[0, 1, 2], [10, 11, 12]],
+    });
+  });
+
+  it('outlines the bottom row of an inverse y axis at the model\'s row 0', () => {
+    // `r1` is the bottom row now, drawn last: `mark-3` through `mark-5`.
+    const [layer] = layersOf({ ...GRID, yInverse: true }, drawnChart(6, true));
+    const trace = new Heatmap(layer);
+
+    expect(highlighted(trace, 0, 0)).toEqual(['mark-3']);
+    expect(highlighted(trace, 0, 2)).toEqual(['mark-5']);
+    expect(highlighted(trace, 1, 0)).toEqual(['mark-0']);
+  });
+
+  it('turns the columns round on an inverse x axis, which draws x = 0 at the right', () => {
+    // Measured on echarts 6.1.0: `xAxis.inverse` draws `c0` at the right, and
+    // read left to right as data order, ArrowRight moved left.
+    const [layer] = layersOf({ ...GRID, xInverse: true }, drawnChart(6, true));
+    const trace = new Heatmap(layer);
+
+    expect(layer.data as HeatmapData).toEqual({
+      x: ['c2', 'c1', 'c0'],
+      y: ['r1', 'r0'],
+      points: [[12, 11, 10], [2, 1, 0]],
+    });
+    // The leftmost cell of the bottom row is `c2`, `r0`: the third drawn.
+    expect(highlighted(trace, 0, 0)).toEqual(['mark-2']);
+    expect(highlighted(trace, 0, 2)).toEqual(['mark-0']);
   });
 
   const GAPPY: FakeChart = {
