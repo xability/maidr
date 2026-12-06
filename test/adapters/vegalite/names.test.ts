@@ -42,6 +42,9 @@ describe('vega-lite compiled names', () => {
     expect(markViews({}, 'layer_1')).toEqual(['layer_1', 'layer_1_layer_0']);
     expect(markViews({}, '')).toEqual(['', 'layer_0']);
     expect(markViews({ name: 'l' }, 'l')).toEqual(['l']);
+    expect(markViews({ name: 'l' }, 'l_child__column_b', 'l_child__column_b')).toEqual(['l_child__column_b', 'l_child__column_b_l_child__column_b_l']);
+    expect(markViews({ name: 'l' }, 'child__b_l', 'child__b')).toEqual(['child__b_l', 'child__b_child__b_l']);
+    expect(markViews({}, 'child__b', 'child__b')).toEqual(['child__b', 'child__b_layer_0']);
   });
 
   it('tells which marks Vega-Lite lays points or a line over', () => {
