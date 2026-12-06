@@ -86,8 +86,20 @@ describe('a vega-lite spec with a filter converted without a view', () => {
     ['or', { or: [{ field: 'c', equal: 'x' }, { field: 'c', equal: 'z' }] }, ['x', 'z']],
     ['Altair\'s equality expression', '(datum.c === \'z\')', ['z']],
     ['an inequality expression', 'datum.c !== \'x\'', ['y', 'z', 'n']],
+    ['an equality with an exponent', 'datum.w === 4E0', ['y']],
   ])('applies %s as Vega-Lite does', (_kind, filter, kept) => {
     expect(categoriesOf(filtered(filter))).toEqual([kept]);
+  });
+
+  it('counts empty text as valid, as Vega\'s isNaN does', () => {
+    const maidr = vegaLiteToMaidr({ data: { values: [{ c: 'e', w: '' }, { c: 'n', w: null }, { c: 's', w: 'text' }] }, transform: [{ filter: { field: 'w', valid: true } }], ...BARS } as unknown as VegaLiteSpec);
+
+    expect(categoriesOf(maidr)).toEqual([['e']]);
+  });
+
+  it('does not apply an expression Vega would not read, written in capitals', () => {
+    expect(categoriesOf(filtered('DATUM.c === \'y\''))).toEqual([[]]);
+    expect(said()).toHaveLength(1);
   });
 
   it('applies every filter in turn', () => {
@@ -148,6 +160,25 @@ describe('a vega-lite facet whose filter removes every row of a value, converted
       // Vega draws B alone; before, A was a panel too.
       expect(maidr.subplots.flat().map(panel => panel.layers[0].title)).toEqual(['g: B']);
       expect(categoriesOf(maidr)).toEqual([['y', 'z']]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('keeps every panel when the facet\'s filter cannot be applied', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const maidr = vegaLiteToMaidr({
+        data: { values: [{ c: 'x', w: 1, g: 'A' }, { c: 'y', w: 4, g: 'B' }] },
+        transform: [{ filter: 'datum.w > 1' }],
+        facet: { column: { field: 'g' } },
+        spec: BARS,
+      } as unknown as VegaLiteSpec);
+
+      // Both panels, neither read, and the console says why.
+      expect(maidr.subplots.flat()).toHaveLength(2);
+      expect(categoriesOf(maidr)).toEqual([[], []]);
+      expect(warn.mock.calls.some(([message]) => String(message).includes('whose filter is an expression'))).toBe(true);
     } finally {
       warn.mockRestore();
     }

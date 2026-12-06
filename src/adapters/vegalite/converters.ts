@@ -3980,7 +3980,7 @@ type RowTest = (row: Record<string, unknown>) => boolean;
  * as Altair writes `alt.datum.f == value`.
  */
 const EQUALITY_EXPRESSION
-  = /^datum(?:\.([A-Z_$][\w$]*)|\[(['"])([^'"]*)\2\])\s*(===?|!==?)\s*(?:'([^']*)'|"([^"]*)"|(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)|(true|false))$/i;
+  = /^datum(?:\.([A-Za-z_$][\w$]*)|\[(['"])([^'"]*)\2\])\s*(===?|!==?)\s*(?:'([^']*)'|"([^"]*)"|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|(true|false))$/;
 
 /**
  * The test a filter written as an expression puts each row to, when it is
@@ -4000,7 +4000,7 @@ function expressionTest(expression: string, made: ReadonlySet<string>): RowTest 
   const text = match[5] ?? match[6];
   const literal: unknown = text !== undefined
     ? text
-    : match[7] !== undefined ? Number(match[7]) : match[8]?.toLowerCase() === 'true';
+    : match[7] !== undefined ? Number(match[7]) : match[8] === 'true';
   const operator = match[4];
   const loose = operator.length === 2;
   // eslint-disable-next-line eqeqeq -- `==` is the expression's own operator
