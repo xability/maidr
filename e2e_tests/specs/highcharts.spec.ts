@@ -505,13 +505,16 @@ const CASES: ExampleCase[] = [
     ],
   },
   {
-    // Arrow keys move across the map, from New Jersey east and west.
+    // The reader starts in the south-west; Right moves east, to the next
+    // state with data. The marks are in the page's data order.
     page: 'highcharts-choropleth',
     id: 'choropleth-chart',
     type: 'Choropleth Map',
     title: 'Population density by state',
+    marks: '.highcharts-point',
     steps: [
-      { keys: ['ArrowRight'], heard: /Density/ },
+      { keys: ['ArrowRight'], heard: 'Region is California, Value is 97.6', mark: 10 },
+      { keys: ['ArrowRight'], heard: 'Region is New Mexico, Value is 6.7', mark: 18 },
     ],
   },
 ];

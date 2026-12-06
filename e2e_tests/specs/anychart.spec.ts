@@ -255,12 +255,16 @@ const CASES: ExampleCase[] = [
     ],
   },
   {
+    // The reader starts in the south-west; Right moves east. Its map data
+    // is not on npm, so this row has only run in CI, which does not say
+    // which of the two neighbours it reached.
     page: 'anychart/choropleth',
     id: 'anychart-choropleth',
     type: 'Choropleth Map',
     title: 'Installed solar capacity by state',
     steps: [
-      { keys: ['ArrowRight'], heard: /is \d/ },
+      { keys: ['ArrowRight'], heard: 'Region is California, Value is 68.3' },
+      { keys: ['ArrowRight'], heard: /^Region is (Nevada, Value is 42\.1|Arizona, Value is 31\.4)$/ },
     ],
   },
 ];

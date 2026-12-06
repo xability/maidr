@@ -13,6 +13,12 @@ import { LibraryExamplePage } from '../page-objects/plots/libraryExample-page';
  * B, T, S and R and check that each switches its mode. What one key of a row
  * announces is written out in full, so a change to any part of it -- the
  * order, a label, a format -- is a change somebody has to look at.
+ *
+ * To add a row, open the page, press the row's keys and copy what MAIDR
+ * shows. For `mark`, give the index the row's `marks` selector gives the
+ * mark of the point announced; when it is wrong the failure names the
+ * nearest one, which is worth checking against the page's data rather than
+ * copying.
  */
 
 /** One step: the keys pressed and what the last of them is heard as. */

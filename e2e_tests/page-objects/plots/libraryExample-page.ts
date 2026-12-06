@@ -39,6 +39,9 @@ export class LibraryExamplePage extends BasePage {
    */
   public readonly problems: string[] = [];
 
+  /** Requests the page made that did not complete, such as a CDN script. */
+  private readonly failedRequests: string[] = [];
+
   private figureId = '';
 
   /**
@@ -52,6 +55,8 @@ export class LibraryExamplePage extends BasePage {
       if (message.type() === 'error' || message.text().toLowerCase().includes('[maidr'))
         this.problems.push(`${message.type()}: ${message.text()}`);
     });
+    page.on('requestfailed', request =>
+      this.failedRequests.push(`${request.url()} (${request.failure()?.errorText ?? 'failed'})`));
   }
 
   /** MAIDR's figure for the chart under test. */
@@ -94,7 +99,16 @@ export class LibraryExamplePage extends BasePage {
    * the chart has changed for most of a second.
    */
   private async waitForChart(): Promise<void> {
-    await this.page.locator(`${this.figure} [tabindex="0"]`).first().waitFor({ state: 'attached', timeout: 15000 });
+    try {
+      await this.page.locator(`${this.figure} [tabindex="0"]`).first().waitFor({ state: 'attached', timeout: 15000 });
+    } catch (error) {
+      // Say why: a library or its data that did not load is not a MAIDR bug.
+      throw new Error(
+        `MAIDR never took ${this.figureId}. Failed requests: ${JSON.stringify(this.failedRequests)}. `
+        + `Problems: ${JSON.stringify(this.problems)}`,
+        { cause: error },
+      );
+    }
     await this.page.evaluate((figureSelector) => {
       const scope = window as unknown as { lastChartMutation?: number };
       scope.lastChartMutation = Date.now();
