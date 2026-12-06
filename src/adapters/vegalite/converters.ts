@@ -46,7 +46,7 @@ import type {
   WaterfallKind,
   WaterfallPoint,
 } from '@type/grammar';
-import type { FacetDescriptor, RepeatCellMapping, RepeatDescriptor } from './facets';
+import type { FacetDescriptor, FacetPanelValues, RepeatCellMapping, RepeatDescriptor } from './facets';
 import type {
   VegaLiteChannelDef,
   VegaLiteEncoding,
@@ -66,6 +66,7 @@ import {
   describeRepeat,
   facetCellAttrValue,
   facetCellScope,
+  recordFacetPanelValues,
   resolveDomainKeys,
   scopeSelector,
   substituteRepeatFields,
@@ -6615,7 +6616,11 @@ function resolveFacetCellKeys(
       || !(field in (datum as Record<string, unknown>))) {
       return undefined;
     }
-    keys.push(String((datum as Record<string, unknown>)[field]));
+    // A row-by-column facet draws a cell per pair, so each value of one of
+    // its fields is drawn in several cells, and is kept where first drawn.
+    const key = String((datum as Record<string, unknown>)[field]);
+    if (!keys.includes(key))
+      keys.push(key);
   }
   return keys;
 }
@@ -7058,7 +7063,8 @@ function buildFacetMaidr(
   const grid: FacetCellDef[][] = [];
   if (descriptor.wrapChannel?.field) {
     const field = descriptor.wrapChannel.field;
-    const keys = resolveDomainKeys(field, allRows, view, compiledName(names.facet, 'facet_domain'));
+    const keys = resolveFacetCellKeys(view, field, names.cellGroup)
+      ?? resolveDomainKeys(field, allRows, view, compiledName(names.facet, 'facet_domain'));
     const cells = keys.map(key => ({
       filters: [[field, key]] as FacetCellDef['filters'],
       title: panelName(descriptor.wrapChannel, field, key),
@@ -7067,11 +7073,21 @@ function buildFacetMaidr(
   } else {
     const rowField = descriptor.rowChannel?.field;
     const colField = descriptor.columnChannel?.field;
+    // In the order the cells are drawn, which the domain datasets do not
+    // hold: they list the values in the order the rows first name them,
+    // whatever the facet's sort, and Vega sorts the cells as it lays them
+    // out. Read from those, a facet of rows naming 10 before 9 named its
+    // first panel "g: 10" and outlined the cell drawn first, panel 9's (#1852).
+    // Where the cells do not hold the field (a facet over a time unit holds
+    // `month_date`), the domain's order stands, and `stampFacetCells` pairs
+    // the cells by place, as it did before.
     const rowKeys: (string | null)[] = rowField
-      ? resolveDomainKeys(rowField, allRows, view, compiledName(names.facet, 'row_domain'))
+      ? resolveFacetCellKeys(view, rowField, names.cellGroup)
+      ?? resolveDomainKeys(rowField, allRows, view, compiledName(names.facet, 'row_domain'))
       : [null];
     const colKeys: (string | null)[] = colField
-      ? resolveDomainKeys(colField, allRows, view, compiledName(names.facet, 'column_domain'))
+      ? resolveFacetCellKeys(view, colField, names.cellGroup)
+      ?? resolveDomainKeys(colField, allRows, view, compiledName(names.facet, 'column_domain'))
       : [null];
 
     // Cross facets are sparse: Vega only renders cells for (row, column)
@@ -7220,7 +7236,10 @@ function buildFacetMaidr(
 
   if (!view)
     withoutPanelOutlines(subplots);
-  return buildMaidr(id, title, subtitle, caption, subplots);
+  const maidr = buildMaidr(id, title, subtitle, caption, subplots);
+  recordFacetPanelValues(maidr, new Map(grid.flatMap((cells, r) =>
+    cells.map((cell, c): [string, FacetPanelValues] => [facetCellAttrValue(id, r, c), cell.filters]))));
+  return maidr;
 }
 
 /**
