@@ -384,7 +384,9 @@ Resulting default section order:
   "q2": string,               // CSS selector for median line
   "max": string,              // CSS selector for maximum whisker line
   "upperOutliers": string[],  // CSS selectors for outlier circles above whisker
-  "mean"?: string             // CSS selector for mean marker (only if showMean)
+  "mean"?: string,            // CSS selector for mean marker (only if showMean)
+  "q1"?: string,              // CSS selector for the 25% line, with q3 (bypasses iq)
+  "q3"?: string               // CSS selector for the 75% line, with q1 (bypasses iq)
 }
 ```
 
@@ -395,10 +397,14 @@ The IQ box (`iq`) is a `<rect>` SVG element spanning Q1 to Q3. The frontend extr
 
 The frontend asks `Svg.buildLineElements` for the `'bottom'` and `'top'` edges of every box's `iq` element in one batch, and creates the line elements from that.
 
+**Quartiles drawn as lines of their own: `q1` and `q3`**
+Where the chart draws the quartiles as separate elements and no element spanning them -- seaborn's `violinplot(inner="quart")` draws three dashed lines at the 25th, 50th and 75th percentile -- name those lines in `q1` and `q3` (and the median in `q2`), and leave `iq` empty. When an entry names both `q1` and `q3`, the 25% and 75% stops outline those elements and `iq` is not measured for them, as on a `box` layer. An entry naming only one of them takes both stops from `iq`.
+
 **Selector Array Requirements:**
 - `lowerOutliers` and `upperOutliers` can be empty arrays `[]` when no outliers exist.
 - `mean` is optional — only required if `violinOptions.showMean` is `true`.
-- All other fields are required strings (CSS selectors).
+- `q1` and `q3` are optional, and read only when both are given.
+- All other fields are required strings (CSS selectors); an empty string names no element.
 
 ---
 
@@ -752,6 +758,8 @@ Provides BoxPoint array:
 | `max` | `string` | YES | CSS selector for maximum whisker line |
 | `upperOutliers` | `string[]` | YES | CSS selectors for upper outlier circles (can be `[]`) |
 | `mean` | `string` | NO | CSS selector for mean marker (only if `showMean: true`) |
+| `q1` | `string` | NO | CSS selector for the 25% element; with `q3`, outlined in place of `iq`'s edge |
+| `q3` | `string` | NO | CSS selector for the 75% element; with `q1`, outlined in place of `iq`'s edge |
 
 ### TraceType Values
 
@@ -799,7 +807,7 @@ Provides BoxPoint array:
 
 - [ ] KDE selectors: one CSS selector per violin OR one single pattern
 - [ ] Box selectors: `BoxSelector[]` with one entry per violin
-- [ ] Box `iq` selector points to the IQ box `<rect>` element (used to derive Q1/Q3 highlight)
+- [ ] Box `iq` selector points to the IQ box `<rect>` element (used to derive Q1/Q3 highlight), or `q1` and `q3` name the quartile elements where no element spans them
 - [ ] Box `mean` selector provided only when `showMean: true`
 - [ ] Outlier selector arrays can be empty but must be present
 

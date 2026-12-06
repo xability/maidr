@@ -48,6 +48,7 @@ py-maidr version wrote the page.
 | `py-altair-bar-timeunit`         | py-maidr 1.29.0 (fad6519)            | `x="yearmonth(date):T"`, `y="sum(sales):Q"`   |
 | `py-altair-heat`                 | py-maidr 1.29.0 (fad6519)            | `mark_rect()`, `color="mean(visits):Q"`       |
 | `py-altair-layered`              | py-maidr 1.29.0 (fad6519)            | `alt.layer(mark_bar(), mark_line())`          |
+| `py-seaborn-violin-quart`        | py-maidr after xability/py-maidr#978 | `sns.violinplot(inner="quart")` (af1d01b)     |
 
 ## Refreshing one
 

@@ -173,6 +173,18 @@ function misranked(readings: Reading[]): string | null {
 }
 
 /**
+ * Whether two page boxes are the same to within a pixel and a half, as a
+ * highlight drawn over an element is.
+ * @param a - One box
+ * @param b - The other
+ * @returns True when both exist and every side agrees
+ */
+function sameBox(a: Reading['box'], b: Reading['box']): boolean {
+  return a !== null && b !== null
+    && (['x', 'y', 'width', 'height'] as const).every(side => Math.abs(a[side] - b[side]) <= 1.5);
+}
+
+/**
  * How far the chart starts from the left edge of MAIDR's article.
  * @param page - A page with one MAIDR chart
  * @returns The indent in pixels, or null when there is no chart
@@ -208,6 +220,37 @@ test.describe('language binding layout', () => {
     await page.addStyleTag({ content: 'figure { margin-left: 24px; }' });
 
     expect(await chartIndent(page)).toBe(24);
+  });
+});
+
+test.describe('language binding violin quartiles', () => {
+  // seaborn's `violinplot(inner="quart")` draws the quartiles as three lines
+  // and no box. py-maidr (xability/py-maidr#978) leaves `iq` empty and names
+  // the lines under `q1`, `q2` and `q3`; the violin box read only `iq` for
+  // its 25% and 75%, so both were announced with nothing outlined.
+  test('py-seaborn-violin-quart: each quartile outlines its own line', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const binding = new BindingOutputPage(page);
+    await binding.open('py-seaborn-violin-quart');
+    const [lines] = await binding.measureBoxSelectors('violin_box', ['q1', 'q2', 'q3']);
+    await binding.enter();
+
+    // The first key lands on the first violin's minimum, then Up climbs.
+    await binding.step('ArrowUp');
+    const stops: Reading[] = [];
+    for (let i = 0; i < 3; i++) {
+      stops.push(await binding.step('ArrowUp'));
+    }
+
+    expect(errors).toEqual([]);
+    (['q1', 'q2', 'q3'] as const).forEach((key, i) => {
+      const label = ['25%', '50%', '75%'][i];
+      expect(stops[i].text).toContain(label);
+      expect(stops[i].outlined, `nothing outlined at ${label}`).toBeGreaterThan(0);
+      expect(sameBox(stops[i].box, lines[key]), `${label} outlined ${JSON.stringify(stops[i].box)}, not the ${key} line ${JSON.stringify(lines[key])}`)
+        .toBe(true);
+    });
   });
 });
 

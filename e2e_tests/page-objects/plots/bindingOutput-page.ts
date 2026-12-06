@@ -104,6 +104,31 @@ export class BindingOutputPage extends BasePage {
   }
 
   /**
+   * Where the chart draws the elements a layer's selectors name, so a spec
+   * can tell which of them a highlight sits on.
+   * @param layerType - The layer's `type`; the first such layer is read
+   * @param keys - The keys of one `BoxSelector` to measure, e.g. `q1`
+   * @returns For each box, the page box of the element each key names, or
+   *   null where it names none
+   */
+  public async measureBoxSelectors(
+    layerType: string,
+    keys: readonly string[],
+  ): Promise<Record<string, Reading['box']>[]> {
+    return this.page.evaluate(({ layerType, keys }) => {
+      const spec = JSON.parse(document.querySelector('[maidr]')?.getAttribute('maidr') ?? '{}');
+      const layers: { type: string; selectors: Record<string, string>[] }[]
+        = spec.subplots?.flat().flatMap((subplot: { layers: unknown[] }) => subplot.layers) ?? [];
+      const layer = layers.find(candidate => candidate.type === layerType);
+      return (layer?.selectors ?? []).map(selector => Object.fromEntries(keys.map((key) => {
+        const element = selector[key] ? document.querySelector(selector[key]) : null;
+        const box = element?.getBoundingClientRect();
+        return [key, box ? { x: box.x, y: box.y, width: box.width, height: box.height } : null];
+      })));
+    }, { layerType, keys });
+  }
+
+  /**
    * Presses one key and reads back what it produced.
    * @param key - The key to press
    * @returns The announcement and the highlight after the keypress

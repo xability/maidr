@@ -714,6 +714,8 @@ export class ViolinBoxTrace extends AbstractTrace {
    * @param original.iq - The box body
    * @param original.q2 - The median
    * @param original.mean - The mean marker, where the chart drew one
+   * @param original.q1Direct - The lower quartile, where the chart drew it
+   * @param original.q3Direct - The upper quartile, where the chart drew it
    * @param whiskers - The box's whiskers, drawn in Phase 1.5, lower cap
    *   first; the ones that could not be drawn are already left out
    */
@@ -724,11 +726,21 @@ export class ViolinBoxTrace extends AbstractTrace {
       iq: SVGElement | null;
       q2: SVGElement | null;
       mean: SVGElement | null;
+      q1Direct: SVGElement | null;
+      q3Direct: SVGElement | null;
     },
     whiskers: readonly SVGElement[],
   ): void {
     const parts = new Set<SVGElement>();
-    for (const part of [original.iq, original.q2, original.mean, original.min, original.max]) {
+    for (const part of [
+      original.iq,
+      original.q1Direct,
+      original.q3Direct,
+      original.q2,
+      original.mean,
+      original.min,
+      original.max,
+    ]) {
       if (part !== null) {
         parts.add(part);
       }
@@ -769,6 +781,8 @@ export class ViolinBoxTrace extends AbstractTrace {
       iq: SVGElement | null;
       q2: SVGElement | null;
       mean: SVGElement | null;
+      q1Direct: SVGElement | null;
+      q3Direct: SVGElement | null;
     }> = [];
 
     selectors.forEach((selector) => {
@@ -778,12 +792,21 @@ export class ViolinBoxTrace extends AbstractTrace {
       const q2Original = Svg.selectElement(selector.q2, false);
       const meanOriginal = selector.mean ? Svg.selectElement(selector.mean, false) : null;
 
+      // Direct Q1/Q3 selectors bypass iq edge derivation, as on BoxTrace:
+      // seaborn's `inner="quart"` draws the quartiles as lines of their own
+      // and no element spanning them, so py-maidr leaves `iq` empty and
+      // names the lines here.
+      const q1DirectOriginal = selector.q1 ? Svg.selectElement(selector.q1, false) : null;
+      const q3DirectOriginal = selector.q3 ? Svg.selectElement(selector.q3, false) : null;
+
       originals.push({
         min: minOriginal,
         max: maxOriginal,
         iq: iqOriginal,
         q2: q2Original,
         mean: meanOriginal,
+        q1Direct: q1DirectOriginal,
+        q3Direct: q3DirectOriginal,
       });
     });
 
@@ -808,7 +831,9 @@ export class ViolinBoxTrace extends AbstractTrace {
     const edgeRequests: LineRequest[] = [];
     const edgeOwners: number[] = [];
     originals.forEach((original, boxIdx) => {
-      if (!original.iq) {
+      // Direct Q1/Q3 selectors bypass iq edge derivation, so the box is not
+      // measured for edges nothing would read.
+      if ((original.q1Direct && original.q3Direct) || !original.iq) {
         return;
       }
       const [q1Edge, q3Edge]: [Edge, Edge] = isVertical
@@ -881,13 +906,17 @@ export class ViolinBoxTrace extends AbstractTrace {
       const q2 = this.cloneElementOrEmpty(original.q2);
       const mean = this.cloneElementOrEmpty(original.mean);
 
-      // Q1/Q3 are the IQ box's edges, derived in Phase 1.5 and inserted here,
-      // after this box's clones, where deriving them one at a time used to
-      // insert them (same approach as BoxTrace).
+      // Q1/Q3 are the elements the selectors name for them when they name
+      // both, as on BoxTrace. Otherwise they are the IQ box's edges, derived
+      // in Phase 1.5 and inserted here, after this box's clones, where
+      // deriving them one at a time used to insert them.
       const derived = derivedEdges.get(boxIdx);
       let q1: SVGElement;
       let q3: SVGElement;
-      if (derived && original.iq) {
+      if (original.q1Direct && original.q3Direct) {
+        q1 = this.cloneElementOrEmpty(original.q1Direct);
+        q3 = this.cloneElementOrEmpty(original.q3Direct);
+      } else if (derived && original.iq) {
         [q1, q3] = derived;
         Svg.insertDerived(original.iq, q1, q3);
       } else {
