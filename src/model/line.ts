@@ -1494,7 +1494,14 @@ export class LineTrace extends AbstractTrace {
       // announcement (which uses lineValues, not the DOM) is correct.
       // Highlighting always re-clones via Svg.createHighlightElement, so
       // we don't need the pre-cloned hidden elements.
-      const elements = Svg.selectAllElements(selectors[r], false);
+      //
+      // Only elements drawn where they stand are marks. matplotlib writes a
+      // marked line's marker shape into a `<defs>` inside the line's own
+      // group, so py-maidr's `g[id='maidr-…'] path` matches the stroke and
+      // that template: on a line of two points the two matches were taken
+      // for the points' marks, and the second point outlined the template,
+      // which draws nothing. Path parsing below already leaves it out.
+      const elements = LineTrace.drawnMatches(selectors[r]);
       if (elements.length === 0 || elements.length !== this.lineValues[r].length) {
         svgElements.push([]);
         continue;
@@ -1740,6 +1747,16 @@ export class LineTrace extends AbstractTrace {
       return null;
     }
     return svgElements;
+  }
+
+  /**
+   * The live elements a series' selector matches that are drawn where they
+   * stand; see {@link drawsPiece}.
+   * @param selector - The series' selector
+   * @returns The matches, in document order, without templates or copies
+   */
+  protected static drawnMatches(selector: string): SVGElement[] {
+    return Svg.selectAllElements(selector, false).filter(LineTrace.drawsPiece);
   }
 
   /**
