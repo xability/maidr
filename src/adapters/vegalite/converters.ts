@@ -121,13 +121,13 @@ export function vegaLiteToMaidr(
 
   // Handle composite views (concat).
   if (spec.hconcat) {
-    return buildConcatMaidr(id, title, subtitle, caption, spec.hconcat, 'horizontal', view, domOrder, undefined, spec.transform, name, spec.config);
+    return buildConcatMaidr(id, title, subtitle, caption, inheritData(spec.hconcat, spec.data), 'horizontal', view, domOrder, undefined, spec.transform, name, spec.config);
   }
   if (spec.vconcat) {
-    return buildConcatMaidr(id, title, subtitle, caption, spec.vconcat, 'vertical', view, domOrder, undefined, spec.transform, name, spec.config);
+    return buildConcatMaidr(id, title, subtitle, caption, inheritData(spec.vconcat, spec.data), 'vertical', view, domOrder, undefined, spec.transform, name, spec.config);
   }
   if (spec.concat) {
-    return buildConcatMaidr(id, title, subtitle, caption, spec.concat, 'wrap', view, domOrder, spec.columns, spec.transform, name, spec.config);
+    return buildConcatMaidr(id, title, subtitle, caption, inheritData(spec.concat, spec.data), 'wrap', view, domOrder, spec.columns, spec.transform, name, spec.config);
   }
 
   // Faceted specs — the `facet` operator (row/column or wrapped) and the
@@ -6381,7 +6381,7 @@ function placeConcatPanels(
     const repeat = nested ? null : describeRepeat(childSpec);
     let grid: PanelGrid | null;
     if (nested) {
-      grid = placeConcatPanels(nested.specs, nested.direction, nested.columns, childPath, { ...names, scopes: [child, ...names.scopes] }, view, domOrder, counter, [...(transform ?? []), ...(childSpec.transform ?? [])]);
+      grid = placeConcatPanels(inheritData(nested.specs, childSpec.data), nested.direction, nested.columns, childPath, { ...names, scopes: [child, ...names.scopes] }, view, domOrder, counter, [...(transform ?? []), ...(childSpec.transform ?? [])]);
     } else if (repeat) {
       grid = repeatGrid(repeatPanels(childSpec, repeat, view, domOrder, { scopes: [child, ...names.scopes], counter, transform, ids: `${childPath.join('_')}_` }));
     } else {
