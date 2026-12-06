@@ -306,6 +306,19 @@ describe('readLightweightChart', () => {
       expect(seen).toEqual([{ year: 2025, month: 1, day: 2 }, '2025-01-03']);
     });
 
+    it('reads a time the formatter throws on in UTC, with a warning', () => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const { maidr } = readLightweightChart(withFormatter((time) => {
+        if (time === hours[0]) {
+          throw new Error('no');
+        }
+        return newYork(time);
+      }));
+
+      expect(xs(maidr)).toEqual(['2025-01-02 09:00', '1/2/2025, 5:00:00 AM']);
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
     it('gives way to a formatTime option', () => {
       const { maidr } = readLightweightChart(withFormatter(newYork), { formatTime: time => `t${String(time)}` });
 

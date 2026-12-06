@@ -205,12 +205,34 @@ export function defaultTimeFormatter(times: Iterable<LwcTime>): (time: LwcTime) 
  * was announced "2024-01-15 09:00". The formatter is handed the time as the
  * page gave it, as the chart hands it.
  *
+ * The chart calls the formatter only when the crosshair is shown, so one that
+ * throws can go unseen on the page. A time it throws on is read the default
+ * way, with a warning, rather than losing the chart.
+ *
  * @param chart - The chart
+ * @param fallback - How to read a time the formatter throws on
  * @returns The formatter, or `undefined` when the chart has none
  */
-function chartTimeFormatter(chart: LwcChart): ((time: LwcTime) => string) | undefined {
+function chartTimeFormatter(
+  chart: LwcChart,
+  fallback: (time: LwcTime) => string,
+): ((time: LwcTime) => string) | undefined {
   const formatter = chart.options?.().localization?.timeFormatter;
-  return typeof formatter === 'function' ? time => String(formatter(time)) : undefined;
+  if (typeof formatter !== 'function') {
+    return undefined;
+  }
+  let warned = false;
+  return (time) => {
+    try {
+      return String(formatter(time));
+    } catch (error) {
+      if (!warned) {
+        warned = true;
+        console.warn('MAIDR Lightweight Charts adapter: the chart\'s localization.timeFormatter threw; reading its times in UTC instead.', error);
+      }
+      return fallback(time);
+    }
+  };
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -465,7 +487,8 @@ export function readLightweightChart(
     return [{ series, index, kind, seriesOptions, data }];
   }));
 
-  const label = options.formatTime ?? chartTimeFormatter(chart) ?? defaultTimeFormatter(everyTime);
+  const fallback = defaultTimeFormatter(everyTime);
+  const label = options.formatTime ?? chartTimeFormatter(chart, fallback) ?? fallback;
   const maxWidth = options.maxWidth !== undefined && options.maxWidth > 0 ? options.maxWidth : undefined;
 
   const readings: SeriesReading[] = [];
