@@ -26,6 +26,7 @@ import type { FrappeChart, FrappeChartType, FrappeData, FrappeDataset, FrappePan
 import { Orientation, TraceType } from '@type/grammar';
 import { toSegmentedShares } from '../shared/normalize';
 import { isAngle, pieGeometry } from '../shared/pieGeometry';
+import { readTimesOfDay } from '../shared/timeOfDay';
 import {
   barSelector,
   barSelectorForDataset,
@@ -114,7 +115,8 @@ export function createMaidrFromFrappeChart(
   return {
     id,
     ...(title ? { title } : {}),
-    subplots: [[subplot]],
+    // Dates less than a day apart are told apart by their time of day.
+    subplots: readTimesOfDay([[subplot]]),
   };
 }
 
@@ -215,7 +217,8 @@ export function createMaidrFromFrappeCharts(
     ...(options.title ? { title: options.title } : {}),
     ...(options.subtitle ? { subtitle: options.subtitle } : {}),
     ...(options.caption ? { caption: options.caption } : {}),
-    subplots,
+    // Dates less than a day apart are told apart by their time of day.
+    subplots: readTimesOfDay(subplots),
   };
 }
 
@@ -287,7 +290,7 @@ function buildSubplot(
   container: HTMLElement,
   options: BuildSubplotOptions,
 ): MaidrSubplot {
-  const data = chart.data;
+  const { data, dated } = readLabels(chart.data, options.chartType);
 
   // Assign a stable container id (used for scoped CSS selectors).
   ensureContainerId(container);
@@ -298,7 +301,7 @@ function buildSubplot(
     startAngle: chart.config?.startAngle,
     clockWise: chart.clockWise,
     regionFill: Boolean(chart.lineOptions?.regionFill),
-  });
+  }).map(layer => (dated ? withDateLabels(layer) : layer));
   if (options.panelTitle && layers.length > 0) {
     layers[0] = { ...layers[0], title: options.panelTitle };
   }
@@ -308,6 +311,71 @@ function buildSubplot(
     ...(isMultiLine ? { legend: data.datasets.map(seriesName) } : {}),
     layers,
   };
+}
+
+/**
+ * A chart's data as the layer builders read it: every label a string or a
+ * number. See {@link readLabels}.
+ */
+interface LabelledData {
+  labels: Array<string | number>;
+  datasets: FrappeDataset[];
+}
+
+/**
+ * The chart types that write their labels in a legend rather than along an
+ * axis: a slice or a band has a name, not a position.
+ */
+const LEGEND_LABEL_TYPES: ReadonlySet<FrappeChartType> = new Set<FrappeChartType>([
+  'donut',
+  'percentage',
+  'pie',
+]);
+
+/** Whether a label is a `Date` that names an instant. */
+function isInstant(label: unknown): label is Date {
+  return label instanceof Date && !Number.isNaN(label.getTime());
+}
+
+/**
+ * A chart's data with its `Date` labels in a form the grammar carries.
+ *
+ * Frappe has no time axis. It writes each label as text, so a `Date` is drawn
+ * as its `toString()`, cut short to fit ("Mon Jan 15 2024 00:0 ..."), in the
+ * reader's own time zone. Handed on as it was, the `Date` reached the page as
+ * JSON, which is its ISO form in UTC: a chart of local midnights in Seoul was
+ * announced a day before the one drawn ("2024-01-14T15:00:00.000Z").
+ *
+ * Along an axis whose labels are all `Date`s, each is carried as its instant
+ * and the axis is given a date format ({@link withDateLabels}), which reads it
+ * in the reader's zone, where Frappe drew it. Anywhere else -- a legend, or
+ * an axis that mixes `Date`s with other labels -- a `Date` is the text Frappe
+ * wrote for it.
+ *
+ * @param data - The chart's labels and datasets
+ * @param chartType - Which chart was drawn
+ * @returns The data to convert, and whether its labels are instants
+ */
+function readLabels(data: FrappeData, chartType: FrappeChartType): { data: LabelledData; dated: boolean } {
+  const { labels } = data;
+  if (!LEGEND_LABEL_TYPES.has(chartType) && labels.length > 0 && labels.every(isInstant)) {
+    return { data: { ...data, labels: labels.map(label => label.getTime()) }, dated: true };
+  }
+  return {
+    data: { ...data, labels: labels.map(label => (label instanceof Date ? String(label) : label)) },
+    dated: false,
+  };
+}
+
+/**
+ * A layer whose labels are instants, with its label axis reading them as
+ * dates. Every chart Frappe draws with an axis puts its labels along x.
+ *
+ * @param layer - The layer as it was built
+ * @returns The layer, its x axis formatted as dates
+ */
+function withDateLabels(layer: MaidrLayer): MaidrLayer {
+  return { ...layer, axes: { ...layer.axes, x: { ...layer.axes?.x, format: { type: 'date' } } } };
 }
 
 /**
@@ -381,7 +449,7 @@ function normalizePanelGrid(
 // ---------------------------------------------------------------------------
 
 function buildLayers(
-  data: FrappeData,
+  data: LabelledData,
   containerId: string,
   options: BuildSubplotOptions,
 ): MaidrLayer[] {
@@ -473,7 +541,7 @@ function buildLayers(
  * @returns The chart's first dataset
  * @throws If the chart carries no dataset at all
  */
-function soleDataset(data: FrappeData, chartName: string): FrappeDataset {
+function soleDataset(data: LabelledData, chartName: string): FrappeDataset {
   const dataset = data.datasets[0];
   if (!dataset) {
     throw new Error(
@@ -485,7 +553,7 @@ function soleDataset(data: FrappeData, chartName: string): FrappeDataset {
 }
 
 function buildBarLayer(
-  data: FrappeData,
+  data: LabelledData,
   containerId: string,
   options: FrappeChartAdapterOptions,
 ): MaidrLayer {
@@ -533,7 +601,7 @@ function buildBarLayer(
  * @returns The converted layer
  */
 function buildLineLayer(
-  data: FrappeData,
+  data: LabelledData,
   containerId: string,
   options: FrappeChartAdapterOptions,
   type: TraceType.AREA | TraceType.BUMP | TraceType.LINE | TraceType.PR_CURVE,
@@ -568,7 +636,7 @@ function buildLineLayer(
 }
 
 function buildScatterLayer(
-  data: FrappeData,
+  data: LabelledData,
   containerId: string,
   options: FrappeChartAdapterOptions,
 ): MaidrLayer {
@@ -607,7 +675,7 @@ function buildScatterLayer(
  * one would otherwise be converted as a scatter plot with a point at the
  * origin that the chart never drew.
  */
-function hasNumericLabels(data: FrappeData): boolean {
+function hasNumericLabels(data: LabelledData): boolean {
   return data.labels.every((label) => {
     if (typeof label === 'number') {
       return Number.isFinite(label);
@@ -628,7 +696,7 @@ function hasNumericLabels(data: FrappeData): boolean {
  * dataset group, which is where the highlight goes.
  */
 function buildDotLayer(
-  data: FrappeData,
+  data: LabelledData,
   containerId: string,
   options: FrappeChartAdapterOptions,
 ): MaidrLayer {
@@ -701,7 +769,7 @@ function sideOf(values: number[]): SeriesSide {
  * @throws When the chart is not two series with opposite signs.
  */
 function buildDivergingLayer(
-  data: FrappeData,
+  data: LabelledData,
   containerId: string,
   options: FrappeChartAdapterOptions,
 ): MaidrLayer {
@@ -758,7 +826,7 @@ function buildDivergingLayer(
  * so "Sales" would have stood in for "Monthly Sales with Trend Line".
  */
 function buildMixedLayers(
-  data: FrappeData,
+  data: LabelledData,
   containerId: string,
   options: FrappeChartAdapterOptions,
 ): MaidrLayer[] {
@@ -844,7 +912,7 @@ const PIE_AXIS_FALLBACKS = { x: 'Label', y: 'Value' };
  * 12 and 3 o'clock when it is drawn between 9 and 12.
  */
 function buildPieLayer(
-  data: FrappeData,
+  data: LabelledData,
   containerId: string,
   options: BuildSubplotOptions,
 ): MaidrLayer {
@@ -867,7 +935,7 @@ function buildPieLayer(
  * Sums the datasets per label and collapses the tail exactly as Frappe does,
  * yielding one point per rendered wedge, in wedge order.
  */
-function aggregateSlices(data: FrappeData, maxSlices: number): PiePoint[] {
+function aggregateSlices(data: LabelledData, maxSlices: number): PiePoint[] {
   const totals: PiePoint[] = data.labels
     .map((label, i) => ({
       x: label,
@@ -936,7 +1004,7 @@ const PERCENTAGE_COLUMN = 'Total';
  * @returns The converted layer
  */
 function buildPercentageLayer(
-  data: FrappeData,
+  data: LabelledData,
   containerId: string,
   options: BuildSubplotOptions,
 ): MaidrLayer {
