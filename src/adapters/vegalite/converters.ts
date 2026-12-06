@@ -3667,6 +3667,42 @@ const colourGroupLayers = new WeakMap<MaidrLayer, ColourGroupLayer[]>();
 /** Where the points of each layer {@link readColourGroups} made are drawn. */
 const colourGroupPlacesOf = new WeakMap<MaidrLayer, ColourGroupPlaces>();
 
+/** The transforms that add a field to every row and keep the rows and their order. */
+const FIELD_TRANSFORMS = ['calculate', 'timeUnit', 'bin'] as const;
+
+/**
+ * Whether a scatter's inline rows are the points its mark draws, one to one
+ * and in order, which is what naming its points by their places needs.
+ *
+ * A transform that drops, adds or reorders rows (a filter, a sample, a sort,
+ * an aggregate, a fold) changes what is drawn, and so do an `order` channel,
+ * which draws the points sorted, and a missing or non-numeric position, which
+ * Vega-Lite leaves undrawn. Read from the spec's rows, the places would then
+ * outline other points than the ones announced, which misleads more than no
+ * outline does.
+ *
+ * @param rows - The layer's rows
+ * @param encoding - The layer's encoding
+ * @param transform - Every transform that runs before the layer is drawn
+ * @returns Whether the rows are drawn as listed
+ */
+function drawsRowsAsListed(
+  rows: Record<string, unknown>[],
+  encoding: VegaLiteEncoding,
+  transform: VegaLiteTransform[] | undefined,
+): boolean {
+  if ((transform ?? []).some(step => !FIELD_TRANSFORMS.some(kind => kind in step)))
+    return false;
+  // `order` is not among the channels the adapter types.
+  if ((encoding as Record<string, unknown>).order != null)
+    return false;
+  const positions = [encoding.x?.field, encoding.y?.field].filter((field): field is string => typeof field === 'string');
+  return rows.every(row => positions.every((field) => {
+    const value = row[field];
+    return value != null && value !== '' && !(typeof value === 'number' && !Number.isFinite(value));
+  }));
+}
+
 /** The layers {@link readColourGroups} made that no selector outlines. */
 const unplacedColourGroups = new WeakSet<MaidrLayer>();
 
@@ -3682,9 +3718,10 @@ function warnUnplacedColourGroups(subplots: MaidrSubplot[][]): void {
     return;
   console.warn(
     `[maidr/vegalite] The scatter colour groups ${names.join(', ')} were converted without a view and are `
-    + 'read without an outline: their rows are interleaved with other groups\' over too many points, or '
-    + 'where the conversion ran `:nth-child(... of ...)` could not be checked to be supported. '
-    + 'embed() and bindVegaLite() outline them.',
+    + 'read without an outline. Without a view a group\'s points are outlined only when the spec\'s rows are '
+    + 'the points it draws, in order (no transform that drops, adds or reorders rows, no `order` channel, no '
+    + 'missing position), when its rows are not interleaved with other groups\' over thousands of points, and '
+    + 'where `:nth-child(... of ...)` can be checked to be supported. embed() and bindVegaLite() outline them.',
   );
 }
 
@@ -6071,8 +6108,9 @@ function convertLayerSpec(
   if (colourGroups) {
     const legendTitle = colorFieldLabel(encoding);
     const drawn = buildMarkGroup(mark, marks);
+    const listed = view === undefined && drawsRowsAsListed(rows, encoding, transform);
     colourGroupLayers.set(layer, colourGroups.map((group) => {
-      const placed = view === undefined ? buildPlacesSelector(mark, marks, group.positions, rows.length) : undefined;
+      const placed = listed ? buildPlacesSelector(mark, marks, group.positions, rows.length) : undefined;
       return {
         layer: {
           name: group.name,

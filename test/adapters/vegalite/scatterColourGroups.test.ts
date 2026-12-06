@@ -169,6 +169,32 @@ describe('a vega-lite scatter coloured by a field', () => {
       expect(String(warned[0][0])).toContain('"setosa", "versicolor", "virginica"');
     });
 
+    it.each([
+      ['a filter that drops a row', { transform: [{ filter: 'datum.length > 5' }] }],
+      ['a sort', { transform: [{ window: [{ op: 'rank', as: 'rank' }], sort: [{ field: 'length' }] }] }],
+      ['an order channel', { encoding: { ...POINTS.encoding, order: { field: 'length', type: 'quantitative' } } }],
+      ['a missing position', { data: { values: [...IRIS, { species: 'setosa', length: null, width: 3 }] } }],
+    ])('names no places where %s makes the drawn points other than the rows, and warns once', (_what, change) => {
+      warn.mockClear();
+
+      const layers = layersOf(vegaLiteToMaidr({ ...scatter(SPECIES), ...change } as VegaLiteSpec));
+
+      // Read from the spec's rows, the places would outline other points than
+      // the ones announced: the filter drops setosa's 4.9, so its second
+      // place would have been versicolor's 6.4.
+      expect(layers.map(layer => layer.selectors)).toEqual(layers.map(() => undefined));
+      expect(warn.mock.calls.filter(([message]) => String(message).includes('without an outline'))).toHaveLength(1);
+    });
+
+    it('names places through a transform that only adds a field', () => {
+      warn.mockClear();
+
+      const layers = layersOf(vegaLiteToMaidr({ ...scatter(SPECIES), transform: [{ calculate: 'datum.length * 10', as: 'mm' }] } as VegaLiteSpec));
+
+      expect(layers.map(layer => layer.selectors)).toEqual([named(at(1), at(5)), named(at(2), at(4)), named(at(3))]);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
     it('names places up to 100,000 tests of a range on an element, and none past them', () => {
       // A run of one place at every other element: 100 runs over 1,000 elements, then 101.
       const every = (runs: number): number[] => Array.from({ length: runs }, (_, k) => 2 * k);
