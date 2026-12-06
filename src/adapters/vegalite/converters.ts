@@ -199,7 +199,7 @@ export function vegaLiteToMaidr(
   const drawn = view === undefined
     ? []
     : markViews(spec, name)
-        .map(unit => drawnMarkRows(view, unit, { view: name, scopes: [name], path: [] }))
+        .map(unit => drawnMarkRows(view, unit, {}))
         .filter((rows): rows is Record<string, unknown>[] => rows !== undefined);
   const unitDrawsNothing = drawn.length > 0 && drawn.every(rows => rows.length === 0);
   const layer = convertLayerSpec(spec, 0, view, undefined, false, domOrder, { view: name, scopes: unitScopes(name, '', []) }, unitDrawsNothing ? [] : undefined);
@@ -359,7 +359,11 @@ function inPanelScope(selector: string, place: LayerPlace): string {
  * @returns The rows in drawn order, none when its marks are drawn with no
  * item, or `undefined` when no such marks are drawn
  */
-function drawnMarkRows(view: VegaView, unit: string, place: LayerPlace): Record<string, unknown>[] | undefined {
+function drawnMarkRows(
+  view: VegaView,
+  unit: string,
+  place: Pick<LayerPlace, 'cellFilters' | 'cellGroup'>,
+): Record<string, unknown>[] | undefined {
   if (place.cellFilters)
     return resolveSceneMarkData(view, unit, place.cellFilters, place.cellGroup);
   return resolveMarkItemData(view, compiledName(unit, 'marks')) ?? resolveSceneMarkData(view, unit, undefined, undefined, true);
@@ -1078,6 +1082,7 @@ function buildMaidr(
       subplot.layers = subplot.layers.flatMap(readColourGroups).map(readTemporalAxes);
   }
   warnUnplacedColourGroups(subplots);
+  warnUnoutlinedBands(subplots);
   // Instants less than a day apart are told apart by their time of day.
   const maidr: Maidr = { id, title, subplots: readTimesOfDay(subplots) };
   if (subtitle)
@@ -3703,6 +3708,61 @@ function drawsRowsAsListed(
   }));
 }
 
+/** The `errorband` layers, which no selector outlines (see `convertLayerSpec`). */
+const unoutlinedBands = new WeakSet<MaidrLayer>();
+
+/**
+ * Say once for a chart which of its layers are error bands read without an
+ * outline: a band is one shape for every sample, and an error bar layer
+ * outlines one element per sample.
+ *
+ * @param subplots - The chart's subplots
+ */
+function warnUnoutlinedBands(subplots: MaidrSubplot[][]): void {
+  const names = subplots.flat().flatMap(subplot => subplot.layers).filter(layer => unoutlinedBands.has(layer)).map(layer => `"${layer.name ?? layer.id}"`);
+  if (names.length === 0)
+    return;
+  console.warn(
+    `[maidr/vegalite] The errorband layers ${names.join(', ')} are read without an outline: a band is drawn `
+    + 'as one shape for all of its points, and an error bar layer outlines one element per point.',
+  );
+}
+
+/**
+ * The rows an `errorband` draws its band from, with the bounds Vega computed.
+ *
+ * An `errorband` is a composite mark, a layer of its parts, so its band is
+ * drawn a level down (`<unit>_layer_0_marks`), from rows Vega aggregated into
+ * `center_<field>`, `lower_<field>` and `upper_<field>`. In a facet's panel
+ * the layer has no mark of its own name, and it was read from the panel's
+ * share of its raw rows: means with no interval, for any `extent` but the
+ * default (#1820).
+ *
+ * @param mark - The layer's mark type
+ * @param encoding - The layer's encoding, merged with any parent's
+ * @param view - The compiled view, when one was supplied
+ * @param place - Where the layer is drawn
+ * @returns The band's rows, or `undefined` when it is not an `errorband` or
+ * its band's rows carry no bound
+ */
+function drawnBandRows(
+  mark: string,
+  encoding: VegaLiteEncoding,
+  view: VegaView | undefined,
+  place: UnitPlace,
+): Record<string, unknown>[] | undefined {
+  if (!view || mark !== 'errorband')
+    return undefined;
+  const valChannel = isHorizontalEncoding(encoding) ? encoding.x : encoding.y;
+  const valField = valChannel?.field;
+  if (!valField)
+    return undefined;
+  const rows = drawnMarkRows(view, compiledName(place.view, 'layer_0'), place);
+  return rows && rows.length > 0 && (`lower_${valField}` in rows[0] || `upper_${valField}` in rows[0])
+    ? rows
+    : undefined;
+}
+
 /** The layers {@link readColourGroups} made that no selector outlines. */
 const unplacedColourGroups = new WeakSet<MaidrLayer>();
 
@@ -5760,7 +5820,7 @@ function convertLayerSpec(
   const panelFilters = drawnScatter ? place.cellFilters : undefined;
   const panelRows = view && panelFilters ? resolveSceneMarkData(view, place.view, panelFilters, place.cellGroup) : undefined;
   const drawnPanelRows = panelRows && rowsCarryFields(panelRows, columnsReadAsIs(encoding)) ? panelRows : undefined;
-  const resolved = withTimeUnitColumns(withParsedDates(drawnPanelRows ?? rowsOverride ?? resolveData(
+  const resolved = withTimeUnitColumns(withParsedDates(drawnPanelRows ?? drawnBandRows(mark, encoding, view, place) ?? rowsOverride ?? resolveData(
     spec,
     index,
     view,
@@ -5776,6 +5836,7 @@ function convertLayerSpec(
 
   let data: MaidrLayer['data'];
   let selectors: MaidrLayer['selectors'];
+  let unoutlinedBand = false;
   let orientation: Orientation | undefined;
   let domMapping: MaidrLayer['domMapping'];
   let colourGroups: ColourGroup[] | undefined;
@@ -6018,14 +6079,21 @@ function convertLayerSpec(
     case TraceType.ERROR_BAR: {
       data = extractErrorBarData(rows, encoding, getMarkExtent(spec));
       // The whip of an `errorbar` is one `<line>` per sample, which is what
-      // `markToCssClass` points this at. An `errorband` instead draws every
-      // sample into a single `<path>`, so the count check in
-      // `ErrorBarTrace.mapToSvgElements` fails and the layer goes
-      // unhighlighted — the honest outcome, since the chart contains no
-      // per-sample element to highlight. A spec that turns on the
-      // composite's optional `ticks` loses its highlight the same way: the
-      // extra parts shift the whip out of `layer_<N>_marks`.
-      selectors = buildSelector(mark, marks);
+      // `markToCssClass` points this at. A spec that turns on the
+      // composite's optional `ticks` loses its highlight: the extra parts
+      // shift the whip out of `layer_<N>_marks`.
+      //
+      // An `errorband` draws every sample into a single `<path>`, a level
+      // down (`layer_<N>_layer_0_marks`), and `ErrorBarTrace` outlines one
+      // element per sample, so there is no element to give it. It is given
+      // no selector, and the chart says once that it is read without an
+      // outline (#1820): its selector matched nothing inside a layer, and
+      // the one band on its own, which the trace refused with a warning
+      // that the selector resolved to nothing.
+      if (mark === 'errorband')
+        unoutlinedBand = true;
+      else
+        selectors = buildSelector(mark, marks);
       if (isHorizontalEncoding(encoding)) {
         orientation = Orientation.HORIZONTAL;
       }
@@ -6152,6 +6220,9 @@ function convertLayerSpec(
   }
   if (domMapping) {
     layer.domMapping = domMapping;
+  }
+  if (unoutlinedBand) {
+    unoutlinedBands.add(layer);
   }
 
   // Each colour group of a scatter is a layer of its own, named as the

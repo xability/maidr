@@ -160,7 +160,7 @@ A `geoshape` mark is the one mark that names itself: it draws geography and noth
 
 A ranged bar — gantt or waterfall — needs the axis opposite its two bounds typed in the spec as `nominal` or `ordinal`. A type Vega-Lite infers from the data is written down nowhere MAIDR can read it, and without one the bar reads as an ordinary bar whose magnitude is its lower bound alone, so MAIDR warns to the console when it sees a two-bound bar with an untyped category axis.
 
-Highlighting is withheld, rather than pointed at the wrong element, in two cases: an `errorband` draws every sample into a single `<path>`, and a gantt whose lanes are interleaved in the data cannot be sliced back apart in DOM order. Both still sonify and announce normally.
+Highlighting is withheld, rather than pointed at the wrong element, in two cases: an `errorband` draws every sample into a single `<path>`, so it is given no selector and the console says so once per chart, and a gantt whose lanes are interleaved in the data cannot be sliced back apart in DOM order. Both still sonify and announce normally, an `errorband` with the bounds it is drawn at, in a facet's panel as elsewhere.
 
 ### Dates and times
 

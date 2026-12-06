@@ -129,13 +129,10 @@ describe('vega-Lite interval marks', () => {
     expect(layer.type).toBe(TraceType.ERROR_BAR);
     expect((layer.data as ErrorBarPoint[]).map(point => point.yMax))
       .toEqual([49.810249675906654, 86.37248140615465]);
-    // A band is a single <path> covering every sample, so this selector
-    // resolves to one element for N points and `ErrorBarTrace` withdraws
-    // the highlight. That is the honest outcome: the chart holds no
-    // per-sample element to highlight.
-    expect(layer.selectors).toBe(
-      'g.mark-area.role-mark.marks path, g.mark-area.role-mark.layer_0_marks path',
-    );
+    // A band is a single <path> covering every sample, and `ErrorBarTrace`
+    // outlines one element per sample, so the band is given no selector
+    // rather than one it refuses (#1820).
+    expect(layer.selectors).toBeUndefined();
   });
 
   it('aggregates raw observations itself when no compiled view is available', () => {
