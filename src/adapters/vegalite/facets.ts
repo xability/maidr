@@ -211,10 +211,12 @@ export function chunkIntoRows<T>(items: T[], columns?: number): T[][] {
  * Resolve a facet field's domain keys in Vega's layout order.
  *
  * Prefers the compiled view's domain dataset (`row_domain`,
- * `column_domain`, or `facet_domain`), which reflects the exact order Vega
- * lays cells out in — including custom facet sorts. Falls back to the
- * distinct values found in `fallbackRows`, sorted ascending (Vega-Lite's
- * default facet sort).
+ * `column_domain`, or `facet_domain`). That dataset lists the values in the
+ * order the rows first name them, not the order Vega lays the cells out in
+ * (measured on vega-lite 6.5.0, for the default sort and custom ones alike),
+ * so a facet's panels are ordered by its `cell` dataset first and by this
+ * only where that cannot answer (#1852). Falls back to the distinct values
+ * found in `fallbackRows`, sorted ascending (Vega-Lite's default facet sort).
  *
  * Keys are `String()`-ified so they compare consistently with the
  * per-cell row filtering, which stringifies the same dataset values.
@@ -305,6 +307,82 @@ function parseCellAttr(selector: string | undefined): string | null {
   return match ? match[1] : null;
 }
 
+/** The charts already told that a panel of theirs has no cell. */
+const warnedUnmatched = new WeakSet<SVGSVGElement>();
+
+/** The facet values a panel is drawn for, field by field. */
+export type FacetPanelValues = ReadonlyArray<readonly [field: string, key: string]>;
+
+/** Each facet chart's panels' values, keyed by the `data-maidr-cell` value of each. */
+const facetPanelValues = new WeakMap<Maidr, ReadonlyMap<string, FacetPanelValues>>();
+
+/**
+ * Remember the facet values each panel of a converted facet is drawn for,
+ * for {@link stampFacetCells} to find each panel's cell by.
+ *
+ * @param maidr - The converted chart
+ * @param values - Each panel's values, keyed by its `data-maidr-cell` value
+ */
+export function recordFacetPanelValues(maidr: Maidr, values: ReadonlyMap<string, FacetPanelValues>): void {
+  facetPanelValues.set(maidr, values);
+}
+
+/**
+ * The row Vega bound to a drawn cell, when it bound one.
+ *
+ * @param el - A cell's item group
+ * @returns Its row
+ */
+function cellDatum(el: Element): Record<string, unknown> | undefined {
+  const datum = (el as { __data__?: { datum?: unknown } }).__data__?.datum;
+  return typeof datum === 'object' && datum !== null && !Array.isArray(datum)
+    ? datum as Record<string, unknown>
+    : undefined;
+}
+
+/**
+ * Pair each panel with the drawn cell whose bound row holds its facet values.
+ *
+ * @param items - The drawn cells that hold marks
+ * @param expected - The panels, each with its values
+ * @returns Each panel's cell, `null` for a panel no one cell holds, or
+ * `undefined` when a cell carries no row, or no column, to read the values from
+ */
+function cellsByValue(
+  items: readonly SVGGElement[],
+  expected: ReadonlyArray<{ values?: FacetPanelValues }>,
+): (SVGGElement | null)[] | undefined {
+  const rows = items.map(cellDatum);
+  if (expected.some(panel => panel.values === undefined) || rows.includes(undefined))
+    return undefined;
+  // A facet over a time unit draws its cells for the unit's own column
+  // (`month_date`), not for the field its panels are named by, so its cells
+  // hold no value to match, and are paired by place as before.
+  const fields = expected.flatMap(({ values }) => values!.map(([field]) => field));
+  if (rows.some(row => fields.some(field => !(field in row!))))
+    return undefined;
+  return expected.map(({ values }) => {
+    const found = items.filter((_, i) => values!.every(([field, key]) => String(rows[i]![field]) === key));
+    return found.length === 1 ? found[0] : null;
+  });
+}
+
+/**
+ * Take the selectors off a panel no drawn cell could be found for.
+ *
+ * @param maidr - The chart
+ * @param attr - The panel's `data-maidr-cell` value
+ */
+function withoutPanelSelectors(maidr: Maidr, attr: string): void {
+  for (const subplot of maidr.subplots.flat()) {
+    if (parseCellAttr(subplot.selector) !== attr)
+      continue;
+    delete subplot.selector;
+    for (const layer of subplot.layers)
+      delete layer.selectors;
+  }
+}
+
 /** True when the element has a non-zero layout box (rendered pages). */
 function hasLayout(el: Element | undefined): boolean {
   if (!el)
@@ -318,10 +396,12 @@ function hasLayout(el: Element | undefined): boolean {
  * subplot's selectors were emitted against. MUST run before any fixup pass
  * (or trace construction) resolves the cell-scoped selectors.
  *
- * Cells are matched to grid slots in visual reading order (top-to-bottom,
- * left-to-right, clustered by row) when the SVG is laid out, falling back
- * to DOM order otherwise — Vega emits facet cell items in exactly that
- * reading order (the facet partition is sorted by [row, column] domain).
+ * Each panel is matched to the cell whose bound row holds the panel's facet
+ * values ({@link recordFacetPanelValues}); a panel that no one cell holds is
+ * given no selector, and the chart says so once. Where the cells carry no
+ * row, they are matched to grid slots in visual reading order
+ * (top-to-bottom, left-to-right, clustered by row) when the SVG is laid
+ * out, falling back to DOM order otherwise.
  *
  * As a cross-check, the facet header texts (`role-row-header` /
  * `role-column-header` titles) are compared against the panel titles the
@@ -362,6 +442,31 @@ export function stampFacetCells(svg: SVGSVGElement, maidr: Maidr, cellGroup = 'c
     .filter((el): el is SVGGElement =>
       el.tagName.toLowerCase() === 'g' && el.querySelector('g.role-mark') !== null,
     );
+
+  // Each cell by the facet values Vega drew it for, which its bound row
+  // holds, rather than by its place: a panel paired by place took the cell
+  // drawn there, whatever it held, and when the panels were listed in
+  // another order than the cells are drawn in, each was outlined on another
+  // panel's marks (#1852). A panel no one cell holds is given no selector.
+  const values = facetPanelValues.get(maidr);
+  const byValue = values && cellsByValue(items, expected.map(panel => ({ values: values.get(panel.attr) })));
+  if (byValue) {
+    byValue.forEach((el, i) => el?.setAttribute('data-maidr-cell', expected[i].attr));
+    const unmatched = expected.filter((_, i) => byValue[i] === null);
+    for (const panel of unmatched)
+      withoutPanelSelectors(maidr, panel.attr);
+    if (unmatched.length > 0 && !warnedUnmatched.has(svg)) {
+      warnedUnmatched.add(svg);
+      console.warn(
+        `[maidr/vegalite] No drawn facet cell, or more than one, holds the panels `
+        + `${unmatched.map(panel => `"${panel.title ?? panel.attr}"`).join(', ')}; `
+        + `they are read without an outline.`,
+      );
+    }
+    crossCheckHeaders(svg, maidr);
+    return;
+  }
+
   if (items.length !== expected.length) {
     console.warn(
       `[maidr/vegalite] Facet cell count mismatch: SVG has ${items.length} `
