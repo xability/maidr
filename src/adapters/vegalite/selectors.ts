@@ -132,6 +132,90 @@ export function buildMarkGroup(mark: string, marks: readonly string[]): { marks:
 }
 
 /**
+ * The most `:nth-child` ranges times drawn elements the selectors of one
+ * scatter's groups are given together: Chromium tries every range on every
+ * element of the chart, at about half a microsecond each, so this is about
+ * 50 ms a scatter, however many groups it has.
+ */
+const MAX_PLACE_TESTS = 100_000;
+
+/** Whether the browser counts places among the siblings a selector names. */
+function countsPlacesOf(): boolean {
+  try {
+    return typeof CSS !== 'undefined' && CSS.supports('selector(:nth-child(1 of p))');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The runs of consecutive places in a list of them, each as its first and
+ * last place.
+ *
+ * @param positions - The places, ascending
+ * @returns The runs
+ */
+function runsOf(positions: readonly number[]): Array<[number, number]> {
+  const runs: Array<[number, number]> = [];
+  for (const position of positions) {
+    const last = runs[runs.length - 1];
+    if (last !== undefined && position === last[1] + 1)
+      last[1] = position;
+    else
+      runs.push([position, position]);
+  }
+  return runs;
+}
+
+/**
+ * For each group of a mark's elements, a selector naming the elements at its
+ * places among those the mark's group draws, for a spec converted without a
+ * compiled view.
+ *
+ * Vega draws a mark's rows as the children of its group, in order, so the
+ * places are the rows' own. Each run of consecutive places is one
+ * `:nth-child` range, so a group whose rows are listed together is a few
+ * ranges, not one selector per point. A place counts only the chart's own
+ * elements (`of path:not([data-maidr-owned])`): MAIDR inserts a hidden copy
+ * beside each element a layer names when it reads the layer, and counted
+ * among the siblings, the copies of a group read earlier moved every later
+ * group's places onto another group's points.
+ *
+ * Groups whose rows are interleaved need a range for nearly every point, and
+ * on 3,000 points in three groups such selectors took Chromium 10 s to
+ * resolve; on 10,000 the page crashed. Past {@link MAX_PLACE_TESTS}, counted
+ * over all the groups, there are no selectors. Nor are there where
+ * `:nth-child(… of …)` cannot be checked to be supported (Chromium and
+ * Firefox before 2023, a converter run outside a browser): a selector the
+ * browser cannot parse throws, and the chart would not be read at all.
+ *
+ * @param mark - The Vega-Lite mark
+ * @param marks - The compiled names of the group its elements are drawn in
+ * @param groups - Each group's places, ascending, counting from 0
+ * @param drawn - How many elements the mark draws in all
+ * @returns A selector per group, or `undefined` when they cannot be used
+ */
+export function buildPlacesSelectors(
+  mark: string,
+  marks: readonly string[],
+  groups: readonly (readonly number[])[],
+  drawn: number,
+): string[] | undefined {
+  const runs = groups.map(runsOf);
+  const ranges = runs.reduce((count, group) => count + group.length, 0);
+  if (runs.some(group => group.length === 0) || ranges * marks.length * drawn > MAX_PLACE_TESTS || !countsPlacesOf())
+    return undefined;
+  const element = markToChildElement(mark);
+  const own = `${element}:not([data-maidr-owned])`;
+  const cssClass = markToCssClass(mark);
+  return runs.map(group => marks
+    .flatMap(name => group.map(([first, last]) => `g.${cssClass}.role-mark.${name} > ${element}${first === last
+      ? `:nth-child(${first + 1} of ${own})`
+      : `:nth-child(n+${first + 1} of ${own}):nth-child(-n+${last + 1} of ${own})`}`))
+    .join(', '));
+}
+
+/**
  * Build per-series CSS selectors for line and area charts.
  *
  * Vega's render shape depends on whether multi-series come from a

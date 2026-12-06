@@ -12,7 +12,8 @@
 import type { VegaLiteSpec } from '@adapters/vegalite/types';
 import type { Maidr, MaidrLayer, ScatterPoint } from '@type/grammar';
 import { colourGroupPlaces, vegaLiteToMaidr } from '@adapters/vegalite/converters';
-import { afterAll, describe, expect, it, jest } from '@jest/globals';
+import { buildPlacesSelectors } from '@adapters/vegalite/selectors';
+import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { TraceType } from '@type/grammar';
 import { makeView } from './fixtures/testView';
 
@@ -110,6 +111,139 @@ describe('a vega-lite scatter coloured by a field', () => {
     // marked their points; the cloud's would name every group's.
     expect(colourGroupPlaces(layers[1])).toEqual({ marks: MARKS, element: 'path', positions: [1, 3] });
     expect(layers.map(layer => layer.selectors)).toEqual([undefined, undefined, undefined]);
+  });
+
+  describe('converted without a view, in a browser that counts places among a selector\'s matches', () => {
+    const own = 'path:not([data-maidr-owned])';
+    /** The point at place k, counting from 1. */
+    const at = (k: number): string => `:nth-child(${k} of ${own})`;
+    /** The points at places from first to last. */
+    const from = (first: number, last: number): string => `:nth-child(n+${first} of ${own}):nth-child(-n+${last} of ${own})`;
+    /** The points in the given ranges, under either name the mark can have. */
+    const named = (...ranges: string[]): string => ['marks', 'layer_0_marks']
+      .flatMap(name => ranges.map(range => `g.mark-symbol.role-mark.${name} > path${range}`))
+      .join(', ');
+    const supports = jest.fn(() => true);
+
+    beforeAll(() => {
+      (globalThis as { CSS?: unknown }).CSS = { supports };
+    });
+
+    afterAll(() => {
+      delete (globalThis as { CSS?: unknown }).CSS;
+    });
+
+    it('names each group\'s points by their places among the mark\'s own elements', () => {
+      warn.mockClear();
+
+      const layers = layersOf(vegaLiteToMaidr(scatter(SPECIES) as VegaLiteSpec));
+
+      // Before: no selector, so a group read on its own was never outlined.
+      // `of …` leaves out the copies MAIDR inserts beside a group read before.
+      expect(layers.map(layer => layer.selectors)).toEqual([named(at(1), at(5)), named(at(2), at(4)), named(at(3))]);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('names a run of rows of one group as one range', () => {
+      const sorted = [...IRIS].sort((a, b) => a.species.localeCompare(b.species));
+
+      const layers = layersOf(vegaLiteToMaidr({ ...scatter(SPECIES), data: { values: sorted } } as VegaLiteSpec));
+
+      // setosa, setosa, versicolor, versicolor, virginica
+      expect(layers.map(layer => layer.name)).toEqual(['setosa', 'versicolor', 'virginica']);
+      expect(layers.map(layer => layer.selectors)).toEqual([named(from(1, 2)), named(from(3, 4)), named(at(5))]);
+    });
+
+    it('leaves groups whose rows are interleaved over thousands of points without a selector, and says so', () => {
+      warn.mockClear();
+      const species = ['setosa', 'versicolor', 'virginica'];
+      const rows = Array.from({ length: 3000 }, (_, k) => ({ species: species[k % 3], length: k, width: k % 7 }));
+
+      const layers = layersOf(vegaLiteToMaidr({ ...scatter(SPECIES), data: { values: rows } } as VegaLiteSpec));
+
+      // A range for every point took Chromium 10 s to resolve here.
+      expect(layers.map(layer => layer.selectors)).toEqual([undefined, undefined, undefined]);
+      // Once for the chart, naming every group.
+      const warned = warn.mock.calls.filter(([message]) => String(message).includes('without an outline'));
+      expect(warned).toHaveLength(1);
+      expect(String(warned[0][0])).toContain('"setosa", "versicolor", "virginica"');
+    });
+
+    it.each([
+      ['a filter that drops a row', { transform: [{ filter: 'datum.length > 5' }] }],
+      ['a sort', { transform: [{ window: [{ op: 'rank', as: 'rank' }], sort: [{ field: 'length' }] }] }],
+      ['an order channel', { encoding: { ...POINTS.encoding, order: { field: 'length', type: 'quantitative' } } }],
+      ['a missing position', { data: { values: [...IRIS, { species: 'setosa', length: null, width: 3 }] } }],
+    ])('names no places where %s makes the drawn points other than the rows, and warns once', (_what, change) => {
+      warn.mockClear();
+
+      const layers = layersOf(vegaLiteToMaidr({ ...scatter(SPECIES), ...change } as VegaLiteSpec));
+
+      // Read from the spec's rows, the places would outline other points than
+      // the ones announced: the filter drops setosa's 4.9, so its second
+      // place would have been versicolor's 6.4.
+      expect(layers.map(layer => layer.selectors)).toEqual(layers.map(() => undefined));
+      expect(warn.mock.calls.filter(([message]) => String(message).includes('without an outline'))).toHaveLength(1);
+    });
+
+    it('names no places when a position is a field a calculate adds, which the spec\'s rows do not hold', () => {
+      warn.mockClear();
+      // Null for the rows of 5 or less, which Vega then leaves undrawn.
+      const spec = {
+        ...scatter(SPECIES),
+        transform: [{ calculate: 'datum.length > 5 ? datum.length : null', as: 'long' }],
+        encoding: { ...POINTS.encoding, x: { field: 'long', type: 'quantitative' } },
+      };
+
+      const layers = layersOf(vegaLiteToMaidr(spec as VegaLiteSpec));
+
+      // Without a view the calculate is not run: no row holds the position,
+      // so which ones Vega draws cannot be known from them.
+      expect(layers.map(layer => layer.selectors)).toEqual(layers.map(() => undefined));
+      expect(warn.mock.calls.filter(([message]) => String(message).includes('without an outline'))).toHaveLength(1);
+    });
+
+    it('names places through a transform that only adds a field', () => {
+      warn.mockClear();
+
+      const layers = layersOf(vegaLiteToMaidr({ ...scatter(SPECIES), transform: [{ calculate: 'datum.length * 10', as: 'mm' }] } as VegaLiteSpec));
+
+      expect(layers.map(layer => layer.selectors)).toEqual([named(at(1), at(5)), named(at(2), at(4)), named(at(3))]);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('names places up to 100,000 tests of a range on an element, counted over every group, and none past them', () => {
+      // Runs of one place at every other element, 100 in all over 1,000
+      // elements, then 101, in one group or split between two.
+      const every = (runs: number, from = 0): number[] => Array.from({ length: runs }, (_, k) => from + 2 * k);
+
+      expect(buildPlacesSelectors('point', ['marks'], [every(100)], 1000)?.[0].split(', ')).toHaveLength(100);
+      expect(buildPlacesSelectors('point', ['marks'], [every(101)], 1000)).toBeUndefined();
+      expect(buildPlacesSelectors('point', ['marks'], [every(50), every(50, 1)], 1000)).toHaveLength(2);
+      expect(buildPlacesSelectors('point', ['marks'], [every(50), every(51, 1)], 1000)).toBeUndefined();
+    });
+
+    it('gives a group no selector of places when it is converted with a view', () => {
+      const view = makeView({ data_0: IRIS }, { color: ['setosa', 'versicolor', 'virginica'] });
+
+      const layers = layersOf(vegaLiteToMaidr(scatter(SPECIES) as VegaLiteSpec, view));
+
+      // The bind pass marks the points and names them.
+      expect(layers.map(layer => layer.selectors)).toEqual([undefined, undefined, undefined]);
+    });
+  });
+
+  it('gives a group no selector where the browser cannot count places among a selector\'s matches', () => {
+    warn.mockClear();
+
+    const layers = layersOf(vegaLiteToMaidr(scatter(SPECIES) as VegaLiteSpec));
+
+    // Such a selector would throw there, and the chart would not be read.
+    expect(layers.map(layer => layer.selectors)).toEqual([undefined, undefined, undefined]);
+    // Once for the chart, worded for a run with no browser as for one in an old browser.
+    const warned = warn.mock.calls.filter(([message]) => String(message).includes('without an outline'));
+    expect(warned).toHaveLength(1);
+    expect(String(warned[0][0])).not.toContain('this browser');
   });
 
   it('reads the rows the spec\'s own filter leaves, which are the rows the mark draws', () => {
