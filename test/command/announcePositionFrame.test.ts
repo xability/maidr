@@ -8,7 +8,7 @@ import type { PlotState } from '@type/state';
 import { AnnouncePositionCommand } from '@command/describe';
 import { describe, expect, jest, test } from '@jest/globals';
 import { TraceFactory } from '@model/factory';
-import { Orientation, TraceType } from '@type/grammar';
+import { Orientation, PieDirection, TraceType } from '@type/grammar';
 
 /**
  * Where `p` says the reader is, on traces whose pan is not an index.
@@ -83,6 +83,102 @@ describe('a radar', () => {
     } as unknown as MaidrLayer;
 
     expect(announce(at(layer, 0, 1))).toBe('Position is 2 of 3');
+  });
+});
+
+describe('a polar area', () => {
+  const HOURS = [42, 28, 15, 22, 61, 78, 54, 33];
+  const WIND = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+  /**
+   * A polar area layer of one series.
+   *
+   * @param extra - Keys the layer declares beyond its data
+   * @param names - The wedges, in the order they are drawn
+   * @returns The layer
+   */
+  function wedges(extra: Partial<MaidrLayer> = {}, names: string[] = WIND): MaidrLayer {
+    return {
+      id: 'polar',
+      type: TraceType.POLAR_AREA,
+      axes: { x: { label: 'Direction' }, y: { label: 'Hours' } },
+      data: [names.map((x, index) => ({ x, y: HOURS[index % HOURS.length] }))],
+      ...extra,
+    } as unknown as MaidrLayer;
+  }
+
+  test('is at a wedge of its wedges and at the clock position the wedge is centred on', () => {
+    // "Position is 1 of 8", "Position is 3 of 8" and so on before: which
+    // wedge, and not where it is. Eight wedges are centred an hour and a
+    // half apart, so every other one is rounded to the hour.
+    const layer = wedges();
+
+    expect(WIND.map((_, col) => announce(at(layer, 0, col)))).toEqual([
+      'Position is 1 of 8, at 12 o\'clock',
+      'Position is 2 of 8, at 2 o\'clock',
+      'Position is 3 of 8, at 3 o\'clock',
+      'Position is 4 of 8, at 5 o\'clock',
+      'Position is 5 of 8, at 6 o\'clock',
+      'Position is 6 of 8, at 8 o\'clock',
+      'Position is 7 of 8, at 9 o\'clock',
+      'Position is 8 of 8, at 11 o\'clock',
+    ]);
+  });
+
+  test('of twelve wedges is at each hour', () => {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const layer = wedges({}, months);
+
+    expect(months.map((_, col) => announce(at(layer, 0, col), 'terse'))).toEqual([
+      'at 12 o\'clock',
+      ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(hour => `at ${hour} o'clock`),
+    ]);
+  });
+
+  test('is placed from where the layer says its first wedge points, the way it says they run', () => {
+    // The Recharts coxcomb: six wedges counterclockwise from 3 o'clock, the
+    // first centred at 2. Right starts at June, at 4 o'clock, and goes round
+    // clockwise to January.
+    const layer = wedges(
+      { startAngle: 60, direction: PieDirection.COUNTERCLOCKWISE },
+      ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'],
+    );
+
+    expect([0, 1, 2, 3, 4, 5].map(col => announce(at(layer, 0, col)))).toEqual([
+      'Position is 1 of 6, at 4 o\'clock',
+      'Position is 2 of 6, at 6 o\'clock',
+      'Position is 3 of 6, at 8 o\'clock',
+      'Position is 4 of 6, at 10 o\'clock',
+      'Position is 5 of 6, at 12 o\'clock',
+      'Position is 6 of 6, at 2 o\'clock',
+    ]);
+  });
+
+  test('of several series names the series, then the wedge and where it is', () => {
+    const layer = {
+      id: 'polar',
+      type: TraceType.POLAR_AREA,
+      axes: { x: { label: 'Direction' }, y: { label: 'Hours' }, z: { label: 'Season' } },
+      data: [
+        [{ x: 'N', y: 4, z: 'Winter' }, { x: 'E', y: 2, z: 'Winter' }, { x: 'S', y: 6, z: 'Winter' }, { x: 'W', y: 5, z: 'Winter' }],
+        [{ x: 'N', y: 3, z: 'Summer' }, { x: 'E', y: 1, z: 'Summer' }, { x: 'S', y: 7, z: 'Summer' }, { x: 'W', y: 2, z: 'Summer' }],
+      ],
+    } as unknown as MaidrLayer;
+
+    expect(announce(at(layer, 1, 3))).toBe('Series 2 of 2, Season is Summer, Position is 4 of 4, at 9 o\'clock');
+    expect(announce(at(layer, 1, 3), 'terse')).toBe('Summer, at 9 o\'clock');
+  });
+
+  test('of one wedge is the whole circle', () => {
+    expect(announce(at(wedges({}, ['All']), 0, 0))).toBe('Position is 1 of 1, the whole circle');
+  });
+
+  test('leaves a radar at a spoke of its spokes, with no clock position', () => {
+    // A radar's spoke is a place on an outline, not a mark that fills an arc.
+    const layer = { ...wedges(), type: TraceType.RADAR } as MaidrLayer;
+
+    expect(announce(at(layer, 0, 2))).toBe('Position is 3 of 8');
+    expect(announce(at(layer, 0, 2), 'terse')).toBe('29%');
   });
 });
 
