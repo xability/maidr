@@ -482,6 +482,11 @@ export interface D3ViolinConfig extends D3BinderConfig {
    * CSS selector for the box overlay's groups, one per category, when the chart
    * draws one. Without it — or when the summary cannot be read — the violin is
    * emitted as its KDE curves alone.
+   *
+   * A group is read as a box -- the element {@link D3ViolinConfig.boxRectSelector}
+   * matches as the body, its `<line>` children as the median and whiskers --
+   * or, when it holds no such element, as three `<line>` children drawn across
+   * the violin at the quartiles. Each stop outlines the part drawn for it.
    */
   boxSelector?: string;
   /** Selector for the IQR box rectangle within each box group. @default 'rect' */

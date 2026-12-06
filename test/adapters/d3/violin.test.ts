@@ -12,10 +12,10 @@
  * the observations, and a reader told "Q1 is 4.2" cannot tell it was inferred.
  */
 
-import type { BoxPoint, ViolinKdePoint } from '@type/grammar';
+import type { BoxPoint, BoxSelector, ViolinKdePoint } from '@type/grammar';
 import { bindD3Violin } from '@adapters/d3/binders/violin';
 import { describe, expect, test } from '@jest/globals';
-import { TraceType } from '@type/grammar';
+import { Orientation, TraceType } from '@type/grammar';
 import { JSDOM } from 'jsdom';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -151,10 +151,15 @@ describe('bindD3Violin', () => {
     });
 
     // A highlight over the group would cover the whiskers and outliers too.
-    expect(result.layers[1].selectors).toEqual([
-      '#violin-svg [data-maidr-violin-box="0"] rect',
-      '#violin-svg [data-maidr-violin-box="1"] rect',
-    ]);
+    // The overlay draws only a rect, so the other stops name nothing.
+    expect(result.layers[1].selectors).toEqual([0, 1].map(index => ({
+      lowerOutliers: [],
+      min: '',
+      iq: `#violin-svg [data-maidr-violin-box="${index}"] [data-maidr-box-part="iq"]`,
+      q2: '',
+      max: '',
+      upperOutliers: [],
+    })));
   });
 
   test('reads the curves alone when no overlay is named', () => {
@@ -225,5 +230,97 @@ describe('bindD3Violin', () => {
   test('throws when the selector matches no violin', () => {
     expect(() => bindD3Violin(buildViolinSvg(CURVES), { ...BASE, selector: 'path.missing' }))
       .toThrow(/No elements found/);
+  });
+});
+
+describe('the parts a violin\'s box overlay draws', () => {
+  /**
+   * An overlay group per summary, holding what `draw` adds to it.
+   * @param draw - Adds the group's children, given the document and the group
+   * @returns The SVG
+   */
+  function overlaySvg(draw: (doc: Document, group: Element) => void): SVGElement {
+    const svg = buildViolinSvg(CURVES, SUMMARIES);
+    const doc = svg.ownerDocument;
+    for (const group of Array.from(svg.querySelectorAll('g.box'))) {
+      group.replaceChildren();
+      draw(doc, group);
+    }
+    return svg;
+  }
+
+  /** A `<line>` from (x1, y1) to (x2, y2). */
+  function line(doc: Document, x1: number, y1: number, x2: number, y2: number): Element {
+    const element = doc.createElementNS(SVG_NS, 'line');
+    element.setAttribute('x1', String(x1));
+    element.setAttribute('y1', String(y1));
+    element.setAttribute('x2', String(x2));
+    element.setAttribute('y2', String(y2));
+    return element;
+  }
+
+  it('names the median and the whiskers of a box beside its body', () => {
+    // A violin box layer reads one `BoxSelector` per box. Measured in
+    // Chromium before this change, a bare selector string per box outlined
+    // nothing at any stop: the trace found no `min`, `iq`, `q2` or `max` on it.
+    const svg = overlaySvg((doc, group) => {
+      const body = doc.createElementNS(SVG_NS, 'rect');
+      body.setAttribute('x', '10');
+      body.setAttribute('y', '40');
+      body.setAttribute('width', '20');
+      body.setAttribute('height', '30');
+      group.append(
+        body,
+        line(doc, 10, 55, 30, 55),
+        line(doc, 20, 70, 20, 90),
+        line(doc, 20, 40, 20, 20),
+      );
+    });
+    const result = bindD3Violin(svg, { ...BASE, boxSelector: 'g.box' });
+    const [first] = result.layers[1].selectors as BoxSelector[];
+    const part = (selector: string): string | null =>
+      svg.querySelector(selector.replace('#violin-svg ', ''))?.getAttribute('y1') ?? null;
+
+    expect(first.iq).toBe('#violin-svg [data-maidr-violin-box="0"] [data-maidr-box-part="iq"]');
+    expect(part(first.q2)).toBe('55');
+    expect(part(first.min)).toBe('70');
+    expect(part(first.max)).toBe('40');
+  });
+
+  it('names three quartile lines and no body as the 25%, the median and the 75%', () => {
+    // seaborn's `inner="quart"` draws the quartiles as lines and no box. The
+    // lowest value is the lowest line on the page, the largest y.
+    const svg = overlaySvg((doc, group) => {
+      group.append(line(doc, 10, 50, 30, 50), line(doc, 12, 70, 28, 70), line(doc, 12, 35, 28, 35));
+    });
+    const result = bindD3Violin(svg, { ...BASE, boxSelector: 'g.box' });
+    const [first] = result.layers[1].selectors as BoxSelector[];
+    const y = (selector: string | undefined): string | null =>
+      selector ? svg.querySelector(selector.replace('#violin-svg ', ''))?.getAttribute('y1') ?? null : null;
+
+    expect(first.iq).toBe('');
+    expect([y(first.q1), y(first.q2), y(first.q3)]).toEqual(['70', '50', '35']);
+  });
+
+  it('reads quartile lines left to right on violins lying on their side', () => {
+    const svg = overlaySvg((doc, group) => {
+      group.append(line(doc, 50, 10, 50, 30), line(doc, 80, 12, 80, 28), line(doc, 30, 12, 30, 28));
+    });
+    const result = bindD3Violin(svg, { ...BASE, boxSelector: 'g.box', orientation: Orientation.HORIZONTAL });
+    const [first] = result.layers[1].selectors as BoxSelector[];
+    const x = (selector: string | undefined): string | null =>
+      selector ? svg.querySelector(selector.replace('#violin-svg ', ''))?.getAttribute('x1') ?? null : null;
+
+    expect([x(first.q1), x(first.q2), x(first.q3)]).toEqual(['30', '50', '80']);
+  });
+
+  it('names nothing in a group that is neither a box nor three quartile lines', () => {
+    const svg = overlaySvg((doc, group) => {
+      group.append(line(doc, 10, 50, 30, 50));
+    });
+    const result = bindD3Violin(svg, { ...BASE, boxSelector: 'g.box' });
+    const [first] = result.layers[1].selectors as BoxSelector[];
+
+    expect(first).toEqual({ lowerOutliers: [], min: '', iq: '', q2: '', max: '', upperOutliers: [] });
   });
 });

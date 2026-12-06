@@ -168,46 +168,14 @@ export function buildBoxLayer(root: Element, config: D3BoxConfig, panel?: D3Pane
     const rectCx = rectX + rectW / 2;
     const rectCy = rectY + rectH / 2;
 
-    // Classify each <line>. Role swaps by orientation:
-    //   Vertical boxplot:   median = horizontal line (|dx| > |dy|)
-    //                       whiskers = vertical lines (above/below rect center)
-    //   Horizontal boxplot: median = vertical line   (|dy| > |dx|)
-    //                       whiskers = horizontal lines (left/right of rect center)
-    //
-    // Shape alone will not do it: a capped whisker finishes in a short
-    // crossbar drawn the same way round as the median, and stamping those
-    // `q2` too made the median selector resolve to whichever came first in
-    // the DOM -- announcing the median while outlining the maximum. A cap
-    // sits at the end of a whisker, outside the IQR body; the median crosses
-    // it. So the span the line lies across has to agree as well.
+    // Classify each <line> against the body: see `boxLinePart`.
     const lines = children.filter(c => c.localName === 'line') as SVGLineElement[];
     for (const line of lines) {
-      const x1 = Number(line.getAttribute('x1') ?? 0);
-      const y1 = Number(line.getAttribute('y1') ?? 0);
-      const x2 = Number(line.getAttribute('x2') ?? 0);
-      const y2 = Number(line.getAttribute('y2') ?? 0);
-      const dx = Math.abs(x2 - x1);
-      const dy = Math.abs(y2 - y1);
-      const midX = (x1 + x2) / 2;
-      const midY = (y1 + y2) / 2;
-
       line.removeAttribute('data-maidr-box-part');
-
-      let part: 'q2' | 'lower-whisker' | 'upper-whisker';
-      if (isHorizontal) {
-        const crossesBody = dy > dx && midX >= rectX && midX <= rectX + rectW;
-        part = crossesBody
-          ? 'q2'
-          : (midX < rectCx ? 'lower-whisker' : 'upper-whisker');
-      } else {
-        const crossesBody = dx > dy && midY >= rectY && midY <= rectY + rectH;
-        // SVG y grows downward, so a larger midpoint y is visually below
-        // the rect center ⇒ lower whisker.
-        part = crossesBody
-          ? 'q2'
-          : (midY > rectCy ? 'lower-whisker' : 'upper-whisker');
-      }
-      line.setAttribute('data-maidr-box-part', part);
+      line.setAttribute(
+        'data-maidr-box-part',
+        boxLinePart(line, { x: rectX, y: rectY, width: rectW, height: rectH }, isHorizontal),
+      );
     }
 
     // Classify outlier markers. D3 boxplots commonly use <circle>; a D3
@@ -257,4 +225,62 @@ export function buildBoxLayer(root: Element, config: D3BoxConfig, panel?: D3Pane
   };
 
   return { layer };
+}
+
+/**
+ * Which part of a box one of its `<line>`s draws: the median, or the whisker
+ * below or above the body.
+ *
+ * The role swaps by orientation:
+ *   Vertical boxplot:   median = horizontal line (|dx| > |dy|)
+ *                       whiskers = vertical lines (above/below rect center)
+ *   Horizontal boxplot: median = vertical line   (|dy| > |dx|)
+ *                       whiskers = horizontal lines (left/right of rect center)
+ *
+ * Shape alone will not do it: a capped whisker finishes in a short
+ * crossbar drawn the same way round as the median, and stamping those
+ * `q2` too made the median selector resolve to whichever came first in
+ * the DOM -- announcing the median while outlining the maximum. A cap
+ * sits at the end of a whisker, outside the IQR body; the median crosses
+ * it. So the span the line lies across has to agree as well.
+ *
+ * @param line - The line, in the coordinates the body's attributes use.
+ * @param body - The IQR body's box.
+ * @param body.x - Its left edge.
+ * @param body.y - Its top edge.
+ * @param body.width - Its width.
+ * @param body.height - Its height.
+ * @param isHorizontal - Whether the box is drawn on its side.
+ * @returns The part's name, as stamped in `data-maidr-box-part`.
+ */
+export function boxLinePart(
+  line: Element,
+  body: { x: number; y: number; width: number; height: number },
+  isHorizontal: boolean,
+): 'q2' | 'lower-whisker' | 'upper-whisker' {
+  const x1 = Number(line.getAttribute('x1') ?? 0);
+  const y1 = Number(line.getAttribute('y1') ?? 0);
+  const x2 = Number(line.getAttribute('x2') ?? 0);
+  const y2 = Number(line.getAttribute('y2') ?? 0);
+  const dx = Math.abs(x2 - x1);
+  const dy = Math.abs(y2 - y1);
+  const midX = (x1 + x2) / 2;
+  const midY = (y1 + y2) / 2;
+  const centreX = body.x + body.width / 2;
+  const centreY = body.y + body.height / 2;
+
+  if (isHorizontal) {
+    const crossesBody = dy > dx && midX >= body.x && midX <= body.x + body.width;
+    if (crossesBody) {
+      return 'q2';
+    }
+    return midX < centreX ? 'lower-whisker' : 'upper-whisker';
+  }
+  const crossesBody = dx > dy && midY >= body.y && midY <= body.y + body.height;
+  if (crossesBody) {
+    return 'q2';
+  }
+  // SVG y grows downward, so a larger midpoint y is visually below the
+  // body's centre: the lower whisker.
+  return midY > centreY ? 'lower-whisker' : 'upper-whisker';
 }

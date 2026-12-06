@@ -7,12 +7,13 @@
  * `VIOLIN_BOX` are both in the grammar and neither had a d3 binder (#1068).
  */
 
-import type { BoxPoint, MaidrLayer, ViolinKdePoint } from '../../../type/grammar';
+import type { BoxPoint, BoxSelector, MaidrLayer, ViolinKdePoint } from '../../../type/grammar';
 import type { D3PanelScope } from '../selectors';
 import type { D3BinderResult, D3BuiltLayer, D3ViolinConfig, DataAccessor } from '../types';
 import { Orientation, TraceType } from '../../../type/grammar';
 import { selectorPrefix } from '../selectors';
 import { buildAxes, buildNoDatumError, buildNoElementsError, finalizeChart, generateId, inferAccessor, queryD3Elements, resolveAccessorOptional } from '../util';
+import { boxLinePart } from './box';
 import { stampSeriesSelectors } from './line';
 
 /**
@@ -254,7 +255,7 @@ function buildViolinBoxLayer(
     type: TraceType.VIOLIN_BOX,
     title,
     orientation,
-    selectors: boxSelectors(root, boxes, boxRectSelector, panel),
+    selectors: boxSelectors(root, boxes, boxRectSelector, orientation, panel),
     axes: buildAxes(axes, format),
     data,
   };
@@ -301,31 +302,124 @@ function binsOf(datum: unknown, accessor: DataAccessor<unknown[]>, index: number
   return Array.isArray(bins) ? bins : null;
 }
 
+/** The attribute a box group's parts are stamped with. */
+const PART_ATTRIBUTE = 'data-maidr-box-part';
+
 /**
- * One selector per box, stamped so each resolves to its own group.
+ * One {@link BoxSelector} per box, naming the parts each group draws.
  *
- * `ViolinBoxTrace` reads a box a section at a time from one selector per
- * category, so — unlike {@link bindD3Box}, which names each part of each box —
- * the group itself is what has to be nameable.
+ * `ViolinBoxTrace` reads a box the way `BoxTrace` does: an object per box
+ * whose keys name the element outlined at each stop. A bare selector string
+ * per box has none of those keys, so every stop resolved nothing -- measured
+ * in Chromium, a violin overlay of a rect and a median line outlined nothing
+ * at the minimum, 25%, 50%, 75% or maximum.
  *
- * @param root      - The element the selectors are scoped to.
- * @param boxes     - The box groups, in payload order.
- * @param rect      - Selector for the IQR rect, kept for the caller's own use.
- * @param panel     - The panel scope, on a multi-panel bind.
+ * Each group is read in one of two shapes:
+ *
+ * - **A box**: the element `rect` matches is the body, `iq`, whose edges are
+ *   the 25% and 75%; its `<line>` children are the median and the whiskers,
+ *   told apart as {@link boxLinePart} tells a box plot's.
+ * - **Quartile lines and no box**, as seaborn's `inner="quart"` draws them:
+ *   three `<line>` children across the violin are the 25%, the median and
+ *   the 75%, in the order they run up the value axis, named `q1`, `q2` and
+ *   `q3`.
+ *
+ * A stop the group draws nothing for gets an empty selector, announced with
+ * no outline.
+ *
+ * @param root        - The element the selectors are scoped to.
+ * @param boxes       - The box groups, in payload order.
+ * @param rect        - Selector for the IQR rect within a group.
+ * @param orientation - Which way the violins stand.
+ * @param panel       - The panel scope, on a multi-panel bind.
  * @returns One selector per box.
  */
 function boxSelectors(
   root: Element,
   boxes: Element[],
   rect: string,
+  orientation: Orientation,
   panel?: D3PanelScope,
-): string[] {
+): BoxSelector[] {
   const prefix = selectorPrefix(root, panel);
+  const isHorizontal = orientation === Orientation.HORIZONTAL;
   return boxes.map((element, index) => {
     element.removeAttribute('data-maidr-violin-box');
     element.setAttribute('data-maidr-violin-box', String(index));
-    // The rect rather than the group: a highlight drawn over the whole group
-    // would cover the whiskers and the outliers as well as the body.
-    return `${prefix} [data-maidr-violin-box="${index}"] ${rect}`;
+    const base = `${prefix} [data-maidr-violin-box="${index}"]`;
+    const part = (name: string): string => `${base} [${PART_ATTRIBUTE}="${name}"]`;
+    const lines = Array.from(element.children).filter(child => child.localName === 'line');
+    lines.forEach(line => line.removeAttribute(PART_ATTRIBUTE));
+
+    const body = element.querySelector(rect);
+    if (body) {
+      body.removeAttribute(PART_ATTRIBUTE);
+      body.setAttribute(PART_ATTRIBUTE, 'iq');
+      const bounds = {
+        x: Number(body.getAttribute('x') ?? 0),
+        y: Number(body.getAttribute('y') ?? 0),
+        width: Number(body.getAttribute('width') ?? 0),
+        height: Number(body.getAttribute('height') ?? 0),
+      };
+      const named = new Set<string>();
+      for (const line of lines) {
+        const name = boxLinePart(line, bounds, isHorizontal);
+        line.setAttribute(PART_ATTRIBUTE, name);
+        named.add(name);
+      }
+      return {
+        lowerOutliers: [],
+        min: named.has('lower-whisker') ? part('lower-whisker') : '',
+        iq: part('iq'),
+        q2: named.has('q2') ? part('q2') : '',
+        max: named.has('upper-whisker') ? part('upper-whisker') : '',
+        upperOutliers: [],
+      };
+    }
+
+    const quartiles = quartileLines(lines, isHorizontal);
+    if (!quartiles) {
+      return { lowerOutliers: [], min: '', iq: '', q2: '', max: '', upperOutliers: [] };
+    }
+    quartiles.forEach((line, k) => line.setAttribute(PART_ATTRIBUTE, ['q1', 'q2', 'q3'][k]));
+    return {
+      lowerOutliers: [],
+      min: '',
+      iq: '',
+      q1: part('q1'),
+      q2: part('q2'),
+      q3: part('q3'),
+      max: '',
+      upperOutliers: [],
+    };
   });
+}
+
+/**
+ * A group's three quartile lines, lowest value first.
+ *
+ * Each crosses the violin -- horizontal on an upright one, vertical on one on
+ * its side -- and they are ordered up the value axis: from the bottom of the
+ * page, or from the left.
+ *
+ * @param lines        - The group's `<line>` children.
+ * @param isHorizontal - Whether the violins lie on their side.
+ * @returns The 25%, 50% and 75% lines, or null when the group is not three
+ *          lines across
+ */
+function quartileLines(lines: Element[], isHorizontal: boolean): Element[] | null {
+  const read = (line: Element, key: string): number => Number(line.getAttribute(key) ?? 0);
+  const across = lines.filter((line) => {
+    const dx = Math.abs(read(line, 'x2') - read(line, 'x1'));
+    const dy = Math.abs(read(line, 'y2') - read(line, 'y1'));
+    return isHorizontal ? dy > dx : dx > dy;
+  });
+  if (across.length !== 3 || across.length !== lines.length) {
+    return null;
+  }
+  const along = (line: Element): number => isHorizontal
+    ? (read(line, 'x1') + read(line, 'x2')) / 2
+    // SVG y grows downward, so the lowest value is the largest y.
+    : -(read(line, 'y1') + read(line, 'y2')) / 2;
+  return [...across].sort((a, b) => along(a) - along(b));
 }
