@@ -372,10 +372,12 @@ export interface D3HeatmapConfig extends D3BinderConfig {
   /**
    * The row labels **top-first**, in the order the chart draws them.
    *
-   * Supply it whenever the join does not already iterate the rows top-down:
-   * usually `yScale.domain()`, or its reverse for a band scale whose domain
-   * ascends up the page. Without it the rows are taken in order of appearance
-   * in the DOM, which is the order the join happened to run in and need not be
+   * Usually `yScale.domain()`, or its reverse for a band scale whose domain
+   * ascends up the page. Without it the rows are read top-first off where the
+   * cells are laid out, and, where the page cannot say -- an SVG not yet
+   * attached, rows drawn at one height, or cells bound while a transition is
+   * still moving them, which is warned about -- in order of appearance in
+   * the DOM, which is the order the join happened to run in and need not be
    * the order anything is drawn in (#978).
    *
    * Getting it wrong is silent — a matrix of numbers looks the same either way
@@ -392,9 +394,10 @@ export interface D3HeatmapConfig extends D3BinderConfig {
   /**
    * The column labels in the order the chart draws them, left first —
    * usually `xScale.domain()`, or its reverse for a band scale that runs the
-   * other way. Without it the columns are taken in order of appearance in the
-   * DOM, which is the order the join happened to run in and need not be the
-   * order anything is drawn in (#1013).
+   * other way. Without it the columns are read left-first off where the cells
+   * are laid out, and, where the page cannot say, in order of appearance in
+   * the DOM, which is the order the join happened to run in and need not be
+   * the order anything is drawn in (#1013).
    *
    * The same reasoning as {@link D3HeatmapConfig.yOrder}, and the same silence
    * when it is wrong — what suffers is the reader's model of the chart rather
