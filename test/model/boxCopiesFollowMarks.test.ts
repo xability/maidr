@@ -80,8 +80,35 @@ function copyAt(trace: BoxTrace | ViolinBoxTrace, section: number): SVGElement {
   return [state.highlight.elements].flat()[0];
 }
 
+/**
+ * Puts a `requestAnimationFrame` in place whose frames run only when the test
+ * says, so the redraw the highlight service asks for is not waited for in
+ * real time.
+ * @returns Runs the frames asked for so far
+ */
+function manualFrames(): () => void {
+  let queue: FrameRequestCallback[] = [];
+  Object.assign(globalThis, {
+    requestAnimationFrame: (callback: FrameRequestCallback): number => queue.push(callback),
+    cancelAnimationFrame: (): void => {},
+  });
+  return () => {
+    const due = queue;
+    queue = [];
+    due.forEach(callback => callback(0));
+  };
+}
+
+/** Lets the mutation observers run: jsdom delivers their records in a microtask. */
+async function deliverMutations(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
 afterEach(() => {
   document.body.innerHTML = '';
+  delete (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame;
+  delete (globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame;
 });
 
 describe.each([
@@ -104,6 +131,7 @@ describe.each([
   });
 
   test('are outlined where the chart draws the mark again', async () => {
+    const runFrames = manualFrames();
     const trace = make();
     const copy = copyAt(trace, 1);
     const service = new HighlightService(settingsStub(), () => [document.getElementById('plot') as Element]);
@@ -111,7 +139,8 @@ describe.each([
 
     // The chart, narrowed, draws the part 250 px further left.
     document.getElementById(copy.getAttribute('id') ?? '')?.setAttribute('transform', 'translate(250,100)');
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await deliverMutations();
+    runFrames();
 
     const outlines = Array.from(document.querySelectorAll('[id^="maidr-highlight"]'));
     expect(outlines.map(outline => outline.getAttribute('transform'))).toEqual(['translate(250,100)']);
