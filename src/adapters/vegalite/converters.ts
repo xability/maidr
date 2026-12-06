@@ -6651,8 +6651,8 @@ function buildFacetMaidr(
   const parentEncoding = isLayered ? childSpec.encoding : undefined;
   // The transforms that run before a layer's own: the facet operator's,
   // above the panels, then a layered child's, which every layer of it reads.
-  // The encoding shorthand's child is the spec itself, whose transforms a
-  // single view reads as its own and a layered one as its layers' parent's.
+  // The encoding shorthand's child is the unit spec itself, whose transforms
+  // it reads as its own.
   const outerTransform = spec.facet != null && spec.spec != null ? spec.transform : undefined;
   const parentTransform = isLayered
     ? [...(outerTransform ?? []), ...(childSpec.transform ?? [])]

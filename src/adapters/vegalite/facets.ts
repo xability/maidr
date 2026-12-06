@@ -4,8 +4,8 @@
  * Vega-Lite has three multi-panel mechanisms beyond concat:
  *   1. The `facet` operator (`facet: {row?, column?}` or `facet: {field}` +
  *      `columns`) with the panel template under `spec`.
- *   2. The facet *shorthand*: `row` / `column` channels inside a unit or
- *      layered spec's `encoding`.
+ *   2. The facet *shorthand*: `row` / `column` channels inside a unit
+ *      spec's `encoding`. On a layered spec Vega-Lite draws one chart.
  *   3. The `repeat` operator (`repeat: {row?, column?}` arrays or
  *      `repeat: [...]` + `columns`), whose child spec uses
  *      `{repeat: 'row'|'column'|'repeat'}` field references.
@@ -67,7 +67,7 @@ export interface RepeatDescriptor {
 
 /**
  * Detect a faceted spec — either the top-level `facet` operator or the
- * `encoding.row` / `encoding.column` shorthand on a unit / layered spec —
+ * `encoding.row` / `encoding.column` shorthand on a unit spec —
  * and normalise it into a {@link FacetDescriptor}.
  *
  * Returns `null` when the spec is not faceted (or is malformed, e.g.
@@ -94,11 +94,13 @@ export function describeFacet(spec: VegaLiteSpec): FacetDescriptor | null {
     return null;
   }
 
-  // Encoding shorthand on a unit or layered spec.
-  const hasView = spec.mark != null || (spec.layer != null && spec.layer.length > 0);
+  // Encoding shorthand on a unit spec. Vega-Lite reads it on a unit spec
+  // alone: a layered spec whose encoding carries `row` or `column` is drawn
+  // as one chart, every row in it, without a warning, so it is read as the
+  // layered chart it is drawn as.
   const rowChannel = spec.encoding?.row;
   const columnChannel = spec.encoding?.column;
-  if (hasView && (rowChannel?.field || columnChannel?.field)) {
+  if (spec.mark != null && (rowChannel?.field || columnChannel?.field)) {
     const { row: _row, column: _column, ...childEncoding } = spec.encoding!;
     // A name the spec declares is the facet's: Vega-Lite moves the mark and
     // its encoding into a child that declares none (`mapFacetedUnit`), which
