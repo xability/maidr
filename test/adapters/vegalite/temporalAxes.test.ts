@@ -119,12 +119,68 @@ describe('vega-lite temporal channels', () => {
     expect(columns.map(FormatUtil.resolveFormat(layer.axes?.x?.format))).toEqual(['Jan 15, 2024', 'Jan 16, 2024', 'Jan 17, 2024']);
   });
 
-  it('leaves a temporal channel whose values are not instants as it was', () => {
-    // No compiled view: the rows are the spec's own, dates still as text.
-    const layer = chart('bar', ['2024-01-15', '2024-01-16']);
+  it.each(['bar', 'line'])('reads the ISO dates of a %s chart converted on its own as Vega parses them', (mark) => {
+    // No compiled view: the rows are the spec's own, dates still as text. It
+    // read "When is 2024-01-15" where the embedded chart read "1/15/2024".
+    const layer = chart(mark, ['2024-01-15T09:00:00', '2024-01-15T10:00', '2024-01-15T11:00:00.000']);
+
+    expect(layer.axes?.x?.format?.type).toBe('date');
+    expect(read(layer)).toEqual(['1/15/2024, 9:00 AM', '1/15/2024, 10:00 AM', '1/15/2024, 11:00 AM']);
+  });
+
+  it('reads a date written without a time as midnight UTC, as Vega does', () => {
+    // West of Greenwich Vega draws it on the evening before, and the embedded
+    // chart reads it there; so does this one.
+    const layer = chart('bar', ['2024-01-15', '2024-01-16', '2024-01-17']);
+
+    expect((layer.data as { x: number }[]).map(point => point.x)).toEqual([15, 16, 17].map(day => Date.UTC(2024, 0, day)));
+    expect(read(layer)).toEqual([15, 16, 17].map(day => new Date(Date.UTC(2024, 0, day)).toLocaleDateString('en-US')));
+  });
+
+  it('reads a time with a zone at its instant', () => {
+    const layer = chart('point', ['2024-01-15T09:00:00Z', '2024-01-15T10:00:00+09:00']);
+
+    expect((layer.data as { x: number }[]).map(point => point.x)).toEqual([Date.UTC(2024, 0, 15, 9), Date.UTC(2024, 0, 15, 1)]);
+  });
+
+  it('reads a gantt converted on its own from its two ISO ends', () => {
+    const layer = layerOf({
+      data: { values: [{ task: 'Design', from: '2024-01-01T00:00:00', to: '2024-01-05T00:00:00' }] },
+      mark: 'bar',
+      encoding: {
+        y: { field: 'task', type: 'ordinal', title: 'Task' },
+        x: { field: 'from', type: 'temporal', title: 'Date' },
+        x2: { field: 'to' },
+      },
+    });
+    const data = layer.data as { unit?: string; points: { start: number; end: number }[][] };
+
+    expect(layer.axes?.x).toEqual({ label: 'Date', format: { type: 'date' } });
+    expect(data.points[0][0]).toMatchObject({ start: new Date(2024, 0, 1).getTime(), end: new Date(2024, 0, 5).getTime() });
+    expect(data.unit).toBe('ms');
+  });
+
+  it('leaves dates the spec parses its own way as they are written', () => {
+    const parsed = (parse: unknown): MaidrLayer => layerOf({
+      data: { values: [{ t: '2024-01-15', v: 1 }, { t: '2024-01-16', v: 2 }], format: { parse } },
+      mark: 'bar',
+      encoding: { x: { field: 't', type: 'temporal', title: 'When' }, y: { field: 'v', type: 'quantitative' } },
+    });
+    const written = (layer: MaidrLayer): unknown[] => (layer.data as { x: unknown }[]).map(point => point.x);
+
+    // A pattern of its own, or no parsing at all.
+    expect(written(parsed({ t: 'date:\'%Y-%d-%m\'' }))).toEqual(['2024-01-15', '2024-01-16']);
+    expect(written(parsed(null))).toEqual(['2024-01-15', '2024-01-16']);
+    expect(parsed(null).axes?.x).toEqual({ label: 'When' });
+    // A plain `date` parse is Vega's own, and parses as it does.
+    expect(written(parsed({ t: 'date' }))).toEqual([Date.UTC(2024, 0, 15), Date.UTC(2024, 0, 16)]);
+  });
+
+  it('leaves a temporal channel holding any text that is not an ISO date as it was', () => {
+    const layer = chart('bar', ['2024-01-15', 'Jan 16, 2024']);
 
     expect(layer.axes?.x).toEqual({ label: 'When' });
-    expect((layer.data as { x: string }[]).map(point => point.x)).toEqual(['2024-01-15', '2024-01-16']);
+    expect((layer.data as { x: string }[]).map(point => point.x)).toEqual(['2024-01-15', 'Jan 16, 2024']);
   });
 
   it.each(['bar', 'line'])('reads a year written as text on a %s chart as it is written', (mark) => {
