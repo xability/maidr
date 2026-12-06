@@ -980,6 +980,10 @@ export class Context implements Disposable {
       return false;
     }
 
+    // The reader is on this subplot now, so the lobby's cursor has been
+    // entered: when Escape brings them back, the next arrow key steps from
+    // here instead of entering the lobby and naming the same subplot again.
+    activeFigure.isInitialEntry = false;
     this.plotContext.push(subplot);
     trace.resetToInitialEntry();
     this.plotContext.push(trace);
