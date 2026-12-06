@@ -42,6 +42,16 @@ export const GRID_VALUE: ReadonlySet<string> = new Set([
 export interface AxisCategories {
   x: string[];
   y: string[];
+  /**
+   * Whether the x axis is drawn `inverse`, its first category at the right.
+   * Absent reads as false, as ECharts defaults it.
+   */
+  xInverse?: boolean;
+  /**
+   * Whether the y axis is drawn `inverse`, its first category at the top.
+   * Absent reads as false, as ECharts defaults it.
+   */
+  yInverse?: boolean;
 }
 
 /** The titles the chart wrote beside each axis. */
@@ -94,6 +104,13 @@ export function categoriesOf(axis: EChartsComponentModel | undefined): string[] 
  * `HeatmapData.y` and `points` are top-first, so the rows are turned over on
  * the way out.
  *
+ * Unless the axis is `inverse`. Measured on echarts 6.1.0, an inverse y axis
+ * draws `y = 0` at the top, and an inverse x axis draws `x = 0` at the right.
+ * Read as an upright grid, the first chart was walked upside down -- the
+ * reader started on the top row and ArrowUp moved down the page -- and the
+ * second mirrored, with ArrowRight moving left. So each axis is asked which
+ * end its index 0 is drawn at.
+ *
  * A cell the chart drew nothing at stays `null` rather than becoming a zero:
  * a grid is a rectangle and the data need not fill it (#1191).
  *
@@ -124,15 +141,26 @@ export function heatmapLayer(
     () => Array.from({ length: columns }, () => null),
   );
 
+  // Where each axis index is drawn: the row counted from the top, the column
+  // from the left.
+  const topRow = (row: number): number => (axes.yInverse ? row : rows - 1 - row);
+  const leftColumn = (column: number): number => (axes.xInverse ? columns - 1 - column : column);
+
   placedCells(seriesModel, axes).forEach((cell, drawn) => {
-    // `points` is top-first and `cell.row` counts up from the bottom.
-    points[rows - 1 - cell.row][cell.column] = cell.value;
-    grid[cell.row][cell.column] = selectorFor?.[drawn] ?? null;
+    const top = topRow(cell.row);
+    const left = leftColumn(cell.column);
+    points[top][left] = cell.value;
+    // The selector grid runs bottom row first, the reverse of `points`.
+    grid[rows - 1 - top][left] = selectorFor?.[drawn] ?? null;
   });
 
   const named = seriesModel.get('name');
   const name = typeof named === 'string' ? named : '';
-  const payload: HeatmapData = { x: axes.x, y: [...axes.y].reverse(), points };
+  const payload: HeatmapData = {
+    x: axes.xInverse ? [...axes.x].reverse() : axes.x,
+    y: axes.yInverse ? axes.y : [...axes.y].reverse(),
+    points,
+  };
 
   return {
     id: nextId('layer'),

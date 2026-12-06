@@ -679,9 +679,13 @@ function otherLayer(
  * @returns The labels of each axis, empty where the axis carries numbers
  */
 function categories(model: EChartsModel): AxisCategories {
+  const xAxis = firstComponent(model, 'xAxis');
+  const yAxis = firstComponent(model, 'yAxis');
   return {
-    x: categoriesOf(firstComponent(model, 'xAxis')),
-    y: categoriesOf(firstComponent(model, 'yAxis')),
+    x: categoriesOf(xAxis),
+    y: categoriesOf(yAxis),
+    xInverse: xAxis?.get('inverse') === true,
+    yInverse: yAxis?.get('inverse') === true,
   };
 }
 
