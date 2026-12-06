@@ -54,6 +54,11 @@ interface UseMaidrControllerResult {
   /** Focus-out handler to attach to the figure element. */
   onFocusOut: () => void;
   /**
+   * Capture-phase keydown handler to attach to the figure element: a key
+   * pressed before the focus-in has built the controller builds it first.
+   */
+  onKeyDownCapture: () => void;
+  /**
    * Focuses the plot for a click or tap, so the entry it starts plays the
    * activation cue.
    */
@@ -311,6 +316,19 @@ export function useMaidrController(data: MaidrData, store: AppStore): UseMaidrCo
     }
     // Allow React to process all events before focusing in.
     focusInTimerRef.current = setTimeout(enterFigure, 0);
+  }, [enterFigure]);
+
+  // A key that reaches the figure while its focus-in still waits for that
+  // tick enters at once, so the bindings exist by the time the key reaches
+  // them on the document. The browser hands queued keys to the page ahead of
+  // timers: a reader who pressed Tab and an arrow while the page was busy got
+  // both before the tick, and the arrow went to no binding at all.
+  const onKeyDownCapture = useCallback((): void => {
+    if (focusInTimerRef.current === null) {
+      return;
+    }
+    clearTimeout(focusInTimerRef.current);
+    enterFigure();
   }, [enterFigure]);
 
   // Takes the reader into the chart, because they asked an agent to: moves
@@ -623,6 +641,7 @@ export function useMaidrController(data: MaidrData, store: AppStore): UseMaidrCo
     contextValue,
     onFocusIn,
     onFocusOut,
+    onKeyDownCapture,
     activateByPointer,
   };
 }

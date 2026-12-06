@@ -321,7 +321,7 @@ export function Maidr({ data, children }: MaidrProps): JSX.Element {
     storeRef.current = createMaidrStore();
   const store = storeRef.current;
 
-  const { plotRef, figureRef, contextValue, onFocusIn, onFocusOut, activateByPointer } = useMaidrController(data, store);
+  const { plotRef, figureRef, contextValue, onFocusIn, onFocusOut, onKeyDownCapture, activateByPointer } = useMaidrController(data, store);
 
   // The live region the chart's announcements are spoken from (see `Text`).
   // It is rendered with the figure rather than with the UI a focus-in mounts:
@@ -413,6 +413,7 @@ export function Maidr({ data, children }: MaidrProps): JSX.Element {
         id={`maidr-figure-${data.id}`}
         onFocus={handleFocusIn}
         onBlur={onFocusOut}
+        onKeyDownCapture={onKeyDownCapture}
       >
         <div
           ref={plotRef}
