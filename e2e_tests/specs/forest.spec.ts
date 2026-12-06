@@ -131,11 +131,12 @@ test.describe('Forest plot', () => {
     }
   });
 
-  test('should place the reader at a study and a section of its interval on P', async ({ page }) => {
-    // The columns are the studies Left and Right walk, the rows the bound,
-    // estimate and bound Up and Down walk -- as on an upright chart. Read
-    // from the pan, which turns on its side for this drawing, the first
-    // study's estimate was "column 2 of 5, row 1 of 3".
+  test('should place the reader at a section of its interval and a study on P', async ({ page }) => {
+    // Drawn on its side, the studies run down the page and Up and Down walk
+    // them; the bound, estimate and bound lie across each, and Left and
+    // Right walk those. So the study is the row and the section the column.
+    // Read as the grid lists them, the first study's estimate was "column 1
+    // of 5, row 2 of 3", the study called a column.
     const plot = new ForestPlotPage(page);
     await plot.activateMaidr();
     await plot.moveToNextDataPoint();
@@ -143,6 +144,6 @@ test.describe('Forest plot', () => {
 
     const position = normalizeText(await plot.getInstructionText());
 
-    expect(position).toBe('Position is column 1 of 5, row 2 of 3');
+    expect(position).toBe('Position is column 2 of 3, row 1 of 5');
   });
 });

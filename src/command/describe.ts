@@ -904,6 +904,15 @@ export class AnnouncePositionCommand extends AnnounceCommand {
     } else if (traceType === TraceType.SCATTER) {
       // Scatter plot: use x/y for column/row position, but don't include 'Position' as it sounds weird
       this.announceScatter(x, y, rows, cols);
+    } else if (this.is2DPlot(rows, cols) && state.categoriesRunDown) {
+      // A chart drawn on its side: its grid's columns are the categories,
+      // drawn one above another and walked with Up and Down, and its rows
+      // lie across them. Read as the grid has them, Down from Denmark to
+      // Latvia on a horizontal dumbbell chart went from "column 1 of 4" to
+      // "column 2 of 4", and Right to the other end from "row 1 of 2" to
+      // "row 2 of 2". The category is the row and the place along it the
+      // column, as on any chart whose keys follow the drawing.
+      this.announce2DPosition(y, x, cols, rows);
     } else if (this.is2DPlot(rows, cols) || this.hasStageOfMany(state)) {
       // Default position announcement
       this.announce2DPosition(x, y, rows, cols);

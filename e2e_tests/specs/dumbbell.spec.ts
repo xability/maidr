@@ -124,12 +124,12 @@ test.describe('Dumbbell', () => {
   });
 
   test.describe('Position', () => {
-    test('should place the reader at a category and an end of its pair on P', async ({ page }) => {
-      // The columns are the categories and the rows the two ends, however
-      // the chart is drawn; drawn on its side, as here, Up and Down walk the
-      // categories and Left and Right the ends. Read from the pan, which
-      // turns on its side for this drawing, the third country's first end
-      // was "column 1 of 4, row 3 of 2".
+    test('should place the reader at an end of its pair and a category on P', async ({ page }) => {
+      // Drawn on its side, as here, the countries run down the page and Up
+      // and Down walk them; Left and Right walk the two ends across each. So
+      // the country is the row and the end the column. Read as the grid
+      // lists them, the third country's first end was "column 3 of 4, row 1
+      // of 2", the country called a column.
       const dumbbellPage = new DumbbellPlotPage(page);
       await dumbbellPage.activateMaidr();
       await dumbbellPage.moveToNextDataPoint();
@@ -139,7 +139,7 @@ test.describe('Dumbbell', () => {
 
       const position = normalizeText(await dumbbellPage.getInstructionText());
 
-      expect(position).toBe('Position is column 3 of 4, row 1 of 2');
+      expect(position).toBe('Position is column 1 of 2, row 3 of 4');
     });
   });
 

@@ -915,6 +915,9 @@ export abstract class AbstractTrace extends AbstractPlot<TraceState> implements 
       // an orientation is navigated as vertical when the JSON omits it, and
       // the announcement has to say so rather than stay silent.
       orientation: resolveOrientation(this.type, this.layer.orientation),
+      // Only where it holds, so the position announcement can name a category
+      // drawn as a row as a row.
+      ...(this.categoriesRunDown ? { categoriesRunDown: true as const } : {}),
     };
   }
 
