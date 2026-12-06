@@ -10,8 +10,9 @@ import '../../src/locale/de';
 import '../../src/locale/ko';
 
 /**
- * A `date` format that names no `locale` reads in the language MAIDR speaks
- * (#1875). English reads as it did, and a named locale is kept.
+ * A `date`, `number` or `currency` format that names no `locale` reads in the
+ * language MAIDR speaks (#1875). English reads as it did, and a named locale
+ * is kept.
  */
 
 afterEach(() => {
@@ -111,5 +112,34 @@ describe('a date axis read through the formatter service', () => {
     expect(service.formatSingleValue(EIGHT_UTC, 'line', 'x')).toBe('Jan 1, 1:30 PM');
     setLocale('de');
     expect(service.formatSingleValue(EIGHT_UTC, 'line', 'x')).toBe('1. Jan., 13:30');
+  });
+});
+
+describe('a number or currency format without a locale', () => {
+  test('reads in English as it always has', () => {
+    expect(read({ type: 'number', decimals: 1 }, 12345.678)).toBe('12,345.7');
+    expect(read({ type: 'currency', currency: 'EUR' }, 1234.5)).toBe('€1,234.50');
+  });
+
+  test('reads in German when MAIDR speaks German', () => {
+    setLocale('de');
+
+    expect(read({ type: 'number', decimals: 1 }, 12345.678)).toBe('12.345,7');
+    expect(read({ type: 'currency', currency: 'EUR' }, 1234.5)).toBe('1.234,50 €');
+  });
+
+  test('follows a change of language on a formatter already built', () => {
+    const format = formatters.number(2);
+
+    expect(format(0.5)).toBe('0.50');
+    setLocale('de');
+    expect(format(0.5)).toBe('0,50');
+  });
+
+  test('keeps a locale it names, whatever language MAIDR speaks', () => {
+    setLocale('de');
+
+    expect(read({ type: 'number', decimals: 1, locale: 'en-US' }, 12345.678)).toBe('12,345.7');
+    expect(read({ type: 'currency', currency: 'USD', locale: 'en-US' }, 1234.5)).toBe('$1,234.50');
   });
 });
