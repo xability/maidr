@@ -15,6 +15,7 @@ import type { BarPoint, Maidr, MaidrLayer } from '@type/grammar';
 import { vegaLiteToMaidr } from '@adapters/vegalite/converters';
 import { afterAll, describe, expect, it, jest } from '@jest/globals';
 import { TraceType } from '@type/grammar';
+import { makeView } from './fixtures/testView';
 
 const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -109,7 +110,8 @@ describe('a vega-lite nested layer inside a composite', () => {
   });
 
   it('reads a nested layer in every panel of a facet, from that panel\'s rows', () => {
-    const maidr = convert({ data: { values: SALES }, facet: { column: { field: 'site' } }, spec: { layer: [NESTED_BARS, TARGET] } });
+    // A facet's panels are outlined only with a view (#1831); this one holds no table.
+    const maidr = convert({ data: { values: SALES }, facet: { column: { field: 'site' } }, spec: { layer: [NESTED_BARS, TARGET] } }, makeView({}));
 
     const panels = maidr.subplots[0];
 
