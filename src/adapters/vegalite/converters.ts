@@ -6966,9 +6966,41 @@ function resolveFacetLayerDatasets(
 function panelName(channel: VegaLiteChannelDef | undefined, field: string, value: string): string {
   const header = (channel as { header?: { title?: unknown } | null } | undefined)?.header;
   const written = header?.title !== undefined ? header.title : (channel as { title?: unknown } | undefined)?.title;
+  const name = panelValueName(channel, value);
   if (written === null)
+    return name;
+  return `${titleText(written) || field}: ${name}`;
+}
+
+/** A date a facet's header writes with no time unit to say which fields: "Jan 09, 2024". */
+const PANEL_DAY: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: '2-digit' };
+
+/**
+ * A facet panel's value as its header writes it.
+ *
+ * A facet over a date or a time unit is split by the instant, which the
+ * panel's value holds as Vega carries it: epoch milliseconds, or the text a
+ * `Date` writes itself as. Read as they were, the panels were "date:
+ * 1704844800000" under headers reading "Jan" (#1855). The instant is written
+ * with the fields its time unit keeps ("January"), or as a day ("Jan 09,
+ * 2024"), in the zone the header is drawn in: the reader's own, or UTC
+ * under a `utc` unit or scale. Text the instant cannot be read from is
+ * written as it is.
+ *
+ * @param channel - The facet channel
+ * @param value - The panel's value of its field
+ * @returns The value as the panel is named by it
+ */
+function panelValueName(channel: VegaLiteChannelDef | undefined, value: string): string {
+  const format = temporalFormat(channel);
+  if (format === undefined)
     return value;
-  return `${titleText(written) || field}: ${value}`;
+  const time = /^-?\d+$/.test(value) ? Number(value) : Date.parse(value);
+  if (!Number.isFinite(time))
+    return value;
+  const options = format.dateOptions ?? {};
+  const fields = Object.keys(options).some(option => option !== 'timeZone') ? options : { ...PANEL_DAY, ...options };
+  return new Intl.DateTimeFormat('en-US', fields).format(time);
 }
 
 /**
