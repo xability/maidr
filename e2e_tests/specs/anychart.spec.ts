@@ -73,8 +73,8 @@ const CASES: ExampleCase[] = [
     type: 'Candlestick Chart',
     title: 'Daily OHLC Prices',
     steps: [
-      { keys: ['ArrowRight'], heard: 'Date is 2024-01-01, close Price (USD) is 108, trend is bull' },
-      { keys: ['ArrowRight'], heard: 'Date is 2024-01-02, close Price (USD) is 112, trend is bull' },
+      { keys: ['ArrowRight'], heard: 'Date is 1/1/2024, close Price (USD) is 108, trend is bull' },
+      { keys: ['ArrowRight'], heard: 'Date is 1/2/2024, close Price (USD) is 112, trend is bull' },
     ],
   },
   {
