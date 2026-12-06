@@ -1002,6 +1002,17 @@ function percentageAxes(
   if (options.axes?.z !== undefined) {
     return buildAxes(options, PERCENTAGE_AXIS_FALLBACKS);
   }
+  // A page written for the old reading named the share with `x` and the bar
+  // with `y`, and now hears `x` as the bands' name. Nothing in the call can
+  // tell the two apart, so the page is told which reading it gets.
+  if (options.axes?.x !== undefined || options.axes?.y !== undefined) {
+    console.warn(
+      '[maidr/frappe] A percentage chart now reads axes.x as the name of its '
+      + 'bands and axes.y as the name of the whole bar, as a pie reads them; '
+      + 'the share is called "Share". Pass axes.z to name the bands and keep '
+      + 'the old reading, where axes.x names the share and axes.y the bar.',
+    );
+  }
   return {
     x: { label: SHARE_LABEL },
     y: { label: options.axes?.y ?? PIE_AXIS_FALLBACKS.y },
