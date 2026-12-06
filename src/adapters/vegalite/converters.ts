@@ -250,6 +250,8 @@ interface UnitPlace {
   composite?: Composite;
   /** Whether it is a layer of a layer. */
   nested?: boolean;
+  /** The repeated cell it is drawn in, which names the path a declared name overlays (see `markViews`). */
+  cell?: string;
   /** A facet panel's scope, which the selectors are read inside. */
   cellScope?: string;
   /** A facet panel's values, which pick its rows out of the marks every panel draws. */
@@ -299,6 +301,7 @@ function layerUnitPlace(specs: VegaLiteSpec[], index: number, place: LayerPlace)
     scopes: unitScopes(name, compiledName(place.view, `layer_${index}`), place.scopes),
     composite: place.composite,
     nested: place.path.length > 0,
+    cell: place.cell,
     cellScope: place.cellScope,
     cellFilters: place.cellFilters,
     cellGroup: place.cellGroup,
@@ -5490,7 +5493,7 @@ function convertLayerSpec(
   // down, as the overlay's path (`markViews`). A single view is looked for
   // under both names; a layer of a layered spec under its own, but for a
   // line's path.
-  const units = markViews(spec, place.view);
+  const units = markViews(spec, place.view, place.cell);
   const ownMarks = compiledName(place.view, 'marks');
   const marks = (layered ? units.slice(0, 1) : units).map(unit => compiledName(unit, 'marks'));
   const pathMarks = units.map(unit => compiledName(unit, 'marks'));
@@ -7078,7 +7081,7 @@ function repeatPanels(
             parentEncoding,
             isLayered,
             domOrder,
-            { view: childName, scopes: [childName, ...place.scopes], composite: 'repeat' },
+            { view: childName, scopes: [childName, ...place.scopes], composite: 'repeat', cell: childName },
             undefined,
             parentTransform,
           );

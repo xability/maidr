@@ -78,12 +78,22 @@ export function viewName(spec: Pick<VegaLiteSpec, 'name'>, parent: string, step:
  * its path under that name either way; any other's path is the overlay's
  * first layer, `<view>_layer_0`.
  *
+ * In a repeated cell, the path's name has the cell's name put before it
+ * twice: once for the view, once for the layer the overlay makes it. A
+ * repeated spec named `cell` draws its path in the cell `cell_child__column_b`
+ * as `cell_child__column_b_cell_child__column_b_cell_marks`, and a layer named
+ * `line` in the cell `child__column_b` as
+ * `child__column_b_child__column_b_line_marks`.
+ *
  * @param spec - The view
  * @param view - Its compiled name
+ * @param cell - The repeated cell it is drawn in
  * @returns The views, the view itself first
  */
-export function markViews(spec: Pick<VegaLiteSpec, 'name'>, view: string): string[] {
-  return spec.name == null ? [view, compiledName(view, 'layer_0')] : [view];
+export function markViews(spec: Pick<VegaLiteSpec, 'name'>, view: string, cell?: string): string[] {
+  if (spec.name == null)
+    return [view, compiledName(view, 'layer_0')];
+  return cell ? [view, compiledName(cell, viewName(spec, '', '', cell))] : [view];
 }
 
 /** The marks Vega-Lite can lay points or a line over. */
