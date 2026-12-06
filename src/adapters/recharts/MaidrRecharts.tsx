@@ -43,10 +43,10 @@ import type { MaidrRechartsProps, RechartsPieAngles, RechartsRidgelineArea, Rech
 import { Children, useMemo } from 'react';
 import { Maidr } from '../../maidr-component';
 import { Orientation } from '../../type/grammar';
-import { areaDataKeyFor, categoryAxisReversedFor, categoryAxisReversedPerPanelFor, dotSeriesFor, firstPlaceFor, pieAnglesFor, ridgelineAreasFor, ridgelineAxisReversedFor, sankeyAlignFor, stepDirectionFor, timeAxisFor } from './childProps';
+import { areaDataKeyFor, categoryAxisReversedFor, categoryAxisReversedPerPanelFor, categoryNamesFor, dotSeriesFor, firstPlaceFor, pieAnglesFor, ridgelineAreasFor, ridgelineAxisReversedFor, sankeyAlignFor, stepDirectionFor, tickFormatterFor, timeAxisFor } from './childProps';
 import { convertRechartsToMaidr, normalizeRechartsSubplotGrid, ridgelineAreaWarning } from './converters';
 import { getPanelClassName } from './selectors';
-import { plottedKeyWarning, useWarnOnce } from './useRechartsAdapter';
+import { plottedKeyWarning, tickFormatterWarning, useWarnOnce } from './useRechartsAdapter';
 
 /**
  * Renders the multi-panel grid for subplot mode.
@@ -130,6 +130,7 @@ export function MaidrRecharts({
   dotSeries,
   firstPlace,
   timeAxis,
+  categoryNames,
   fillKeys,
   binConfig,
   flowConfig,
@@ -252,6 +253,23 @@ export function MaidrRecharts({
   const resolvedTimeAxis = subplots
     ? timeAxis
     : (timeAxis ?? timeAxisFor(children, orientation === Orientation.HORIZONTAL));
+  // What the category axis prints is its `tickFormatter` called on each
+  // row, so it is called here, on every render, and what it returns stands
+  // in for it below: the function is as new on every render as `children`
+  // is. Not called for a grid, as no panel's axis is read, nor where the
+  // positions are announced as dates -- on a time axis, or as `Date` rows --
+  // nor over names the config gives.
+  const datedRows = xKey !== undefined && (data ?? []).some(row => row?.[xKey] instanceof Date);
+  const printed = subplots || categoryNames !== undefined || resolvedTimeAxis === true || datedRows
+    ? undefined
+    : categoryNamesFor(data, xKey, tickFormatterFor(children, orientation === Orientation.HORIZONTAL, xKey));
+  const resolvedCategoryNames = categoryNames ?? printed?.names;
+  const categoryNamesKey = resolvedCategoryNames === undefined ? undefined : JSON.stringify(resolvedCategoryNames);
+  // A formatter that throws leaves its rows read by their values, and says
+  // so once, from an effect.
+  useWarnOnce(printed !== undefined && printed.failed > 0
+    ? tickFormatterWarning(id, printed.failed, printed.names.length, printed.firstError)
+    : undefined);
 
   const maidrData = useMemo(
     () => convertRechartsToMaidr({
@@ -268,6 +286,9 @@ export function MaidrRecharts({
         : (JSON.parse(dotSeriesKey) as (string | null)[]),
       firstPlace: resolvedFirstPlace,
       timeAxis: resolvedTimeAxis,
+      categoryNames: categoryNamesKey === undefined
+        ? undefined
+        : (JSON.parse(categoryNamesKey) as (string | number | null)[]),
       id,
       title,
       subtitle,
@@ -312,7 +333,7 @@ export function MaidrRecharts({
     // The three facts read out of `children` stand in for it, so a chart that
     // flips `reversed` is still picked up while a parent re-render that only
     // rebuilds the same subtree is not.
-    [id, title, subtitle, caption, data, chartType, xKey, yKeys, layers, subplots, columns, xLabel, yLabel, orientation, categoryAxisReversed, perPanelKey, resolvedStepDirection, pieAnglesKey, dotSeriesKey, resolvedFirstPlace, resolvedTimeAxis, fillKeys, binConfig, flowConfig, sankeyAlign, volcanoConfig, errorConfig, forestConfig, survivalConfig, prCurveConfig, percentileBandConfig, waterfallConfig, ganttConfig, gaugeConfig, parallelConfig, ridgelineConfig, ridgelinePlottedKey, ridgelineAxisReversed, ridgelineAreasKey, hexbinConfig, boxenConfig, selectorOverride],
+    [id, title, subtitle, caption, data, chartType, xKey, yKeys, layers, subplots, columns, xLabel, yLabel, orientation, categoryAxisReversed, perPanelKey, resolvedStepDirection, pieAnglesKey, dotSeriesKey, resolvedFirstPlace, resolvedTimeAxis, categoryNamesKey, fillKeys, binConfig, flowConfig, sankeyAlign, volcanoConfig, errorConfig, forestConfig, survivalConfig, prCurveConfig, percentileBandConfig, waterfallConfig, ganttConfig, gaugeConfig, parallelConfig, ridgelineConfig, ridgelinePlottedKey, ridgelineAxisReversed, ridgelineAreasKey, hexbinConfig, boxenConfig, selectorOverride],
   );
 
   return (

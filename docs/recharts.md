@@ -77,6 +77,7 @@ function AccessibleBarChart() {
 | `yLabel` | `string` | No | Y-axis label. |
 | `orientation` | `Orientation` | No | Bar orientation. Defaults to vertical. |
 | `timeAxis` | `boolean` | No | Whether `xKey`'s values are epoch milliseconds drawn on a time scale, to be announced as dates. Read off `<XAxis scale="time">` in `children` when not given (simple and composed mode only). See [Time series](#time-series). |
+| `categoryNames` | `(string \| number \| null)[]` | No | What the category axis prints for each row of `data`, in the same order. Read by calling the category axis's `tickFormatter` in `children` when not given (simple and composed mode only). See [Tick formatters](#tick-formatters). |
 | `stepDirection` | `StepDirection` | No | Which way a step curve's riser goes, for `step` and the area types. Read off the `<Line type>` / `<Area type>` in `children` when not given (simple and composed mode only). |
 | `pieAngles` | `RechartsPieAngles` | No | A `<Pie>`'s `startAngle` / `endAngle`, in Recharts' own degrees counterclockwise from 3 o'clock (defaults 0 and 360). Read off the `<Pie>` in `children` when not given (simple and composed mode only). MAIDR walks a pie clockwise, so the layer declares which way the wedges were laid out and where the ring begins, and the trace turns the walk round to match. A `polar_area` coxcomb, also a `<Pie>`, is read the same way. |
 | `fillKeys` | `string[]` | No | Display names for series in stacked/dodged/normalized charts. Maps 1:1 with `yKeys`. |
@@ -147,7 +148,33 @@ A chart whose positions are instants is announced in dates, in the reader's own 
 - **Epoch milliseconds on a time scale.** `<XAxis dataKey="t" type="number" scale="time" />` tells Recharts the numbers are instants, and `<MaidrRecharts>` reads it there. With the hook, or a scale function of your own, pass `timeAxis`. A `scale="utc"` axis is not read this way, since it draws in UTC and the dates here are written in the reader's zone.
 - **`Date` objects.** Rows that give `xKey` as `Date`s are read as dates without anything more.
 
-This holds for line, step, area and scatter charts and for the category axis of a bar chart. Without either, a number is announced as a number: a `tickFormatter` prints the axis and is not read. A gantt's intervals are a separate case and take epoch milliseconds only; see [Gantt](#gantt-chart-experimental).
+This holds for line, step, area and scatter charts and for the category axis of a bar chart. Without either, a number is announced as a number, or, on a category axis, as what its `tickFormatter` prints (see [Tick formatters](#tick-formatters)). A gantt's intervals are a separate case and take epoch milliseconds only; see [Gantt](#gantt-chart-experimental).
+
+## Tick formatters
+
+A category axis that prints its ticks through a `tickFormatter` is announced by what it prints. A bar chart of timestamps under `<XAxis dataKey="at" tickFormatter={day} />` is read as "Day is Jan 5", not "Day is 1,767,592,800,000".
+
+`<MaidrRecharts>` calls the formatter on each row's value under `xKey`, with the row's place in `data`, and names the category by the string or number it returns. It reads the first `<XAxis>` in `children`, or the first `<YAxis>` when `orientation` is horizontal, and only when:
+
+- the axis's `dataKey` is `xKey`;
+- the axis is a category axis: an `<XAxis>` without `type="number"`, or a `<YAxis type="category">`. A number axis formats the ticks it chooses and its positions stay numbers.
+
+A row keeps its own value when the formatter throws on it or returns anything else, such as nothing, an empty string or an object. A formatter that throws is reported once on the console. The axis's `unit` is not added.
+
+The names are not read where the positions are announced as dates (`timeAxis`, a `scale="time"` axis, or `Date` rows; see [Time series](#time-series)), and not in subplot mode, where no panel's axis is read. They apply to line, step and area charts and to the category axis of a bar chart.
+
+`useRechartsAdapter` sees no children and calls no formatter. Give it what the axis prints as `categoryNames`, one entry per row of `data`; `<MaidrRecharts>` takes the same prop, and it wins over the axis:
+
+```tsx
+const maidrData = useRechartsAdapter({
+  id: 'visits',
+  data,
+  chartType: 'bar',
+  xKey: 'at',
+  yKeys: ['visits'],
+  categoryNames: data.map((row, index) => day(row.at, index)),
+});
+```
 
 ## Supported Chart Types
 

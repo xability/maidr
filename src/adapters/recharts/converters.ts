@@ -269,7 +269,10 @@ function buildLayers(config: RechartsAdapterConfig, panelScope?: string): MaidrL
   const layers = read.layers
     ? buildComposedLayers(read, panelScope)
     : buildSimpleLayers(read, panelScope);
-  return dated || config.timeAxis === true ? layers.map(withDateAxis) : layers;
+  if (dated || config.timeAxis === true)
+    return layers.map(withDateAxis);
+  const names = categoryNameMap(rows, config.xKey, config.categoryNames);
+  return names === undefined ? layers : layers.map(layer => withCategoryNames(layer, names));
 }
 
 /** Whether a value is a `Date` that names an instant. */
@@ -326,6 +329,22 @@ const PLACED_ON_CATEGORY_AXIS: ReadonlySet<TraceType> = new Set([
 ]);
 
 /**
+ * The key a layer's points hold `xKey`'s value under, for the layers that
+ * place it along an axis.
+ *
+ * @param layer - The layer as it was built
+ * @returns `'x'`, `'y'` for bars drawn on their side, or `undefined` for a
+ *   layer of another type
+ */
+function positionKeyOf(layer: MaidrLayer): 'x' | 'y' | undefined {
+  if (PLACED_ALONG_X.has(layer.type))
+    return 'x';
+  if (PLACED_ON_CATEGORY_AXIS.has(layer.type))
+    return layer.orientation === Orientation.HORIZONTAL ? 'y' : 'x';
+  return undefined;
+}
+
+/**
  * A layer whose positions are instants, with a date format on the axis that
  * carries them. They are announced as dates in the reader's own time zone,
  * which is where a time scale draws them.
@@ -337,11 +356,7 @@ const PLACED_ON_CATEGORY_AXIS: ReadonlySet<TraceType> = new Set([
  * @returns The same layer, its time axis formatted
  */
 function withDateAxis(layer: MaidrLayer): MaidrLayer {
-  const key = PLACED_ALONG_X.has(layer.type)
-    ? 'x'
-    : PLACED_ON_CATEGORY_AXIS.has(layer.type)
-      ? (layer.orientation === Orientation.HORIZONTAL ? 'y' : 'x')
-      : undefined;
+  const key = positionKeyOf(layer);
   if (key === undefined || layer.axes?.[key]?.format !== undefined)
     return layer;
   const positions: unknown[] = [];
@@ -368,6 +383,78 @@ function collectUnder(data: unknown, key: string, found: unknown[]): void {
     return;
   if (key in data)
     found.push((data as Record<string, unknown>)[key]);
+}
+
+/** Whether a value is text a category can be announced by: a string with text in it, or a finite number. */
+function isCategoryName(value: unknown): value is string | number {
+  return typeof value === 'string' ? value.trim() !== '' : typeof value === 'number' && Number.isFinite(value);
+}
+
+/**
+ * What the category axis prints for each value `xKey` holds, from the names
+ * the config gives row by row.
+ *
+ * Keyed by the value rather than by the row because the builders reorder
+ * and regroup the rows: a reversed axis turns them round, and a stacked bar
+ * holds each once per series. A value two rows share takes the first row's
+ * name, which is the same for both unless the formatter reads the row's
+ * place.
+ *
+ * @param rows - The rows the layers were built from
+ * @param xKey - The key the categories are under
+ * @param names - One name per row, or `null` for a row with none
+ * @returns The names by value, or `undefined` when no row has one
+ */
+function categoryNameMap(
+  rows: RechartsAdapterConfig['data'],
+  xKey: string | undefined,
+  names: RechartsAdapterConfig['categoryNames'],
+): Map<string | number, string | number> | undefined {
+  if (!rows || xKey === undefined || !Array.isArray(names))
+    return undefined;
+  const found = new Map<string | number, string | number>();
+  rows.forEach((row, index) => {
+    const value: unknown = row?.[xKey];
+    const name: unknown = names[index];
+    if ((typeof value === 'string' || typeof value === 'number') && isCategoryName(name) && !found.has(value))
+      found.set(value, name);
+  });
+  return found.size === 0 ? undefined : found;
+}
+
+/**
+ * A layer whose categories are named as the axis prints them.
+ *
+ * The layers that take a date format take names, less the scatter, whose
+ * positions have to stay numbers. A layer of another type is left as it was.
+ *
+ * @param layer - The layer as it was built
+ * @param names - What the axis prints for each value, from {@link categoryNameMap}
+ * @returns The same layer, each position that has a name replaced by it
+ */
+function withCategoryNames(layer: MaidrLayer, names: ReadonlyMap<string | number, string | number>): MaidrLayer {
+  const key = layer.type === TraceType.SCATTER ? undefined : positionKeyOf(layer);
+  if (key === undefined)
+    return layer;
+  return { ...layer, data: namedUnder(layer.data, key, names) } as MaidrLayer;
+}
+
+/**
+ * A layer's data with every value under a key replaced by its name, however
+ * deeply the points are nested.
+ *
+ * @param data - The layer's data, or any part of it
+ * @param key - The key the positions are under
+ * @param names - What the axis prints for each value
+ * @returns A copy, the points that have a name carrying it
+ */
+function namedUnder(data: unknown, key: string, names: ReadonlyMap<string | number, string | number>): unknown {
+  if (Array.isArray(data))
+    return data.map(item => namedUnder(item, key, names));
+  if (data === null || typeof data !== 'object' || !(key in data))
+    return data;
+  const name = names.get((data as Record<string, string | number>)[key]);
+  return name === undefined ? data : { ...data, [key]: name };
 }
 
 /**

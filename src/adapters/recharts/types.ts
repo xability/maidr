@@ -1254,6 +1254,25 @@ export interface RechartsAdapterConfig {
   timeAxis?: boolean;
 
   /**
+   * What the category axis prints for each row of `data`, in the same order:
+   * the text its `tickFormatter` makes of the row's value under `xKey`. A
+   * category is then announced by that text rather than by its value, so
+   * timestamps on a category axis that prints "Jan 5" are read as "Jan 5".
+   *
+   * {@link MaidrRecharts} fills it in by calling the `tickFormatter` of the
+   * category axis in its own children on every row. Set it when using the
+   * hook, which sees no children:
+   * `data.map((row, index) => format(row[xKey], index))`. An entry that is
+   * not a string with text in it or a finite number leaves its row's value
+   * as it is.
+   *
+   * Read for line, step and area charts and for the category axis of a bar
+   * chart, in simple and composed mode. Not read where the positions are
+   * announced as dates (`timeAxis`, or `Date` rows), nor in subplot mode.
+   */
+  categoryNames?: readonly (string | number | null)[];
+
+  /**
    * Whether the axis carrying the categories is drawn from its far end.
    *
    * Not a prop an author sets: {@link MaidrRecharts} derives it by reading

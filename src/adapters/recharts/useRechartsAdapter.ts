@@ -63,6 +63,22 @@ export function plottedKeyWarning(id: string, unread = ''): string {
 }
 
 /**
+ * What the console says of a chart whose category axis's `tickFormatter`
+ * threw: which rows are read by their values, and what it threw first.
+ *
+ * @param id - The chart's id
+ * @param failed - How many rows the formatter threw on
+ * @param rows - How many rows the chart has
+ * @param error - What it threw first
+ * @returns The warning
+ */
+export function tickFormatterWarning(id: string, failed: number, rows: number, error: unknown): string {
+  const said = error instanceof Error ? error.message : String(error);
+  return `[maidr/recharts] Chart "${id}": the category axis's tickFormatter threw on ${failed} of ${rows} rows `
+    + `(${said}). Those categories are read by their values, not by what the axis prints.`;
+}
+
+/**
  * Says a warning on the console once for each mounted chart, from an effect
  * rather than while rendering.
  *
@@ -96,7 +112,8 @@ export function useWarnOnce(warning: string | undefined): void {
  * `useMemo` to avoid unnecessary recomputation on every render: each
  * recomputation is a new object for `<Maidr>`, which then forgets the point
  * a reader who stepped away from the chart would come back to. `dotSeries`
- * is compared by its content, so it can be written inline.
+ * and `categoryNames` are compared by their content, so they can be written
+ * inline.
  *
  * In subplot mode (`subplots` set), the hook — unlike `<MaidrRecharts>` —
  * does NOT wrap your charts in panel container divs. You must render each
@@ -106,9 +123,11 @@ export function useWarnOnce(warning: string | undefined): void {
  *
  * It reads nothing out of your chart's own elements either, which
  * `<MaidrRecharts>` does: `stepDirection`, `categoryAxisReversed`,
- * `categoryAxisReversedPerPanel`, `pieAngles`, `dotSeries` and `firstPlace`
- * are derived there from the `<Line>`, `<Area>`, `<Radar>`, `<Pie>`,
- * `<XAxis reversed>` and `<YAxis reversed>` inside its children. Through this
+ * `categoryAxisReversedPerPanel`, `pieAngles`, `dotSeries`, `firstPlace`,
+ * `timeAxis` and `categoryNames` are derived there from the `<Line>`,
+ * `<Area>`, `<Radar>`, `<Pie>`, `<XAxis>` and `<YAxis>` inside its children.
+ * A category axis's `tickFormatter` is not called here: give what it prints
+ * as `categoryNames`, one entry per row of `data`. Through this
  * hook they are yours to state, and every field of the config is forwarded —
  * a field left out of the rebuilt object below is one silently discarded from
  * a caller's config.
@@ -131,6 +150,7 @@ export function useRechartsAdapter(config: RechartsAdapterConfig): Maidr {
     dotSeries,
     firstPlace,
     timeAxis,
+    categoryNames,
     xKey,
     yKeys,
     layers,
@@ -166,6 +186,8 @@ export function useRechartsAdapter(config: RechartsAdapterConfig): Maidr {
   // render, and a new MAIDR object makes `<Maidr>` forget the place a reader
   // who stepped away would come back to.
   const dotSeriesKey = dotSeries === undefined ? undefined : JSON.stringify(dotSeries);
+  // The names too: `data.map(...)` written inline is a new array every render.
+  const categoryNamesKey = categoryNames === undefined ? undefined : JSON.stringify(categoryNames);
 
   return useMemo(
     () => convertRechartsToMaidr({
@@ -184,6 +206,9 @@ export function useRechartsAdapter(config: RechartsAdapterConfig): Maidr {
         : (JSON.parse(dotSeriesKey) as (string | null)[]),
       firstPlace,
       timeAxis,
+      categoryNames: categoryNamesKey === undefined
+        ? undefined
+        : (JSON.parse(categoryNamesKey) as (string | number | null)[]),
       xKey,
       yKeys,
       layers,
@@ -210,6 +235,6 @@ export function useRechartsAdapter(config: RechartsAdapterConfig): Maidr {
       boxenConfig,
       selectorOverride,
     }),
-    [id, title, subtitle, caption, data, chartType, categoryAxisReversed, categoryAxisReversedPerPanel, stepDirection, pieAngles, dotSeriesKey, firstPlace, timeAxis, xKey, yKeys, layers, subplots, columns, xLabel, yLabel, orientation, fillKeys, binConfig, flowConfig, volcanoConfig, errorConfig, forestConfig, survivalConfig, prCurveConfig, percentileBandConfig, waterfallConfig, ganttConfig, gaugeConfig, parallelConfig, ridgelineConfig, hexbinConfig, boxenConfig, selectorOverride],
+    [id, title, subtitle, caption, data, chartType, categoryAxisReversed, categoryAxisReversedPerPanel, stepDirection, pieAngles, dotSeriesKey, firstPlace, timeAxis, categoryNamesKey, xKey, yKeys, layers, subplots, columns, xLabel, yLabel, orientation, fillKeys, binConfig, flowConfig, volcanoConfig, errorConfig, forestConfig, survivalConfig, prCurveConfig, percentileBandConfig, waterfallConfig, ganttConfig, gaugeConfig, parallelConfig, ridgelineConfig, hexbinConfig, boxenConfig, selectorOverride],
   );
 }

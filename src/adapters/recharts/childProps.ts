@@ -4,7 +4,8 @@
  * Everything here is something Recharts states on a child element and the
  * converter -- which is handed a config, not a React tree -- cannot otherwise
  * see: which end the categories start from, which way a step curve's riser
- * goes, where a pie starts, and which series draw their dots.
+ * goes, where a pie starts, which series draw their dots, and what the
+ * category axis prints.
  *
  * Lives apart from {@link MaidrRecharts} because these are pure functions over
  * React elements and nothing else -- importing the component to reach them
@@ -485,6 +486,117 @@ export function timeAxisFor(children: ReactNode, horizontal: boolean): boolean {
 
   walk(children);
   return scale === 'time';
+}
+
+/** A Recharts axis's `tickFormatter`: given a tick's value and its place, it returns what the axis prints. */
+export type RechartsTickFormatter = (value: unknown, index: number) => unknown;
+
+/**
+ * The `tickFormatter` of the category axis that carries `xKey`, when it has
+ * one.
+ *
+ * `<XAxis dataKey="at" tickFormatter={...} />` prints something other than
+ * the value the row holds, and it lives in the chart subtree, where the
+ * converter cannot see it. A chart of timestamps on a category axis was
+ * announced as "Day is 1,767,592,800,000" under ticks reading "Jan 5".
+ *
+ * The first axis along the categories decides, as it does for
+ * {@link timeAxisFor}: the `<XAxis>`, or the `<YAxis>` of a chart drawn on
+ * its side. It is read only when it is a category axis whose `dataKey` is
+ * `xKey`, so the formatter is handed the values it is handed by Recharts. An
+ * `<XAxis>` is a category axis unless it says `type="number"`; a `<YAxis>`
+ * is one when it says `type="category"`, or `type="auto"` in a chart on its
+ * side. A number axis formats the ticks it chooses, not the rows, and its
+ * positions stay numbers.
+ *
+ * @param children - The chart subtree this component was given
+ * @param horizontal - Whether the chart is drawn on its side
+ * @param xKey - The key the categories are under
+ * @returns The formatter, or `undefined` when that axis has none to read
+ */
+export function tickFormatterFor(
+  children: ReactNode,
+  horizontal: boolean,
+  xKey: string | undefined,
+): RechartsTickFormatter | undefined {
+  const axisName = horizontal ? 'YAxis' : 'XAxis';
+  let axis: { type?: unknown; dataKey?: unknown; tickFormatter?: unknown } | undefined;
+
+  const walk = (nodes: ReactNode): void => {
+    Children.forEach(nodes, (child) => {
+      if (axis !== undefined || !isValidElement(child))
+        return;
+      const props = child.props as { type?: unknown; dataKey?: unknown; tickFormatter?: unknown; children?: ReactNode };
+      if (displayNameOf(child.type) === axisName) {
+        axis = props;
+        return;
+      }
+      walk(props.children);
+    });
+  };
+
+  walk(children);
+  if (axis === undefined || typeof axis.tickFormatter !== 'function' || xKey === undefined || axis.dataKey !== xKey)
+    return undefined;
+  const type = axis.type ?? (horizontal ? 'number' : 'category');
+  return type === 'category' || type === 'auto' ? (axis.tickFormatter as RechartsTickFormatter) : undefined;
+}
+
+/**
+ * What a `tickFormatter` prints, as a category can be named by it.
+ *
+ * Recharts prints whatever the formatter returns as text. A string and a
+ * number are what a formatter is written to return; nothing, an empty
+ * string, or an object printed as "[object Object]" names no category, and
+ * answers `null`.
+ *
+ * @param printed - What the formatter returned
+ * @returns The name, or `null` when it is not one
+ */
+function printedName(printed: unknown): string | number | null {
+  if (typeof printed === 'string')
+    return printed.trim() === '' ? null : printed;
+  return typeof printed === 'number' && Number.isFinite(printed) ? printed : null;
+}
+
+/**
+ * What the category axis prints for each row of the data: its
+ * `tickFormatter` called on the row's value under `xKey`, with the row's
+ * place, as Recharts calls it for a tick.
+ *
+ * A row the formatter throws on, or returns no text for, answers `null` and
+ * keeps its own value. The formatter is the chart's code and runs here while
+ * rendering, so what it throws is caught and counted for the caller to
+ * report: the wrapper must not take down a chart it was added to read.
+ *
+ * @param data - The rows the chart is drawn from
+ * @param xKey - The key the categories are under
+ * @param format - The axis's formatter, from {@link tickFormatterFor}
+ * @returns One name or `null` per row, how many rows the formatter threw on
+ *   and the first error, or `undefined` with nothing to format
+ */
+export function categoryNamesFor(
+  data: readonly (Record<string, unknown> | null | undefined)[] | undefined,
+  xKey: string | undefined,
+  format: RechartsTickFormatter | undefined,
+): { names: (string | number | null)[]; failed: number; firstError?: unknown } | undefined {
+  if (!data || xKey === undefined || format === undefined)
+    return undefined;
+  let failed = 0;
+  let firstError: unknown;
+  const names = data.map((row, index) => {
+    if (row == null)
+      return null;
+    try {
+      return printedName(format(row[xKey], index));
+    } catch (error) {
+      if (failed === 0)
+        firstError = error;
+      failed += 1;
+      return null;
+    }
+  });
+  return failed === 0 ? { names, failed } : { names, failed, firstError };
 }
 
 /**
