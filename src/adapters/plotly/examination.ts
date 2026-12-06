@@ -103,3 +103,20 @@ export function claimPlotlyExamination(element: HTMLElement): boolean {
   examinedCharts.set(gd, { traces: gd._fullData, calcdata: gd.calcdata });
   return true;
 }
+
+/**
+ * Forgets what a chart was examined against, so it is claimed again as it
+ * stands.
+ *
+ * For a chart MAIDR has let go of: one the page took out and may put back,
+ * or one plotly purged and may draw into again. Plotly need not have
+ * recomputed it in between, and an unchanged pair would otherwise keep it
+ * from ever being read again.
+ *
+ * @param element - Any element inside the plotly graph div, or the div itself.
+ */
+export function forgetPlotlyExamination(element: HTMLElement): void {
+  const gd = findGraphDiv(element);
+  if (gd)
+    examinedCharts.delete(gd);
+}

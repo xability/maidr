@@ -1,5 +1,5 @@
 import type { PlotlyCalcData, PlotlyGraphDiv, PlotlyTrace } from '@adapters/plotly/types';
-import { claimPlotlyExamination, deferWhilePlotlyDraws, DRAW_WAIT_MS } from '@adapters/plotly/examination';
+import { claimPlotlyExamination, deferWhilePlotlyDraws, DRAW_WAIT_MS, forgetPlotlyExamination } from '@adapters/plotly/examination';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { JSDOM } from 'jsdom';
 
@@ -51,6 +51,17 @@ describe('plotly examination', () => {
     gd.calcdata = [[{ x: 0, y: 1 }]];
 
     expect(claimPlotlyExamination(gd)).toBe(true);
+  });
+
+  it('claims a chart again as it stands once it has been forgotten', () => {
+    const gd = createGraphDiv(BAR, [[{ x: 0, y: 1 }]]);
+    claimPlotlyExamination(gd);
+
+    // A chart the page took out and put back: plotly recomputed nothing.
+    forgetPlotlyExamination(gd);
+
+    expect(claimPlotlyExamination(gd)).toBe(true);
+    expect(claimPlotlyExamination(gd)).toBe(false);
   });
 
   it('claims a chart again once plotly replaces its traces', () => {
