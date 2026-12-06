@@ -1077,6 +1077,7 @@ function buildMaidr(
     for (const subplot of row)
       subplot.layers = subplot.layers.flatMap(readColourGroups).map(readTemporalAxes);
   }
+  warnUnplacedColourGroups(subplots);
   // Instants less than a day apart are told apart by their time of day.
   const maidr: Maidr = { id, title, subplots: readTimesOfDay(subplots) };
   if (subtitle)
@@ -3652,6 +3653,8 @@ export interface ColourGroupPlaces {
 interface ColourGroupLayer {
   readonly layer: Pick<MaidrLayer, 'name' | 'axes' | 'data' | 'selectors'>;
   readonly places: ColourGroupPlaces;
+  /** Converted without a view, and given no selector of its places. */
+  readonly unplaced: boolean;
 }
 
 /**
@@ -3663,6 +3666,27 @@ const colourGroupLayers = new WeakMap<MaidrLayer, ColourGroupLayer[]>();
 
 /** Where the points of each layer {@link readColourGroups} made are drawn. */
 const colourGroupPlacesOf = new WeakMap<MaidrLayer, ColourGroupPlaces>();
+
+/** The layers {@link readColourGroups} made that no selector outlines. */
+const unplacedColourGroups = new WeakSet<MaidrLayer>();
+
+/**
+ * Say once for a chart which of its colour groups, converted without a view,
+ * are read without an outline (see `buildPlacesSelector`).
+ *
+ * @param subplots - The chart's subplots, their colour groups read
+ */
+function warnUnplacedColourGroups(subplots: MaidrSubplot[][]): void {
+  const names = subplots.flat().flatMap(subplot => subplot.layers).filter(layer => unplacedColourGroups.has(layer)).map(layer => `"${layer.name ?? layer.id}"`);
+  if (names.length === 0)
+    return;
+  console.warn(
+    `[maidr/vegalite] The scatter colour groups ${names.join(', ')} were converted without a view and are `
+    + 'read without an outline: their rows are interleaved with other groups\' over too many points, or '
+    + 'where the conversion ran `:nth-child(... of ...)` could not be checked to be supported. '
+    + 'embed() and bindVegaLite() outline them.',
+  );
+}
 
 /**
  * Where the points of a colour group of a scatter are drawn, for the bind
@@ -3704,6 +3728,8 @@ function readColourGroups(layer: MaidrLayer): MaidrLayer[] {
       id: k === 0 ? layer.id : `${layer.id}.${k}`,
     };
     colourGroupPlacesOf.set(read, group.places);
+    if (group.unplaced)
+      unplacedColourGroups.add(read);
     return read;
   });
 }
@@ -6045,31 +6071,23 @@ function convertLayerSpec(
   if (colourGroups) {
     const legendTitle = colorFieldLabel(encoding);
     const drawn = buildMarkGroup(mark, marks);
-    const placed = (group: ColourGroup): { selectors?: string } => {
-      const selector = buildPlacesSelector(mark, marks, group.positions, rows.length);
-      if (selector === undefined) {
-        console.warn(
-          `[maidr/vegalite] The points of scatter group "${group.name}", converted without a view, are read `
-          + 'without an outline: its rows are interleaved with other groups\', or this browser cannot name '
-          + 'their places. embed() outlines them.',
-        );
-        return {};
-      }
-      return { selectors: cellScope ? scopeSelector(selector, cellScope) : selector };
-    };
-    colourGroupLayers.set(layer, colourGroups.map(group => ({
-      layer: {
-        name: group.name,
-        axes: legendTitle === undefined ? axes : { ...axes, z: { label: legendTitle } },
-        data: extractScatterData(group.positions.map(position => rows[position]), encoding),
-        ...(view === undefined ? placed(group) : {}),
-      },
-      places: {
-        marks: cellScope ? scopeSelector(drawn.marks, cellScope) : drawn.marks,
-        element: drawn.element,
-        positions: group.positions,
-      },
-    })));
+    colourGroupLayers.set(layer, colourGroups.map((group) => {
+      const placed = view === undefined ? buildPlacesSelector(mark, marks, group.positions, rows.length) : undefined;
+      return {
+        layer: {
+          name: group.name,
+          axes: legendTitle === undefined ? axes : { ...axes, z: { label: legendTitle } },
+          data: extractScatterData(group.positions.map(position => rows[position]), encoding),
+          ...(placed === undefined ? {} : { selectors: cellScope ? scopeSelector(placed, cellScope) : placed }),
+        },
+        unplaced: view === undefined && placed === undefined,
+        places: {
+          marks: cellScope ? scopeSelector(drawn.marks, cellScope) : drawn.marks,
+          element: drawn.element,
+          positions: group.positions,
+        },
+      };
+    }));
   }
 
   return layer;

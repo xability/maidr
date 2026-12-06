@@ -12,6 +12,7 @@
 import type { VegaLiteSpec } from '@adapters/vegalite/types';
 import type { Maidr, MaidrLayer, ScatterPoint } from '@type/grammar';
 import { colourGroupPlaces, vegaLiteToMaidr } from '@adapters/vegalite/converters';
+import { buildPlacesSelector } from '@adapters/vegalite/selectors';
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { TraceType } from '@type/grammar';
 import { makeView } from './fixtures/testView';
@@ -162,7 +163,18 @@ describe('a vega-lite scatter coloured by a field', () => {
 
       // A range for every point took Chromium 10 s to resolve here.
       expect(layers.map(layer => layer.selectors)).toEqual([undefined, undefined, undefined]);
-      expect(warn.mock.calls.filter(([message]) => String(message).includes('without an outline'))).toHaveLength(3);
+      // Once for the chart, naming every group.
+      const warned = warn.mock.calls.filter(([message]) => String(message).includes('without an outline'));
+      expect(warned).toHaveLength(1);
+      expect(String(warned[0][0])).toContain('"setosa", "versicolor", "virginica"');
+    });
+
+    it('names places up to 100,000 tests of a range on an element, and none past them', () => {
+      // A run of one place at every other element: 100 runs over 1,000 elements, then 101.
+      const every = (runs: number): number[] => Array.from({ length: runs }, (_, k) => 2 * k);
+
+      expect(buildPlacesSelector('point', ['marks'], every(100), 1000)?.split(', ')).toHaveLength(100);
+      expect(buildPlacesSelector('point', ['marks'], every(101), 1000)).toBeUndefined();
     });
 
     it('gives a group no selector of places when it is converted with a view', () => {
@@ -182,7 +194,10 @@ describe('a vega-lite scatter coloured by a field', () => {
 
     // Such a selector would throw there, and the chart would not be read.
     expect(layers.map(layer => layer.selectors)).toEqual([undefined, undefined, undefined]);
-    expect(warn.mock.calls.filter(([message]) => String(message).includes('without an outline'))).toHaveLength(3);
+    // Once for the chart, worded for a run with no browser as for one in an old browser.
+    const warned = warn.mock.calls.filter(([message]) => String(message).includes('without an outline'));
+    expect(warned).toHaveLength(1);
+    expect(String(warned[0][0])).not.toContain('this browser');
   });
 
   it('reads the rows the spec\'s own filter leaves, which are the rows the mark draws', () => {
