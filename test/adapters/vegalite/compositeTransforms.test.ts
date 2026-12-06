@@ -15,6 +15,7 @@ import type { Maidr, MaidrLayer } from '@type/grammar';
 import { vegaLiteToMaidr } from '@adapters/vegalite/converters';
 import { afterAll, describe, expect, it, jest } from '@jest/globals';
 import { TraceType } from '@type/grammar';
+import { makeView } from './fixtures/testView';
 
 const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -22,15 +23,19 @@ afterAll(() => {
   warn.mockRestore();
 });
 
+// The ranks are written in, as the window computes them, and the specs are
+// converted with a view holding no table, so the rows are read from them:
+// without any view a layer reading a field a transform makes is not read
+// (#1854).
 const SCORES = [
-  { league: 'East', team: 'Ash', round: 'R1', score: 10 },
-  { league: 'East', team: 'Ash', round: 'R2', score: 5 },
-  { league: 'East', team: 'Birch', round: 'R1', score: 8 },
-  { league: 'East', team: 'Birch', round: 'R2', score: 9 },
-  { league: 'West', team: 'Dune', round: 'R1', score: 4 },
-  { league: 'West', team: 'Dune', round: 'R2', score: 7 },
-  { league: 'West', team: 'Elm', round: 'R1', score: 6 },
-  { league: 'West', team: 'Elm', round: 'R2', score: 2 },
+  { league: 'East', team: 'Ash', round: 'R1', score: 10, rank: 1 },
+  { league: 'East', team: 'Ash', round: 'R2', score: 5, rank: 2 },
+  { league: 'East', team: 'Birch', round: 'R1', score: 8, rank: 2 },
+  { league: 'East', team: 'Birch', round: 'R2', score: 9, rank: 1 },
+  { league: 'West', team: 'Dune', round: 'R1', score: 4, rank: 2 },
+  { league: 'West', team: 'Dune', round: 'R2', score: 7, rank: 1 },
+  { league: 'West', team: 'Elm', round: 'R1', score: 6, rank: 1 },
+  { league: 'West', team: 'Elm', round: 'R2', score: 2, rank: 2 },
 ];
 const RANK = [{ window: [{ op: 'rank', as: 'rank' }], groupby: ['league', 'round'], sort: [{ field: 'score', order: 'descending' }] }];
 const ROUND = { field: 'round', type: 'ordinal' };
@@ -54,7 +59,7 @@ function layersOf(maidr: Maidr): MaidrLayer[] {
  * @returns Each layer's type, panel by panel
  */
 function typesOf(spec: unknown): TraceType[] {
-  return layersOf(vegaLiteToMaidr(spec as VegaLiteSpec)).map(layer => layer.type);
+  return layersOf(vegaLiteToMaidr(spec as VegaLiteSpec, makeView({}))).map(layer => layer.type);
 }
 
 describe('vega-lite transforms above a composite child', () => {
@@ -91,6 +96,14 @@ describe('vega-lite transforms above a composite child', () => {
     const line = { mark: 'line', encoding: { x: ROUND, y: { field: 'score', type: 'quantitative' }, color: { field: 'team', type: 'nominal' } } };
 
     expect(typesOf({ data: { values: SCORES }, transform: RANK, hconcat: [line, BARS] })[0]).toBe(TraceType.LINE);
+  });
+
+  it('reads a ranked line under a composite with no ranks, and says why, without a view', () => {
+    // Without a view the window does not run, so the line reads no rank (#1854).
+    const maidr = vegaLiteToMaidr({ data: { values: SCORES }, transform: RANK, hconcat: [BUMP, BARS] } as unknown as VegaLiteSpec);
+
+    expect(layersOf(maidr).map(layer => [layer.type, (layer.data as unknown[]).length])).toEqual([[TraceType.BUMP, 0], [TraceType.BAR, 8]]);
+    expect(warn.mock.calls.some(([message]) => String(message).includes('"rank"'))).toBe(true);
   });
 
   it('reads the window of a faceted spec written with the encoding shorthand once', () => {

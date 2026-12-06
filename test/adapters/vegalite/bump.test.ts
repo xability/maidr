@@ -408,11 +408,27 @@ describe('vega-Lite bump charts saying where first place is drawn', () => {
     expect(bumpFirstPlace(shared, viewWithY(point([3, 2, 1], [33, 100, 167])))).toBe('bottom');
   });
 
-  it('says nothing for a layer of a layered spec without a view', () => {
-    // The scale it shares also takes in its siblings' settings.
+  it('says nothing for a layer of a layered spec whose shared scale it cannot read', () => {
+    // The scale it shares also takes in its siblings' settings. A view that
+    // answers for no scale: without any view, the rank a window makes cannot
+    // be read, and the bump layer is left out (#1854).
     const shared = { ...INDEPENDENT_LAYERS, resolve: undefined, layer: [SCORES, withY({ type: 'ordinal' })] } as unknown as VegaLiteSpec;
 
-    expect(bumpFirstPlace(shared)).toBeUndefined();
+    expect(bumpFirstPlace(shared, makeView({}))).toBeUndefined();
+  });
+
+  it('leaves the bump layer of a layered spec out without a view, beside the scores', () => {
+    const shared = { ...INDEPENDENT_LAYERS, resolve: undefined, layer: [SCORES, withY({ type: 'ordinal' })] } as unknown as VegaLiteSpec;
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const layers = vegaLiteToMaidr(shared).subplots.flat().flatMap(subplot => subplot.layers);
+
+      // Its ranks are a window's, which does not run without a view (#1854).
+      expect(layers.map(layer => layer.type)).not.toContain(TraceType.BUMP);
+      expect(warn.mock.calls.some(([message]) => String(message).includes('"rank"'))).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it.each(FROM_THE_SPEC)('reads %s from the spec without a view', (_label, y, expected) => {

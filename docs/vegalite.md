@@ -176,6 +176,8 @@ A channel of `type: 'temporal'`, or one with a `timeUnit`, is announced in dates
 
 A spec converted on its own with `vegaLiteToMaidr(spec)` has no compiled view, so its dates are the text its author wrote. Text in ISO form (`"2024-01-15"`, `"2024-01-15T09:00"`, with seconds or a zone if given) is parsed as Vega parses it, with `Date.parse`, so the chart reads the same dates, on the same day, as it does once embedded. A field is read as written when the data declares a parse of its own for it (`format: { parse: { date: "date:'%d/%m/%Y'" } }`), or none at all (`parse: null`), or when any of its values is text in another form ("Jan 15, 2024"). A year written as text (`"2024"`) is also read as written.
 
+No transform runs on a spec converted on its own either. A layer whose channels read a field a transform writes (`calculate`, `window`, `joinaggregate`, `bin`, `timeUnit`, `stack`, `lookup`), including one the transform overwrites, or that is drawn after a transform that does not keep its rows (`aggregate`, `fold`, `flatten`, `regression`, `loess`, `density`, `pivot`, `impute`, `quantile`, `sample`), is not read, and the console says so once, rather than reading its values as 0 or as they were before the transform. It is left out where another layer of the chart is read, and otherwise kept with no points, so the chart says "No more data to display". `embed()` and `bindVegaLite()` read such a layer from the drawn chart.
+
 ## Code Examples
 
 ### Stable chart types

@@ -376,26 +376,33 @@ describe('vega-Lite merged multi-series line layers', () => {
       expect(layer.axes?.z).toBeUndefined();
     });
 
+    /** Two layers, each a filter and a density, as Altair writes them. */
+    const DENSITY_FRAGMENTS = [
+      { transform: [{ filter: { field: 'site', equal: 'Alpha' } }, { density: 'x', as: ['x', 'density'] }] },
+      { transform: [{ filter: { field: 'site', equal: 'Beta' } }, { density: 'x', as: ['x', 'density'] }] },
+    ] as unknown as VegaLiteSpec[];
+
     it('still reads a filter that sits alongside non-filter transforms', () => {
       // A `density` / `aggregate` transform narrows nothing, so it must not
       // count toward the compound-filter guard. This is the Altair shape.
-      const layer = onlyLayer(layeredLineSpec([
-        {
-          transform: [
-            { filter: { field: 'site', equal: 'Alpha' } },
-            { density: 'x', as: ['x', 'density'] },
-          ],
-        },
-        {
-          transform: [
-            { filter: { field: 'site', equal: 'Beta' } },
-            { density: 'x', as: ['x', 'density'] },
-          ],
-        },
-      ]));
+      // Read with a view holding no table: without any view the density does
+      // not run, and the layers are read with no points (#1854).
+      const layer = onlyLayer(layeredLineSpec(DENSITY_FRAGMENTS), makeView({}));
 
       expect(seriesNames(layer)).toEqual(['Alpha', 'Beta']);
       expect(layer.axes?.z).toEqual({ label: 'site' });
+    });
+
+    it('reads the density layers with no points, and says why, without a view', () => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const layers = vegaLiteToMaidr(layeredLineSpec(DENSITY_FRAGMENTS)).subplots[0][0].layers;
+
+        expect(layers.flatMap(layer => (layer.data as LinePoint[][]).flat())).toEqual([]);
+        expect(warn.mock.calls.some(([message]) => String(message).includes('a "density"'))).toBe(true);
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     it('drops axes.z when a sub-layer inherits the dimension but stays unnamed', () => {
