@@ -355,6 +355,7 @@ const GUIDES: Record<string, Guide> = {
     minRows: { stable: 10, experimental: 31 },
     examples: { after: '## Code Examples', before: '## Keyboard Controls', level: '###', min: 20 },
     labels: {
+      'candlestick / ohlc': ['candlestick'],
       'funnel / pyramid': ['funnel'],
       'radar / spider': ['radar'],
       'polar area / coxcomb': ['polar_area'],
