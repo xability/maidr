@@ -17,6 +17,7 @@ import type { GanttData, GanttPoint, MaidrLayer } from '../../../type/grammar';
 import type { D3PanelScope } from '../selectors';
 import type { D3BinderResult, D3BuiltLayer, D3GanttConfig, DataAccessor } from '../types';
 import { Orientation, TraceType } from '../../../type/grammar';
+import { asDateAxis } from '../dates';
 import { scopeSelector, stampOrderedSelectors } from '../selectors';
 import { buildAxes, buildNoDatumError, buildNoElementsError, finalizeSingleChart, generateId, inferAccessor, queryD3Elements, resolveAccessor, resolveAccessorOptional } from '../util';
 
@@ -80,10 +81,11 @@ function coerceTime(value: unknown, end: 'start' | 'end', index: number): { time
  * no element in the DOM at all. Declare those with `lanes`.
  *
  * **Dates become epoch milliseconds.** A `Date`, or a string one parses from,
- * is coerced so the trace can measure lengths; pair it with
- * `format: { type: 'date' }` so the ends are announced as dates. A length
- * between dates is then read as a span of time ("1 hour"). `unit` names what
- * a length is counted in, which a bare number cannot say.
+ * is coerced so the trace can measure lengths, and the time axis is given
+ * `format: { type: 'date' }` unless it already reads dates, so the ends are
+ * announced as dates in the reader's time zone. A length between dates is read
+ * as a span of time ("1 hour"). `unit` names what a length is counted in,
+ * which a bare number cannot say; between dates it is ignored, with a warning.
  *
  * @remarks
  * **Timing — call after D3 has rendered.** Like every D3 binder, this reads
@@ -218,16 +220,34 @@ export function buildGanttLayer(root: Element, config: D3GanttConfig, panel?: D3
     groupedElements[row].push(element);
   }
 
-  const layerAxes = buildAxes(axes, format);
+  let layerAxes = buildAxes(axes, format);
+  const timeKey = orientation === Orientation.HORIZONTAL ? 'x' : 'y';
+  // Ends the binder coerced from dates are epoch milliseconds, and without a
+  // date format they were announced as such: "When is 1,705,330,800,000". The
+  // binder knows they are dates, so the time axis reads them as dates, in the
+  // reader's time zone, unless the chart already declared how to read them.
+  if (instants) {
+    layerAxes = { ...layerAxes, [timeKey]: asDateAxis(layerAxes?.[timeKey]) };
+  }
   // A schedule drawn against dates has its ends in epoch milliseconds, so a
   // length is a count of milliseconds, and was read as one: "Length is
   // 3,600,000" for a task of one hour. Named as `ms`, the trace reads it as
   // the span of time it is. The ends are dates where the binder coerced one,
-  // or where the time axis is declared to read them as dates. A unit the
-  // chart names is kept, and a schedule over plain numbers names none.
-  const timeAxis = orientation === Orientation.HORIZONTAL ? layerAxes?.x : layerAxes?.y;
-  const lengthUnit = unit
-    ?? (instants || timeAxis?.format?.type === 'date' ? MILLISECONDS : undefined);
+  // or where the time axis is declared to read them as dates. A schedule over
+  // plain numbers names no unit unless the chart names one.
+  const dated = instants || layerAxes?.[timeKey]?.format?.type === 'date';
+  // Between dates a length is milliseconds whatever the chart calls it, so a
+  // unit it names would count milliseconds as that unit: "Length is
+  // 86,400,000 days" for a task of one day. The span of time is read instead,
+  // "1 day", and the page is told once that its unit is not used.
+  if (dated && unit !== undefined && unit !== MILLISECONDS) {
+    console.warn(
+      `[maidr/d3] gantt "${selector}": unit "${unit}" is ignored because the `
+      + `ends are dates; a length between dates is read as a span of time `
+      + `("1 day"). Leave \`unit\` out for a schedule of dates.`,
+    );
+  }
+  const lengthUnit = dated ? MILLISECONDS : unit;
 
   const data: GanttData = {
     points: grouped,

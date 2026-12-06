@@ -862,10 +862,11 @@ export interface D3GanttConfig extends D3BinderConfig {
    */
   lanes?: (string | number)[];
   /**
-   * What a unit of the axis is called — `'days'`, `'hours'`, `'weeks'`.
-   * @default `'ms'` when the ends are dates (a `Date`, a date string, or a
-   * time axis declared `format: { type: 'date' }`), so a length is read as a
-   * span of time; none for plain numbers.
+   * What a unit of the axis is called — `'days'`, `'hours'`, `'weeks'` —
+   * for a schedule drawn over plain numbers. When the ends are dates (a
+   * `Date`, a date string, or a time axis declared `format: { type: 'date' }`)
+   * a length is read as a span of time ("1 day"), and a `unit` other than
+   * `'ms'` is ignored with a console warning. @default none
    */
   unit?: string;
   /**
