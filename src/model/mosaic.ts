@@ -1,7 +1,7 @@
 import type { MaidrLayer, MosaicPoint } from '@type/grammar';
 import type { DescriptionState, TextState } from '@type/state';
 import { Orientation } from '@type/grammar';
-import { fixedText } from '@util/format';
+import { fixedText, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { SegmentedTrace } from './segmented';
 
@@ -168,7 +168,7 @@ export class MosaicTrace extends SegmentedTrace {
                 name: this.categoryNameAt(col),
                 share: asPercent(width),
               }))
-              .join(', ')
+              .join(listSeparator())
           : t('model.mosaicSeeTable', { count: named.length }),
       });
 

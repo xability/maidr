@@ -12,7 +12,7 @@ import type {
 import type { AudioState, BrailleState, DescriptionState, HighlightState, TextAside, TextState, TraceEmptyState, TraceState } from '@type/state';
 import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
 import { TraceType } from '@type/grammar';
-import { defaultFormat, fixedText } from '@util/format';
+import { defaultFormat, fixedText, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { findNamedCell } from '@util/navigation';
@@ -1250,7 +1250,7 @@ export class TreemapTrace extends AbstractTrace {
           name: node.name,
           share: asPercent(node.value / basis),
         }))
-        .join(', ');
+        .join(listSeparator());
       stats.push({
         label: division.parent === null
           ? t('model.statTopLevel')

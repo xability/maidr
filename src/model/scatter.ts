@@ -1531,7 +1531,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
             where: t(quadrant.where),
             share: shares[index],
           }))
-          .join(', '),
+          .join(listSeparator()),
       },
       {
         // In each axis's format, as the ranges above are: the split is a

@@ -1,4 +1,5 @@
 import type { Context } from '@model/context';
+import type { MosaicTrace } from '@model/mosaic';
 import type { ScatterTrace } from '@model/scatter';
 import type { DisplayService } from '@service/display';
 import type { NotificationService } from '@service/notification';
@@ -353,5 +354,24 @@ describe('what is read from the numbers rather than from their text', () => {
 
     expect(english).not.toBe('');
     expect(encode()).toBe(english);
+  });
+});
+
+describe('a list of shares', () => {
+  test('a mosaic\'s column shares are split like any list of numbers', () => {
+    const layer: MaidrLayer = {
+      id: 'mosaic',
+      type: TraceType.MOSAIC,
+      axes: { x: { label: 'Class' }, y: { label: 'Proportion' }, z: { label: 'Outcome' } },
+      data: [
+        [{ x: 'First', y: 0.5, z: 'A', width: 0.125 }, { x: 'Second', y: 0.5, z: 'A', width: 0.875 }],
+        [{ x: 'First', y: 0.5, z: 'B', width: 0.125 }, { x: 'Second', y: 0.5, z: 'B', width: 0.875 }],
+      ],
+    };
+    const shares = (): unknown => (TraceFactory.create(layer) as MosaicTrace).description.stats.find(stat => /First/.test(String(stat.value)) && /Second/.test(String(stat.value)))?.value;
+
+    expect(shares()).toBe('First 12.5%, Second 87.5%');
+    setLocale('de');
+    expect(shares()).toBe('First 12,5%; Second 87,5%');
   });
 });
