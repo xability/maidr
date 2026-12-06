@@ -64,10 +64,11 @@ export interface LightweightChartsOptions {
    */
   axes?: { x?: string; y?: string };
   /**
-   * Turns a horizontal-scale item into the label MAIDR announces. By default a
-   * business day or a `yyyy-mm-dd` string is read as it is written, and a
-   * timestamp as its UTC date -- with the time of day as well when any bar on
-   * the chart falls other than at midnight.
+   * Turns a horizontal-scale item into the label MAIDR announces. By default
+   * it is the chart's own `localization.timeFormatter`, when the chart has
+   * one. Without either, a business day or a `yyyy-mm-dd` string is read as it
+   * is written, and a timestamp as its UTC date -- with the time of day as well
+   * when any bar on the chart falls other than at midnight.
    */
   formatTime?: (time: LwcTime) => string;
   /**
@@ -192,6 +193,24 @@ export function defaultTimeFormatter(times: Iterable<LwcTime>): (time: LwcTime) 
     const clock = `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
     return `${utcDate(date)} ${seconds ? `${clock}:${pad(date.getUTCSeconds())}` : clock}`;
   };
+}
+
+/**
+ * The chart's own label for a bar, when the page gave it one.
+ *
+ * Lightweight Charts draws timestamps in UTC. A page that wants them in
+ * another zone writes its own `localization.timeFormatter`, usually with a
+ * `tickMarkFormatter` beside it, and the chart labels its crosshair with it.
+ * Read in UTC, a bar the chart labelled "1/15/2024, 4:00:00 AM" (New York)
+ * was announced "2024-01-15 09:00". The formatter is handed the time as the
+ * page gave it, as the chart hands it.
+ *
+ * @param chart - The chart
+ * @returns The formatter, or `undefined` when the chart has none
+ */
+function chartTimeFormatter(chart: LwcChart): ((time: LwcTime) => string) | undefined {
+  const formatter = chart.options?.().localization?.timeFormatter;
+  return typeof formatter === 'function' ? time => String(formatter(time)) : undefined;
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -446,7 +465,7 @@ export function readLightweightChart(
     return [{ series, index, kind, seriesOptions, data }];
   }));
 
-  const label = options.formatTime ?? defaultTimeFormatter(everyTime);
+  const label = options.formatTime ?? chartTimeFormatter(chart) ?? defaultTimeFormatter(everyTime);
   const maxWidth = options.maxWidth !== undefined && options.maxWidth > 0 ? options.maxWidth : undefined;
 
   const readings: SeriesReading[] = [];

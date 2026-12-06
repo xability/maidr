@@ -109,4 +109,11 @@ export interface LwcChart {
   /** The whole chart drawn onto one canvas. */
   takeScreenshot: () => HTMLCanvasElement;
   chartElement: () => HTMLDivElement;
+  /**
+   * The chart's options. Only `localization.timeFormatter` is read: the
+   * page's own label for a bar, which the chart writes on its crosshair.
+   */
+  options?: () => {
+    localization?: { timeFormatter?: ((time: LwcTime) => string) | null };
+  };
 }
