@@ -102,6 +102,9 @@ const uncalculatedFields = new Set<string>();
 /** The layers read with no rows by {@link convertLayerSpec} for reading a transformed field. */
 const untransformedLayers = new WeakSet<MaidrLayer>();
 
+/** Whether a layer of the chart being converted has a filter that could not be applied without a view. */
+const unappliedFilters = new Set<true>();
+
 /**
  * Convert a Vega-Lite spec (and optionally its compiled Vega view) into a
  * MAIDR-compatible schema.
@@ -119,12 +122,17 @@ export function vegaLiteToMaidr(
   // The fields a chart's left-out layers read are its own: a conversion that
   // throws partway, or one run inside another, keeps none of another's.
   const outer = [...uncalculatedFields];
+  const outerFilters = unappliedFilters.size > 0;
   uncalculatedFields.clear();
+  unappliedFilters.clear();
   try {
     return convertSpec(spec, view, options);
   } finally {
     uncalculatedFields.clear();
     outer.forEach(field => uncalculatedFields.add(field));
+    unappliedFilters.clear();
+    if (outerFilters)
+      unappliedFilters.add(true);
   }
 }
 
@@ -1127,6 +1135,7 @@ function buildMaidr(
   }
   warnUnplacedColourGroups(subplots);
   warnUncalculatedFields();
+  warnUnappliedFilters();
   warnUnoutlinedBands(subplots);
   // Instants less than a day apart are told apart by their time of day.
   const maidr: Maidr = { id, title, subplots: readTimesOfDay(subplots) };
@@ -3948,6 +3957,171 @@ function warnUncalculatedFields(): void {
   );
 }
 
+/**
+ * Say once for a chart that a filter of its could not be applied.
+ */
+function warnUnappliedFilters(): void {
+  if (unappliedFilters.size === 0)
+    return;
+  unappliedFilters.clear();
+  console.warn(
+    '[maidr/vegalite] A layer whose filter is an expression, or tests a field a transform makes, is left out, '
+    + 'or read with no data where no other layer is read: the spec was converted without a view, and only a '
+    + 'filter on a field (equal, lt, lte, gt, gte, range, oneOf, valid, and not, and, or of them) or '
+    + '`datum.field === value` is applied here. embed() and bindVegaLite() read the rows the chart draws.',
+  );
+}
+
+/** A test of one row: whether a filter keeps it. */
+type RowTest = (row: Record<string, unknown>) => boolean;
+
+/**
+ * An expression filter in the one form this applies: `datum.f === value`,
+ * as Altair writes `alt.datum.f == value`.
+ */
+const EQUALITY_EXPRESSION
+  = /^datum(?:\.([A-Z_$][\w$]*)|\[(['"])([^'"]*)\2\])\s*(===?|!==?)\s*(?:'([^']*)'|"([^"]*)"|(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)|(true|false))$/i;
+
+/**
+ * The test a filter written as an expression puts each row to, when it is
+ * a field compared with a literal.
+ *
+ * @param expression - The filter
+ * @param made - The fields transforms above it make
+ * @returns The test, or `undefined` for any other expression
+ */
+function expressionTest(expression: string, made: ReadonlySet<string>): RowTest | undefined {
+  const match = EQUALITY_EXPRESSION.exec(stripBalancedOuterParens(expression));
+  if (!match)
+    return undefined;
+  const field = match[1] ?? match[3];
+  if (!field || made.has(field))
+    return undefined;
+  const text = match[5] ?? match[6];
+  const literal: unknown = text !== undefined
+    ? text
+    : match[7] !== undefined ? Number(match[7]) : match[8]?.toLowerCase() === 'true';
+  const operator = match[4];
+  const loose = operator.length === 2;
+  // eslint-disable-next-line eqeqeq -- `==` is the expression's own operator
+  const equal = (value: unknown): boolean => (loose ? value == literal : value === literal);
+  return operator.startsWith('!') ? row => !equal(row[field]) : row => equal(row[field]);
+}
+
+/**
+ * The test a filter written as a predicate puts each row to.
+ *
+ * Applied as Vega-Lite compiles each: `equal` and `oneOf` by strict
+ * equality, `lt`, `lte`, `gt`, `gte` and `range` (bounds included, `null`
+ * open) on numbers, `valid` as not `null` and a number.
+ *
+ * @param predicate - The filter
+ * @param made - The fields transforms above it make
+ * @param parsed - The fields Vega parses before filtering (dates)
+ * @returns The test, or `undefined` for a predicate this cannot apply: on
+ * a time unit, a date, a selection, or a field a transform makes
+ */
+function predicateTest(predicate: unknown, made: ReadonlySet<string>, parsed: ReadonlySet<string>): RowTest | undefined {
+  if (typeof predicate === 'string')
+    return expressionTest(predicate, made);
+  if (typeof predicate !== 'object' || predicate === null)
+    return undefined;
+  const p = predicate as Record<string, unknown>;
+  const all = (list: unknown): RowTest[] | undefined => {
+    if (!Array.isArray(list))
+      return undefined;
+    const tests = list.map(one => predicateTest(one, made, parsed));
+    return tests.every((test): test is RowTest => test !== undefined) ? tests : undefined;
+  };
+  if ('not' in p) {
+    const test = predicateTest(p.not, made, parsed);
+    return test && (row => !test(row));
+  }
+  if ('and' in p) {
+    const tests = all(p.and);
+    return tests && (row => tests.every(test => test(row)));
+  }
+  if ('or' in p) {
+    const tests = all(p.or);
+    return tests && (row => tests.some(test => test(row)));
+  }
+  const field = p.field;
+  const keys = Object.keys(p).filter(key => key !== 'field');
+  if (typeof field !== 'string' || /[.[\]\\]/.test(field) || made.has(field) || parsed.has(field) || keys.length !== 1)
+    return undefined;
+  const value = (row: Record<string, unknown>): unknown => row[field];
+  const bound = p[keys[0]];
+  const isNumber = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+  switch (keys[0]) {
+    case 'equal':
+      return bound !== null && typeof bound === 'object' ? undefined : row => value(row) === bound;
+    case 'oneOf':
+      return Array.isArray(bound) && bound.every(one => one === null || typeof one !== 'object')
+        ? row => bound.includes(value(row))
+        : undefined;
+    case 'lt':
+      return isNumber(bound) ? row => (value(row) as number) < bound : undefined;
+    case 'lte':
+      return isNumber(bound) ? row => (value(row) as number) <= bound : undefined;
+    case 'gt':
+      return isNumber(bound) ? row => (value(row) as number) > bound : undefined;
+    case 'gte':
+      return isNumber(bound) ? row => (value(row) as number) >= bound : undefined;
+    case 'range': {
+      if (!Array.isArray(bound) || bound.length !== 2 || !bound.every(end => end === null || isNumber(end)))
+        return undefined;
+      const [low, high] = bound as Array<number | null>;
+      return row => (low === null || (value(row) as number) >= low) && (high === null || (value(row) as number) <= high);
+    }
+    case 'valid': {
+      const valid = (row: Record<string, unknown>): boolean => value(row) !== null && !Number.isNaN(Number(value(row)));
+      return typeof bound === 'boolean' ? row => valid(row) === bound : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The test a layer's filters put its inline rows to, for a spec converted
+ * without a view, which runs none of them.
+ *
+ * Called only for a layer that {@link calculatedChannelFields} finds
+ * readable, so every transform above it keeps its rows. A filter is
+ * applied where it tests a field none of them writes. A field a temporal
+ * channel reads is parsed by Vega before it is filtered, so a filter on it
+ * is not applied to the text the rows hold.
+ *
+ * @param transform - The transforms that made the layer's rows, outermost first
+ * @param encoding - The layer's encoding, merged with any parent's
+ * @returns The test, `undefined` when the layer has no filter, or `null`
+ * when a filter cannot be applied
+ */
+function rowFilter(
+  transform: readonly VegaLiteTransform[] | undefined,
+  encoding: VegaLiteEncoding,
+): RowTest | null | undefined {
+  const parsed = new Set(Object.values(encoding)
+    .filter((def): def is VegaLiteChannelDef => typeof def === 'object' && def !== null
+      && ((def as VegaLiteChannelDef).type === 'temporal' || (def as VegaLiteChannelDef).timeUnit != null))
+    .map(def => def.field)
+    .filter((field): field is string => typeof field === 'string'));
+  const made = new Set<string>();
+  const tests: RowTest[] = [];
+  for (const step of transform ?? []) {
+    if (step.filter !== undefined) {
+      const test = predicateTest(step.filter, made, parsed);
+      if (!test)
+        return null;
+      tests.push(test);
+      continue;
+    }
+    for (const field of writtenFields(step))
+      made.add(field);
+  }
+  return tests.length === 0 ? undefined : row => tests.every(test => test(row));
+}
+
 /** The layers {@link readColourGroups} made that no selector outlines. */
 const unplacedColourGroups = new WeakSet<MaidrLayer>();
 
@@ -5927,6 +6101,16 @@ function convertLayerSpec(
     untransformed.forEach(field => uncalculatedFields.add(field));
     rowsOverride = [];
   }
+  // Nor does a filter run, so the rows it removes were read: a bar the
+  // chart does not draw was announced, and the outline went to the next
+  // drawn bar (#1863). A filter this can apply to the rows is applied; one
+  // it cannot, such as an expression, leaves the layer unread as above.
+  const filter = view || untransformed.length > 0 ? undefined : rowFilter(transform, encoding);
+  if (filter === null) {
+    unappliedFilters.add(true);
+    rowsOverride = [];
+  }
+  const unread = untransformed.length > 0 || filter === null;
 
   const stepDirection = getStepDirection(spec);
 
@@ -6027,7 +6211,10 @@ function convertLayerSpec(
     // fall through to the guessing rather than being read as zeros.
     sceneUnits && { units: sceneUnits, requiredFields: requiredFields ?? columnsReadAsIs(encoding) },
   ), encoding, spec.data), encoding);
-  const rows = resolved.rows;
+  const rows = filter ? resolved.rows.filter(filter) : resolved.rows;
+  // A filter that leaves the layer no row draws nothing, and the layer is
+  // left out beside layers that draw, as with a view (#1811).
+  const filteredOut = filter !== undefined && filter !== null && rows.length === 0;
   encoding = resolved.encoding;
 
   let data: MaidrLayer['data'];
@@ -6420,7 +6607,7 @@ function convertLayerSpec(
   if (unoutlinedBand) {
     unoutlinedBands.add(layer);
   }
-  if (untransformed.length > 0) {
+  if (unread || filteredOut) {
     // No point, so nothing to outline.
     delete layer.selectors;
     untransformedLayers.add(layer);

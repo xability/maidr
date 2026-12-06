@@ -170,7 +170,9 @@ describe('a vega-lite scatter coloured by a field', () => {
     });
 
     it.each([
-      ['a filter that drops a row', { transform: [{ filter: 'datum.length > 5' }] }],
+      // A predicate, which is applied without a view; an expression is not,
+      // and leaves the layer unread (#1863).
+      ['a filter that drops a row', { transform: [{ filter: { field: 'length', gt: 5 } }] }],
       ['a sort', { transform: [{ window: [{ op: 'rank', as: 'rank' }], sort: [{ field: 'length' }] }] }],
       ['an order channel', { encoding: { ...POINTS.encoding, order: { field: 'length', type: 'quantitative' } } }],
       ['a missing position', { data: { values: [...IRIS, { species: 'setosa', length: null, width: 3 }] } }],

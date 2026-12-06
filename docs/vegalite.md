@@ -178,6 +178,8 @@ A spec converted on its own with `vegaLiteToMaidr(spec)` has no compiled view, s
 
 No transform runs on a spec converted on its own either. A layer whose channels read a field a transform writes (`calculate`, `window`, `joinaggregate`, `bin`, `timeUnit`, `stack`, `lookup`), including one the transform overwrites, or that is drawn after a transform that does not keep its rows (`aggregate`, `fold`, `flatten`, `regression`, `loess`, `density`, `pivot`, `impute`, `quantile`, `sample`), is not read, and the console says so once, rather than reading its values as 0 or as they were before the transform. It is left out where another layer of the chart is read, and otherwise kept with no points, so the chart says "No more data to display". `embed()` and `bindVegaLite()` read such a layer from the drawn chart.
 
+A `filter` is applied to such a spec's rows where it can be without Vega's expression parser: a predicate on a field (`equal`, `lt`, `lte`, `gt`, `gte`, `range`, `oneOf`, `valid`, and `not`, `and`, `or` of them) or Altair's `datum.field === value`, as Vega-Lite compiles them. A filter written as any other expression, on a field a transform writes, on a date, or on a selection is not applied, and its layer is not read, as above; the console says so once. A layer a filter leaves no row is left out beside layers that have rows.
+
 ## Code Examples
 
 ### Stable chart types
