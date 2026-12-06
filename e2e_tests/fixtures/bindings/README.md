@@ -80,6 +80,9 @@ maidr.save_html(chart, file="py-altair-bar.html")
 sed -i 's#src="https://cdn.jsdelivr.net/npm/maidr@[0-9.]*/dist/vegalite\.js"#src="../../../dist/vegalite.js"#' py-altair-bar.html
 ```
 
+then `npx eslint --fix py-altair-bar.html`, since the lint formats the
+script py-maidr writes; it changes the layout of the page, not what it runs.
+
 The dates of `py-altair-line-temporal` and `py-altair-bar-timeunit` are
 pandas timestamps with no zone, which Altair writes without one
 (`"2024-01-15T00:00:00"`) and Vega-Lite reads as local times: the reader
