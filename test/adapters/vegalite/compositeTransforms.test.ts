@@ -15,6 +15,7 @@ import type { Maidr, MaidrLayer } from '@type/grammar';
 import { vegaLiteToMaidr } from '@adapters/vegalite/converters';
 import { afterAll, describe, expect, it, jest } from '@jest/globals';
 import { TraceType } from '@type/grammar';
+import { makeView } from './fixtures/testView';
 
 const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -22,9 +23,10 @@ afterAll(() => {
   warn.mockRestore();
 });
 
-// The ranks are written in, as the window computes them: converted
-// without a view no transform runs, and a layer reading a field one makes
-// that no row holds is left out (#1854).
+// The ranks are written in, as the window computes them, and the specs are
+// converted with a view holding no table, so the rows are read from them:
+// without any view a layer reading a field a transform makes is not read
+// (#1854).
 const SCORES = [
   { league: 'East', team: 'Ash', round: 'R1', score: 10, rank: 1 },
   { league: 'East', team: 'Ash', round: 'R2', score: 5, rank: 2 },
@@ -57,7 +59,7 @@ function layersOf(maidr: Maidr): MaidrLayer[] {
  * @returns Each layer's type, panel by panel
  */
 function typesOf(spec: unknown): TraceType[] {
-  return layersOf(vegaLiteToMaidr(spec as VegaLiteSpec)).map(layer => layer.type);
+  return layersOf(vegaLiteToMaidr(spec as VegaLiteSpec, makeView({}))).map(layer => layer.type);
 }
 
 describe('vega-lite transforms above a composite child', () => {

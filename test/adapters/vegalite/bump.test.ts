@@ -408,11 +408,13 @@ describe('vega-Lite bump charts saying where first place is drawn', () => {
     expect(bumpFirstPlace(shared, viewWithY(point([3, 2, 1], [33, 100, 167])))).toBe('bottom');
   });
 
-  it('says nothing for a layer of a layered spec without a view', () => {
-    // The scale it shares also takes in its siblings' settings.
+  it('says nothing for a layer of a layered spec whose shared scale it cannot read', () => {
+    // The scale it shares also takes in its siblings' settings. A view that
+    // answers for no scale: without any view, the rank a window makes cannot
+    // be read, and the bump layer is left out (#1854).
     const shared = { ...INDEPENDENT_LAYERS, resolve: undefined, layer: [SCORES, withY({ type: 'ordinal' })] } as unknown as VegaLiteSpec;
 
-    expect(bumpFirstPlace(shared)).toBeUndefined();
+    expect(bumpFirstPlace(shared, makeView({}))).toBeUndefined();
   });
 
   it.each(FROM_THE_SPEC)('reads %s from the spec without a view', (_label, y, expected) => {

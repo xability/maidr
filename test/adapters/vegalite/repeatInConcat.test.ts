@@ -141,9 +141,7 @@ describe('a vega-lite repeat inside a concat', () => {
     // A window on the concat ranks the rows; a line over a rank is a bump
     // chart only where the ranking is seen.
     const ranked = {
-      // The ranks are written in, as the window computes them: without a
-      // view a layer reading a field no row holds is left out (#1854).
-      data: { values: [{ t: 1, team: 'x', v: 3, rank: 2 }, { t: 1, team: 'y', v: 5, rank: 1 }, { t: 2, team: 'x', v: 6, rank: 1 }, { t: 2, team: 'y', v: 4, rank: 2 }] },
+      data: { values: [{ t: 1, team: 'x', v: 3 }, { t: 1, team: 'y', v: 5 }, { t: 2, team: 'x', v: 6 }, { t: 2, team: 'y', v: 4 }] },
       repeat: { column: ['rank'] },
       spec: {
         mark: 'line',

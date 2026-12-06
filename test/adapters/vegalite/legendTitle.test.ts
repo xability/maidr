@@ -125,10 +125,8 @@ describe('a vega-lite layer coloured by a field', () => {
   });
 
   it('names a bump chart\'s competitors as its legend does', () => {
-    // The ranks are written in, as the window computes them: without a view
-    // a layer reading a field no row holds is left out (#1854).
     const layer = onlyLayer({
-      data: { values: [{ team: 'Ash', round: 'R1', score: 10, rank: 1 }, { team: 'Birch', round: 'R1', score: 8, rank: 2 }] },
+      data: { values: [{ team: 'Ash', round: 'R1', score: 10 }, { team: 'Birch', round: 'R1', score: 8 }] },
       transform: [{ window: [{ op: 'rank', as: 'rank' }], groupby: ['round'], sort: [{ field: 'score', order: 'descending' }] }],
       mark: 'line',
       encoding: {

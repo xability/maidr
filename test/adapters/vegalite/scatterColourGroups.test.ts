@@ -199,8 +199,10 @@ describe('a vega-lite scatter coloured by a field', () => {
 
       // Without a view the calculate is not run: no row holds the position,
       // so neither where the points are nor which ones Vega draws can be
-      // known from them. The layer is left out, and said to be (#1854).
-      expect(layers).toEqual([]);
+      // known from them. The layer is read with no points and no selector,
+      // and said to be (#1854).
+      expect(layers.flatMap(layer => layer.data as unknown[])).toEqual([]);
+      expect(layers.map(layer => layer.selectors)).toEqual(layers.map(() => undefined));
       expect(warn.mock.calls.filter(([message]) => String(message).includes('"long"'))).toHaveLength(1);
     });
 
