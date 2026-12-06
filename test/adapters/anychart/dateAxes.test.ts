@@ -12,9 +12,9 @@
  */
 
 import type { AnyChartInstance, AnyChartIterator, AnyChartSeries } from '@adapters/anychart/types';
-import type { BarPoint, LinePoint, MaidrLayer, ScatterPoint } from '@type/grammar';
-import { anyChartToMaidr } from '@adapters/anychart/converters';
-import { afterEach, describe, expect, it } from '@jest/globals';
+import type { BarPoint, BoxPoint, CandlestickPoint, DumbbellData, LinePoint, MaidrLayer, ScatterPoint } from '@type/grammar';
+import { anyChartToMaidr, extractRawRows } from '@adapters/anychart/converters';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { Orientation, TraceType } from '@type/grammar';
 import { FormatUtil } from '@util/format';
 import { JSDOM } from 'jsdom';
@@ -61,7 +61,19 @@ function createIterator(rows: Array<Record<string, unknown>>): AnyChartIterator 
  * @returns The chart's only layer
  */
 function layerOf(chartType: string, seriesType: string, xs: unknown[], scaleType = 'date-time'): MaidrLayer {
-  const rows = xs.map((x, i) => ({ x, value: i + 3 }));
+  return layerOfRows(chartType, seriesType, xs.map((x, i) => ({ x, value: i + 3 })), scaleType);
+}
+
+/**
+ * A drawn chart of one series of the given rows.
+ *
+ * @param chartType - What `getType()` answers
+ * @param seriesType - What the series answers
+ * @param rows - The series' rows
+ * @param scaleType - The x scale's kind
+ * @returns The chart's only layer
+ */
+function layerOfRows(chartType: string, seriesType: string, rows: Array<Record<string, unknown>>, scaleType = 'date-time'): MaidrLayer {
   const scale = { getType: () => scaleType, inverted: () => chartType === 'bar' };
   // AnyChart's accessors are methods, which fail when called off their object.
   function xScale(this: { scale?: unknown } | undefined): unknown {
@@ -173,6 +185,59 @@ describe('an anychart series on a date-time scale', () => {
       .toEqual(['1/15/2024, 10:00 AM', '1/15/2024, 11:00 AM', '1/15/2024, 9:00 AM']);
   });
 
+  it('reads the dates it can and announces a position that names none as written', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const layer = layerOf('line', 'line', [utcDays[0], 'not a date', utcDays[2]]);
+      const points = (layer.data as LinePoint[][])[0];
+
+      expect(points.map(point => point.x)).toEqual([utcDays[0], 'not a date', utcDays[2]]);
+      expect(points.map(point => written(layer, 'x', point.x))).toEqual(['1/15/2024', 'not a date', '1/17/2024']);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('name no date'), ['not a date']);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('names a box, a candle and a range by the date each is drawn at', () => {
+    // Positions as AnyChart 8.13 hands them back: `Date`s.
+    const at = utcDays.map(day => new Date(day));
+    const box = layerOfRows('box', 'box', at.map((x, i) => ({ x, lowest: 1, q1: 2, median: 3 + i, q3: 6, highest: 8 })));
+    const candles = layerOfRows('candlestick', 'candlestick', at.map((x, i) => ({ x, open: 10 + i, high: 14 + i, low: 9 + i, close: 12 + i })));
+    const range = layerOfRows('column', 'range-column', at.map((x, i) => ({ x, low: i + 1, high: i + 4 })));
+
+    expect(box.type).toBe(TraceType.BOX);
+    expect((box.data as BoxPoint[]).map(point => point.z)).toEqual(['1/15/2024', '1/16/2024', '1/17/2024']);
+    expect(candles.type).toBe(TraceType.CANDLESTICK);
+    expect((candles.data as CandlestickPoint[]).map(point => point.value)).toEqual(['1/15/2024', '1/16/2024', '1/17/2024']);
+    expect(range.type).toBe(TraceType.DUMBBELL);
+    expect((range.data as DumbbellData).points.map(point => point.x)).toEqual(['1/15/2024', '1/16/2024', '1/17/2024']);
+  });
+
+  it('names a candle\'s time of day when the candles are less than a day apart', () => {
+    const candles = layerOfRows('candlestick', 'candlestick', utcHours.map(x => ({ x, open: 10, high: 14, low: 9, close: 12 })));
+
+    expect((candles.data as CandlestickPoint[]).map(point => point.value))
+      .toEqual(['1/15/2024, 9:00 AM', '1/15/2024, 10:00 AM', '1/15/2024, 11:00 AM']);
+  });
+
+  it('leaves the positions of a series it reads in no dates as AnyChart gave them', () => {
+    const rows = [{ x: '2024-01-15T00:00:00Z', value: 4 }];
+    const scale = { getType: () => 'date-time' };
+    const series = (seriesType: string): AnyChartSeries => ({
+      id: () => 0,
+      name: () => seriesType,
+      seriesType: () => seriesType,
+      getIterator: () => createIterator(rows),
+      getPoint: () => ({ get: () => undefined, getIndex: () => 0, exists: () => false }),
+      getStat: () => undefined,
+      xScale: () => scale,
+    } as AnyChartSeries);
+
+    expect(extractRawRows(series('stick'))[0].x).toBe('2024-01-15T00:00:00Z');
+    expect(extractRawRows(series('line'))[0].x).toBe(utcDays[0]);
+  });
+
   it('leaves a chart on an ordinal scale as it was', () => {
     const layer = layerOf('column', 'column', ['2024-01-15', '2024-01-16'], 'ordinal');
 
@@ -198,6 +263,21 @@ describe('the zone an anychart chart draws its dates in', () => {
 
     expect(layer.axes?.x?.format?.dateOptions?.timeZone).toBe('Etc/GMT+5');
     expect(written(layer, 'x', utcHours[0])).toBe('1/15/2024, 4:00 AM');
+  });
+
+  it.each<[number, string, string]>([
+    // 540 minutes ahead of UTC: 09:00 UTC is drawn at 18:00.
+    [-540, 'Etc/GMT-9', '1/15/2024, 6:00 PM'],
+    // 330 minutes ahead, which no Etc zone names: 09:00 UTC is drawn at 14:30.
+    [-330, '+05:30', '1/15/2024, 2:30 PM'],
+    // 210 minutes behind: 09:00 UTC is drawn at 05:30.
+    [210, '-03:30', '1/15/2024, 5:30 AM'],
+  ])('names an outputTimezone(%i) zone as %s', (offset, zone, first) => {
+    pageFormat({ outputTimezone: () => offset });
+    const layer = layerOf('line', 'line', utcHours);
+
+    expect(layer.axes?.x?.format?.dateOptions?.timeZone).toBe(zone);
+    expect(written(layer, 'x', utcHours[0])).toBe(first);
   });
 
   it('reads a chart set to the reader\'s own offset as the reader\'s own days and hours', () => {

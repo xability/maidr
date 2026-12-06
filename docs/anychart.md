@@ -163,7 +163,7 @@ These may change without a deprecation period; see [Trace type stability](SCHEMA
 
 ### Dates
 
-A line, step, area, scatter, column or bar chart on `anychart.scales.dateTime()` is announced in dates, in the zone AnyChart draws its ticks in: "1/15/2024", or "1/15/2024, 9:00 AM" when two points are less than a day apart. That zone is UTC unless the page sets `anychart.format.outputTimezone()`, whose offset is read when the chart is bound. The positions may be given as milliseconds, as `Date`s or as date strings; a string is read by the page's `anychart.format.parseDateTime`, as AnyChart reads it. A chart on the default ordinal scale names its categories as written.
+A line, step, area, scatter, column or bar chart on `anychart.scales.dateTime()` is announced in dates, in the zone AnyChart draws its ticks in: "1/15/2024", or "1/15/2024, 9:00 AM" when two points are less than a day apart. A box, a candlestick or a range column on such a scale is named by the same date, written out ("1/15/2024"). That zone is UTC unless the page sets `anychart.format.outputTimezone()`. The positions may be given as milliseconds, as `Date`s or as date strings; a string is read by the page's `anychart.format.parseDateTime`, as AnyChart reads it, so it follows `anychart.format.inputDateTimeFormat()`. Both settings are read when the chart is bound; one changed after binding is not followed. A chart on the default ordinal scale names its categories as written.
 
 ## Code Examples
 

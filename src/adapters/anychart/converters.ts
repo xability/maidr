@@ -67,7 +67,7 @@ import type {
 } from './types';
 import { isAngle, pieGeometry } from '@adapters/shared/pieGeometry';
 import { nextId } from '@adapters/shared/selectorUtil';
-import { readTimesOfDay } from '@adapters/shared/timeOfDay';
+import { readTimesOfDay, timeOfDayOptions } from '@adapters/shared/timeOfDay';
 import { readDeclarationSlot, resolveFieldRef, warnUnresolvedRef, warnWrongConstruct } from '@adapters/shared/traceDeclaration';
 import { Orientation, TraceType } from '@type/grammar';
 
@@ -373,9 +373,50 @@ export function extractRawRows(
 ): Array<Record<string, unknown>> {
   const iterator: AnyChartIterator | undefined = resolveIterator(series);
   const rows = iterator ? readRows(iterator) : [];
-  if (isDateTimeScale(series))
+  if (readsDatedPositions(series))
     rows.forEach(readInstantX);
   return rows;
+}
+
+/**
+ * The series types whose layers are read in dates on a date-time scale (see
+ * `withDateTimeAxis` and `withDateNames`). Any other series on one keeps the
+ * `x` AnyChart handed back.
+ */
+const DATED_SERIES_TYPES: ReadonlySet<string> = new Set([
+  'line',
+  'spline',
+  'step-line',
+  'area',
+  'spline-area',
+  'step-area',
+  'column',
+  'bar',
+  'marker',
+  'scatter',
+  'bubble',
+  'range-column',
+  'range-bar',
+  'box',
+  'candlestick',
+  'ohlc',
+]);
+
+/**
+ * Whether a series' positions are read as instants: it is drawn against a
+ * date-time scale, and its layer is announced in dates.
+ *
+ * @param series - The series
+ * @returns True when each row's `x` is to be read as an instant
+ */
+function readsDatedPositions(series: AnyChartSeries): boolean {
+  let type: string;
+  try {
+    type = String(series.seriesType()).toLowerCase().replace(/[_\s]/g, '-');
+  } catch {
+    return false;
+  }
+  return DATED_SERIES_TYPES.has(type) && isDateTimeScale(series);
 }
 
 /**
@@ -8190,42 +8231,107 @@ const DATED_LAYER_TYPES: ReadonlySet<string> = new Set<string>([
  * its ticks in.
  *
  * The rows already hold instants ({@link readInstantX}). A bar keeps its
- * category as text, so its positions are made numbers again here. A layer one
- * of whose positions is no instant is left as it was.
+ * category as text, so its positions are made numbers again here. A layer
+ * none of whose positions is an instant is left as it was.
  *
  * @param layer - The layer as it was built
  * @returns The layer, read in dates
  */
 function withDateTimeAxis(layer: MaidrLayer): MaidrLayer {
-  if (!DATED_LAYER_TYPES.has(layer.type))
-    return layer;
-  const key = layer.orientation === Orientation.HORIZONTAL ? 'y' : 'x';
   const timeZone = drawnTimeZone();
   if (timeZone === undefined)
     return layer;
+  if (!DATED_LAYER_TYPES.has(layer.type))
+    return withDateNames(layer, timeZone);
+  const key = layer.orientation === Orientation.HORIZONTAL ? 'y' : 'x';
 
-  let dated = true;
+  let read = 0;
+  const unread: unknown[] = [];
   const instant = (point: unknown): unknown => {
     if (point === null || typeof point !== 'object' || Array.isArray(point))
       return point;
     const value = (point as Record<string, unknown>)[key];
     const time = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
     if (typeof time !== 'number' || !Number.isFinite(time)) {
-      dated = false;
+      unread.push(value);
       return point;
     }
+    read++;
     return { ...point, [key]: time };
   };
   const data = (layer.data as unknown[]).map(entry =>
     Array.isArray(entry) ? entry.map(instant) : instant(entry));
-  if (!dated)
+  if (read === 0)
     return layer;
+  // A position that names no instant is still announced, as written: the
+  // date format hands back what it cannot read as a date.
+  if (unread.length > 0) {
+    console.warn(
+      `[maidr/anychart] ${unread.length} position(s) on the date-time scale name no date `
+      + `and are announced as written:`,
+      unread.slice(0, 3),
+    );
+  }
 
   return {
     ...layer,
     data,
     axes: { ...layer.axes, [key]: { ...layer.axes?.[key], format: { type: 'date', dateOptions: { timeZone } } } },
   } as MaidrLayer;
+}
+
+/**
+ * A box, candle or range layer drawn against a date-time x scale, with each
+ * position written as the date it is drawn at.
+ *
+ * These layers name a position in text (a box's `z`, a candle's `value`) or
+ * hand it to no date format, so the date is written here, in the zone AnyChart
+ * draws its ticks in and with the time of day where two positions are less
+ * than a day apart, as the date format writes it on the other layers. Read as
+ * it was kept, a position was a bare number on AnyChart 9 and a `Date`'s
+ * `toString()` on 8.13, the evening before west of Greenwich.
+ *
+ * @param layer - The layer as it was built
+ * @param timeZone - The zone the chart draws its dates in
+ * @returns The layer, its positions named as dates; any other layer as it was
+ */
+function withDateNames(layer: MaidrLayer, timeZone: string): MaidrLayer {
+  let points: Array<Record<string, unknown>>;
+  let key: string;
+  switch (layer.type) {
+    case TraceType.BOX:
+      points = layer.data as unknown as Array<Record<string, unknown>>;
+      key = 'z';
+      break;
+    case TraceType.CANDLESTICK:
+      points = layer.data as unknown as Array<Record<string, unknown>>;
+      key = 'value';
+      break;
+    case TraceType.DUMBBELL:
+      points = (layer.data as unknown as { points: Array<Record<string, unknown>> }).points;
+      key = 'x';
+      break;
+    default:
+      return layer;
+  }
+
+  const instantOf = (value: unknown): number => {
+    const time = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+    return typeof time === 'number' && Number.isFinite(time) ? time : Number.NaN;
+  };
+  const times = points.map(point => instantOf(point[key])).filter(Number.isFinite);
+  if (times.length === 0)
+    return layer;
+  const clock = new Intl.DateTimeFormat('en-US', { ...timeOfDayOptions(times), timeZone });
+  const named = points.map((point) => {
+    const time = instantOf(point[key]);
+    return Number.isFinite(time) ? { ...point, [key]: clock.format(new Date(time)) } : point;
+  });
+
+  const data = layer.type === TraceType.DUMBBELL
+    ? { ...(layer.data as object), points: named }
+    : named;
+  return { ...layer, data } as MaidrLayer;
 }
 
 /**
