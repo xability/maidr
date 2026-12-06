@@ -218,11 +218,17 @@ describe('a vega-lite pair outside a facet whose marks draw no item', () => {
     [mark('rule', 'layer_0_marks', []), mark('symbol', 'layer_1_marks', [])],
   );
 
-  it.each([['not yet run', notRun], ['run', run]])('reads the pair from its data, as before, in a view %s', (_stage, view) => {
-    const [[chart]] = vegaLiteToMaidr(spec as unknown as VegaLiteSpec, view).subplots;
+  it('reads the pair from its data in a view not yet run', () => {
+    const [[chart]] = vegaLiteToMaidr(spec as unknown as VegaLiteSpec, notRun).subplots;
 
-    // Marks that draw no item outside a facet give the pair no rows, as
-    // those of a view not yet run do, so it is not left out.
+    // No mark is drawn yet, so nothing says the filter left it none.
     expect(read(chart)).toEqual([[TraceType.LOLLIPOP, [10, 30, 20]]]);
+  });
+
+  it('leaves the pair out in a view run, as in a facet\'s panel', () => {
+    const [[chart]] = vegaLiteToMaidr(spec as unknown as VegaLiteSpec, run).subplots;
+
+    // Before: the lollipop of every row, which the page does not draw.
+    expect(read(chart)).toEqual([]);
   });
 });

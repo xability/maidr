@@ -1,0 +1,118 @@
+/**
+ * A layer that a filter leaves nothing to draw is not read, outside a facet
+ * as in one.
+ *
+ * A lollipop drawn over bars only for the bar a reader selects is a `rule`
+ * and a `point` layer behind a filter on the selection: until something is
+ * selected, both are drawn with no item. Outside a facet, marks drawn with no
+ * item gave no rows, and the layers were read from their data, which the
+ * filter had not touched: the chart was announced as bars and a lollipop of
+ * every row, a lollipop the page does not draw, with nothing outlined on it.
+ * A facet's panel already left such a layer out.
+ *
+ * The views below imitate what vega-lite 6.5.0 compiles: the marks of each
+ * layer are in the scenegraph, the filtered ones with no item, and the
+ * guessed `data_0` holds every row.
+ */
+import type { VegaLiteSpec, VegaView } from '@adapters/vegalite/types';
+import type { Maidr } from '@type/grammar';
+import { vegaLiteToMaidr } from '@adapters/vegalite/converters';
+import { describe, expect, it } from '@jest/globals';
+
+const ROWS = [
+  { a: 'Mon', b: 3, c: 30 },
+  { a: 'Tue', b: 5, c: 20 },
+  { a: 'Wed', b: 4, c: 25 },
+];
+
+const DAY = { field: 'a', type: 'ordinal' };
+const PICKED = [{ filter: { param: 'pick', empty: false } }];
+
+/** Bars of `b`, and a lollipop of `c` drawn for the picked bar alone. */
+const LAYERS = [
+  { mark: 'bar', params: [{ name: 'pick', select: { type: 'point', fields: ['a'] } }] },
+  { transform: PICKED, mark: 'rule', encoding: { y: { field: 'c', type: 'quantitative' }, y2: { datum: 0 } } },
+  { transform: PICKED, mark: { type: 'point', filled: true }, encoding: { y: { field: 'c', type: 'quantitative' } } },
+];
+
+/**
+ * A drawn mark, one item per row.
+ * @param marktype - What it draws
+ * @param name - Its name
+ * @param rows - The rows its items are drawn from
+ * @returns The mark
+ */
+function mark(marktype: string, name: string, rows: Array<Record<string, unknown>>): Record<string, unknown> {
+  return { marktype, name, items: rows.map(datum => ({ datum })) };
+}
+
+/**
+ * A compiled view whose bars are drawn and whose lollipop is not.
+ * @param prefix - What the layers' names begin with: `''` at the top level, `concat_0_` in a concat
+ * @param picked - The rows the lollipop is drawn for
+ * @returns The view
+ */
+function view(prefix: string, picked: Array<Record<string, unknown>> = []): VegaView {
+  const marks = [
+    mark('rect', `${prefix}layer_0_marks`, ROWS),
+    mark('rule', `${prefix}layer_1_marks`, picked),
+    mark('symbol', `${prefix}layer_2_marks`, picked),
+  ];
+  const datasets: Record<string, unknown[]> = {
+    data_0: ROWS,
+    ...Object.fromEntries(marks.map(drawn => [drawn.name, drawn.items])),
+  };
+  const root = { marktype: 'group', name: 'root', items: [{ items: [{ marktype: 'group', name: `${prefix}group`, items: [{ items: marks }] }] }] };
+  return {
+    data: (name: string) => {
+      if (!datasets[name])
+        throw new Error(`no dataset ${name}`);
+      return datasets[name];
+    },
+    container: () => null,
+    runAsync: async (): Promise<unknown> => undefined,
+    scale: () => undefined,
+    scenegraph: () => ({ root }),
+  } as unknown as VegaView;
+}
+
+/**
+ * The types of the first panel's layers.
+ * @param maidr - The converted chart
+ * @returns The types
+ */
+function types(maidr: Maidr): string[] {
+  return maidr.subplots[0][0].layers.map(layer => layer.type);
+}
+
+describe('layers a filter leaves nothing to draw', () => {
+  const spec = { data: { values: ROWS }, encoding: { x: DAY, y: { field: 'b', type: 'quantitative' } }, layer: LAYERS };
+
+  it('are not read at the top level', () => {
+    const maidr = vegaLiteToMaidr(spec as VegaLiteSpec, view(''));
+
+    // Before: ['bar', 'lollipop'], the lollipop of every row's `c`.
+    expect(types(maidr)).toEqual(['bar']);
+    expect(maidr.subplots[0][0].layers[0].data).toEqual([{ x: 'Mon', y: 3 }, { x: 'Tue', y: 5 }, { x: 'Wed', y: 4 }]);
+  });
+
+  it('are not read in a concat child', () => {
+    const { data, ...child } = spec;
+    const maidr = vegaLiteToMaidr({ data, hconcat: [child] } as VegaLiteSpec, view('concat_0_'));
+
+    expect(types(maidr)).toEqual(['bar']);
+  });
+
+  it('are read once they draw something', () => {
+    const maidr = vegaLiteToMaidr(spec as VegaLiteSpec, view('', [ROWS[1]]));
+
+    expect(types(maidr)).toEqual(['bar', 'lollipop']);
+    expect(maidr.subplots[0][0].layers[1].data).toEqual([{ x: 'Tue', y: 20 }]);
+  });
+
+  it('are read from their data without a view', () => {
+    const maidr = vegaLiteToMaidr(spec as VegaLiteSpec);
+
+    expect(types(maidr)).toEqual(['bar', 'lollipop']);
+  });
+});
