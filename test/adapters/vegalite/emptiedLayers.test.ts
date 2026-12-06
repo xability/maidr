@@ -165,6 +165,31 @@ describe('layers a filter leaves nothing to draw', () => {
     expect(layersOf(vegaLiteToMaidr(unit as VegaLiteSpec, single('marks')))).toEqual([['bar', []]]);
   });
 
+  it('leave a pointed line read where its path is drawn', () => {
+    // A line with points is drawn as its path, `layer_0_marks`, and its
+    // points; no mark is named `marks`.
+    const line = { data: { values: ROWS }, mark: { type: 'line', point: true }, encoding: { x: DAY, y: { field: 'b', type: 'quantitative' } } };
+    const root = { marktype: 'group', name: 'root', items: [{ items: [mark('line', 'layer_0_marks', ROWS), mark('symbol', 'layer_1_marks', ROWS)] }] };
+    const drawnView = { ...single('unused'), data: () => {
+      throw new Error('no dataset');
+    }, scenegraph: () => ({ root }) } as unknown as VegaView;
+
+    const [[chart]] = vegaLiteToMaidr(line as VegaLiteSpec, drawnView).subplots;
+
+    expect(chart.layers.map(layer => layer.type)).toEqual(['line']);
+    expect((chart.layers[0].data as Array<Array<{ y: number }>>)[0].map(point => point.y)).toEqual([3, 5, 4]);
+  });
+
+  it('are read from their data in a view not yet run, which draws no mark', () => {
+    const notRun = { ...single('unused'), data: () => {
+      throw new Error('no dataset');
+    }, scenegraph: () => ({ root: { marktype: 'group', name: 'root', items: [] } }) } as unknown as VegaView;
+    const unit = { data: { values: ROWS }, mark: 'bar', encoding: { x: DAY, y: { field: 'b', type: 'quantitative' } } };
+
+    expect(layersOf(vegaLiteToMaidr(unit as VegaLiteSpec, notRun))).toEqual([['bar', [{ x: 'Mon', y: 3 }, { x: 'Tue', y: 5 }, { x: 'Wed', y: 4 }]]]);
+    expect(types(vegaLiteToMaidr(spec as VegaLiteSpec, notRun))).toEqual(['bar', 'lollipop']);
+  });
+
   it('are read once they draw something', () => {
     const maidr = vegaLiteToMaidr(spec as VegaLiteSpec, view('', [ROWS[1]]));
 

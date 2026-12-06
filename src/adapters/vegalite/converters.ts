@@ -194,10 +194,15 @@ export function vegaLiteToMaidr(
   // Single view. One drawn with a path overlay is a layer of it, named as
   // the top level is, its path keeping the view's name (`markViews`). One
   // whose marks are drawn with no item, every row filtered out, is read as
-  // the empty layer it is drawn as, not from its data.
-  const drawsNothing = view !== undefined
-    && markViews(spec, name).some(unit => drawnMarkRows(view, unit, { view: name, scopes: [name], path: [] })?.length === 0);
-  const layer = convertLayerSpec(spec, 0, view, undefined, false, domOrder, { view: name, scopes: unitScopes(name, '', []) }, drawsNothing ? [] : undefined);
+  // the empty layer it is drawn as, not from its data. Its marks are those
+  // of whichever of its names is drawn: every one drawn must be empty.
+  const drawn = view === undefined
+    ? []
+    : markViews(spec, name)
+        .map(unit => drawnMarkRows(view, unit, { view: name, scopes: [name], path: [] }))
+        .filter((rows): rows is Record<string, unknown>[] => rows !== undefined);
+  const unitDrawsNothing = drawn.length > 0 && drawn.every(rows => rows.length === 0);
+  const layer = convertLayerSpec(spec, 0, view, undefined, false, domOrder, { view: name, scopes: unitScopes(name, '', []) }, unitDrawsNothing ? [] : undefined);
   if (!layer) {
     return buildMaidr(id, title, subtitle, caption, [[{ layers: [] }]]);
   }
