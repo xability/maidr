@@ -496,7 +496,9 @@ export function ridgeSelectors(places: readonly number[], chartId?: string, pane
  * every segment at once. The segments come in the order the `<Bar>`s are
  * declared, which is the order they are stacked from the base: lowest value
  * first, whichever way the axis runs. A segment of no height draws no
- * rectangle, and is not one of the boxes. Measured on Recharts 3.8.1.
+ * rectangle and, in Recharts 3.8.1, no group either, which moves the later
+ * rectangles of that segment one place on; {@link boxenSegmentBoxSelectors}
+ * names such a boxen.
  *
  * @param className - The class name every segment `<Bar>` carries
  * @param places - Each distribution's place in the chart's data, from 0
@@ -515,6 +517,42 @@ export function boxenBoxSelectors(
     chartId,
     panelScope,
   )]);
+}
+
+/**
+ * One row per distribution of a boxen drawn as stacked `<Bar>`s, naming each
+ * of its boxes in its own segment: the rectangle the segment `<Bar>` draws at
+ * the distribution's place in the chart's data, or `null` for a box that is
+ * not named.
+ *
+ * {@link boxenBoxSelectors} names a distribution's rectangle in every
+ * segment at once, which is right only where every segment draws one
+ * rectangle per row. A segment of no height draws none in Recharts 3, so a
+ * boxen with one names its boxes segment by segment, and leaves out those it
+ * cannot place.
+ *
+ * @param className - The class name every segment `<Bar>` carries
+ * @param places - Each distribution's place in the chart's data, from 0
+ * @param named - For each distribution, whether each segment's box is named
+ * @param chartId - When set, scopes the selectors to the chart's article
+ * @param panelScope - When set, additionally scopes them to one panel
+ * @returns One row per distribution, a selector or `null` per segment
+ */
+export function boxenSegmentBoxSelectors(
+  className: string,
+  places: readonly number[],
+  named: readonly (readonly boolean[])[],
+  chartId?: string,
+  panelScope?: string,
+): (string | null)[][] {
+  const segment = `g.${cssEscape(className)}`;
+  return places.map((place, row) => named[row].map((one, index) => one
+    ? scoped(
+        `${nthOfGroup(segment, index)} ${BAR_WRAPPER_CLASS}:nth-child(${place + 1}) .recharts-rectangle`,
+        chartId,
+        panelScope,
+      )
+    : null));
 }
 
 /**

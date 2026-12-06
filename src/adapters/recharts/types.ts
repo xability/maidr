@@ -693,10 +693,10 @@ export interface BoxenLadderConfig {
    * A class name every segment `<Bar>` of the ladder carries, and the
    * transparent base does not. With it, each stop outlines the box it is
    * read off: the segments' rectangles at a distribution's place, stacked
-   * from the base, are its boxes, lowest value first. Where any distribution
+   * from the base, are its boxes, lowest value first. Where a distribution
    * has two ladder positions of one value, a segment has no height and
-   * Recharts draws no rectangle for it, so no box is outlined, with a
-   * warning.
+   * Recharts may draw no rectangle for it; that box, and the later
+   * distributions' boxes in the same segment, are left out, with a warning.
    *
    * Without it no selector is generated, and a chart that wants a highlight
    * passes one as `selectorOverride`. A `selectorOverride` wins over it.

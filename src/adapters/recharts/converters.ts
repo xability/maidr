@@ -67,7 +67,7 @@ import { cssEscape } from '@adapters/shared/selectorUtil';
 import { readTimesOfDay } from '@adapters/shared/timeOfDay';
 import { resolveFieldRef, validateDeclaration } from '@adapters/shared/traceDeclaration';
 import { Orientation, TraceType } from '@type/grammar';
-import { boxenBoxSelectors, boxenOutlierSelectors, getPanelClassSelector, getRechartsSelector, reversedBarSelectors, ridgeSelectors, seriesDotSelectors } from './selectors';
+import { boxenBoxSelectors, boxenOutlierSelectors, boxenSegmentBoxSelectors, getPanelClassSelector, getRechartsSelector, reversedBarSelectors, ridgeSelectors, seriesDotSelectors } from './selectors';
 
 /**
  * What a layer carries when its marks run opposite to its payload.
@@ -1567,7 +1567,8 @@ function groupIntoHexbinRows(bins: HexbinBin[]): HexbinBin[][] {
  * distribution's row of the selector grid names its rectangles, so each stop
  * outlines its own box (see `boxenBoxSelectors`); the row is the
  * distribution's place in the data, which is its place in the chart's.
- * Where a segment has no height, nothing is named, with a warning.
+ * Where a segment has no height, the boxes that cannot be found by their
+ * place are left out, with a warning (see `nameableBoxes`).
  * Otherwise no selector is generated, and a chart that wants a highlight
  * passes one as `selectorOverride`.
  */
@@ -1621,20 +1622,6 @@ function buildBoxenLayer(
   }
 
   const resolved = orientation ?? Orientation.VERTICAL;
-  // A segment of no height is drawn as no element by Recharts 3 and as an
-  // empty one by Recharts 2, so where one is, the boxes after it in its
-  // `<Bar>` cannot be named by their place: named anyway, a distribution
-  // took the next one's box there. No outline is better than another
-  // distribution's.
-  const flat = boxClassName === undefined || selectorOverride !== undefined
-    ? undefined
-    : points.find(point => hasFlatSegment(point));
-  if (flat !== undefined) {
-    console.warn(
-      `[MAIDR Recharts] boxen: "${flat.z}" has two ladder positions of one value, so one of its segments has no height, `
-      + 'and Recharts draws no box there to name. The boxes are not outlined.',
-    );
-  }
 
   return {
     id: '0',
@@ -1642,9 +1629,7 @@ function buildBoxenLayer(
     selectors: selectorOverride
       ?? (boxClassName === undefined
         ? getRechartsSelector(chartType, undefined, chartId, panelScope)
-        : flat !== undefined
-          ? undefined
-          : boxenSelectors(boxClassName, outlierClassName, data, places, [lowerOutliersKey, upperOutliersKey], chartId, panelScope)),
+        : boxenSelectors(boxClassName, outlierClassName, data, points, places, [lowerOutliersKey, upperOutliersKey], chartId, panelScope)),
     orientation: resolved,
     axes: barAxes(xLabel, yLabel, resolved === Orientation.HORIZONTAL),
     data: points,
@@ -1652,20 +1637,53 @@ function buildBoxenLayer(
 }
 
 /**
- * Whether a distribution's ladder has two neighbouring positions of one
- * value, which stacked bars draw as a segment of no height.
+ * A distribution's ladder positions, from the deepest lower quantile up
+ * through the median to the deepest upper one: the edges of its boxes, in
+ * the order the segments stack them.
  *
  * @param point - One distribution
- * @returns True when a segment between its positions has no height
+ * @returns Its positions, lowest first
  */
-function hasFlatSegment(point: BoxenPoint): boolean {
+function ladderPositions(point: BoxenPoint): number[] {
   const outward = [...point.levels].sort((a, b) => a.p - b.p);
-  const positions = [
+  return [
     ...outward.map(level => level.lo),
     point.median,
     ...[...outward].reverse().map(level => level.hi),
   ];
-  return positions.some((value, index) => index > 0 && value === positions[index - 1]);
+}
+
+/**
+ * Which of a boxen's boxes can be named by their place among each segment's
+ * rectangles: one row per distribution, one entry per segment.
+ *
+ * Where two neighbouring positions of a ladder share a value, the segment
+ * between them has no height. Recharts 3 draws no element for it, and
+ * Recharts 2 an empty one, so the rectangles after it in that segment sit
+ * one place earlier in the one and not in the other. Named by place, a
+ * distribution took the next one's box there. So the segment of no height
+ * is not named, and neither is any later distribution's box in the same
+ * segment; every other box is at its place in both. A distribution left a
+ * box short is outlined by one of its own boxes at every stop.
+ *
+ * @param points - The distributions kept
+ * @returns The rows, or null when the segments cannot be told apart: the
+ *   ladders are of different depths, or a distribution has no box left
+ */
+function nameableBoxes(points: BoxenPoint[]): boolean[][] | null {
+  const ladders = points.map(ladderPositions);
+  const segments = ladders[0].length - 1;
+  if (ladders.some(ladder => ladder.length - 1 !== segments)) {
+    return null;
+  }
+  const flatBefore = Array.from({ length: segments }, () => false);
+  const rows = ladders.map(ladder => Array.from({ length: segments }, (_, segment) => {
+    const flat = ladder[segment + 1] === ladder[segment];
+    const named = !flat && !flatBefore[segment];
+    flatBefore[segment] ||= flat;
+    return named;
+  }));
+  return rows.some(row => !row.includes(true)) ? null : rows;
 }
 
 /**
@@ -1677,9 +1695,14 @@ function hasFlatSegment(point: BoxenPoint): boolean {
  * The points are counted row by row as the builder reads the outliers, so
  * a row's run of them starts past every point the rows before it list.
  *
+ * Where a segment has no height, each box is named in its own segment and
+ * those that cannot be found by place are left out ({@link nameableBoxes}),
+ * with a warning. Where nothing can be named, the boxen has no selector.
+ *
  * @param boxClassName - The class name every segment `<Bar>` carries
  * @param outlierClassName - The class name the outliers' `<Scatter>` carries, if any
  * @param data - The chart's rows
+ * @param points - The distributions kept
  * @param places - Each distribution's place in them
  * @param outlierKeys - The keys of the lower and the upper outliers
  * @param chartId - When set, scopes the selectors to the chart's article
@@ -1690,12 +1713,29 @@ function boxenSelectors(
   boxClassName: string,
   outlierClassName: string | undefined,
   data: Record<string, unknown>[],
+  points: BoxenPoint[],
   places: number[],
   outlierKeys: (string | undefined)[],
   chartId?: string,
   panelScope?: string,
-): (string | null)[][] | BoxenBoxesSelector[] {
-  const boxes = boxenBoxSelectors(boxClassName, places, chartId, panelScope);
+): (string | null)[][] | BoxenBoxesSelector[] | undefined {
+  const flat = points.filter(point => ladderPositions(point).some((value, index, all) => index > 0 && value === all[index - 1]));
+  let boxes: (string | null)[][] = boxenBoxSelectors(boxClassName, places, chartId, panelScope);
+  if (flat.length > 0) {
+    const named = nameableBoxes(points);
+    const names = flat.map(point => `"${point.z}"`).join(', ');
+    console.warn(
+      `[MAIDR Recharts] boxen: ${names} ${flat.length === 1 ? 'has' : 'have'} two ladder positions of one value, `
+      + `so a segment has no height and Recharts may draw no rectangle for it. ${
+        named === null
+          ? 'The boxes are not outlined.'
+          : 'Those distributions, and any after them in that segment, are outlined by one of their boxes at every position.'}`,
+    );
+    if (named === null) {
+      return undefined;
+    }
+    boxes = boxenSegmentBoxSelectors(boxClassName, places, named, chartId, panelScope);
+  }
   if (outlierClassName === undefined) {
     return boxes;
   }
