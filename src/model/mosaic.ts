@@ -1,7 +1,7 @@
 import type { MaidrLayer, MosaicPoint } from '@type/grammar';
 import type { DescriptionState, TextState } from '@type/state';
 import { Orientation } from '@type/grammar';
-import { fixedText, listSeparator } from '@util/format';
+import { listSeparator, percentText } from '@util/format';
 import { t } from '@util/i18n';
 import { SegmentedTrace } from './segmented';
 
@@ -18,7 +18,7 @@ const MAX_LISTED_SHARES = 6;
  * @returns The percentage, as text
  */
 function asPercent(fraction: number): string {
-  return `${fixedText(fraction * 100, 1)}%`;
+  return percentText(fraction * 100, 1);
 }
 
 /**

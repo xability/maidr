@@ -237,7 +237,7 @@ describe('shares and lists', () => {
 
     expect(share()).toBe('12.5%');
     setLocale('de');
-    expect(share()).toBe('12,5%');
+    expect(share()).toBe('12,5\u00A0%');
   });
 
   test('several values at one place are read as a list the reader can split', () => {
@@ -373,6 +373,6 @@ describe('a list of shares', () => {
 
     expect(shares()).toBe('First 12.5%, Second 87.5%');
     setLocale('de');
-    expect(shares()).toBe('First 12,5%; Second 87,5%');
+    expect(shares()).toBe('First 12,5\u00A0%; Second 87,5\u00A0%');
   });
 });

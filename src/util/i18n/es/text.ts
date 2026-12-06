@@ -61,7 +61,7 @@ export const text = {
   'text.outliersForOne': '{section} de {label}: {values}',
   'text.outliersForMany': '{section} de {label}: {values}',
   'text.terseNoOutliers': '{value}, sin {section}',
-  'text.terseOutliers': '{value}, {count} {section} {values}',
+  'text.terseOutliers': '{value}; {count} {section} {values}',
 
   // Facts announced after the point's own value: its share of a stack, and
   // the uncertainty drawn around it.
@@ -157,6 +157,6 @@ export const text = {
   'text.noMaximumValue': 'No hay un valor máximo al que ir en esta capa',
   'text.noExtrema': 'No hay valores extremos a los que ir en esta capa',
   'text.unavailableBecause': '{message}: {reason}',
-  'text.pointPosition': '{point}, {position} de {total}',
+  'text.pointPosition': '{point}; {position} de {total}',
   'text.noObjectList': 'Esta capa no tiene lista de objetos. Recórrela con las flechas.',
 } satisfies Partial<Record<MessageKey, string>>;

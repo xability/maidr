@@ -10,6 +10,7 @@ import type { Command } from './command';
 import { focusedSubplotTitle } from '@model/plot';
 import { Scope } from '@type/event';
 import { TraceType } from '@type/grammar';
+import { percentText } from '@util/format';
 import { t } from '@util/i18n';
 
 /**
@@ -934,7 +935,7 @@ export class AnnouncePositionCommand extends AnnounceCommand {
    */
   private announceTreePosition(position: NonNullable<NonEmptyTraceState['treePosition']>): void {
     const { index, count, level, levels, parent } = position;
-    const percent = (at: number, of: number): string => `${of > 1 ? Math.round((at / (of - 1)) * 100) : 0}%`;
+    const percent = (at: number, of: number): string => percentText(of > 1 ? Math.round((at / (of - 1)) * 100) : 0, 0);
 
     if (this.textService.isTerse() || this.textService.isOff()) {
       this.answer(levels > 1
@@ -1055,7 +1056,7 @@ export class AnnouncePositionCommand extends AnnounceCommand {
 
     if (this.textService.isTerse() || this.textService.isOff()) {
       const percent = cols > 1 ? Math.round((x / (cols - 1)) * 100) : 0;
-      this.answer(`${percent}%`);
+      this.answer(percentText(percent, 0));
     } else {
       this.answer(t('text.positionIs', { position, total }));
     }
@@ -1071,7 +1072,7 @@ export class AnnouncePositionCommand extends AnnounceCommand {
     if (this.textService.isTerse() || this.textService.isOff()) {
       const colPercent = cols > 1 ? Math.round((x / (cols - 1)) * 100) : 0;
       const rowPercent = rows > 1 ? Math.round((y / (rows - 1)) * 100) : 0;
-      this.answer(`${colPercent}%, ${rowPercent}%`);
+      this.answer(`${percentText(colPercent, 0)}, ${percentText(rowPercent, 0)}`);
     } else {
       this.answer(
         t('text.positionIsColumnRow', { col: colPos, cols, row: rowPos, rows }),
@@ -1357,7 +1358,7 @@ export class AnnouncePositionCommand extends AnnounceCommand {
 
     if (this.textService.isTerse() || this.textService.isOff()) {
       const posPercent = totalPos > 1 ? Math.round((posIndex / (totalPos - 1)) * 100) : 0;
-      this.answer(`${violinPrefix}, ${posPercent}%`);
+      this.answer(`${violinPrefix}, ${percentText(posPercent, 0)}`);
     } else {
       this.answer([
         violinPrefix,
@@ -1395,7 +1396,7 @@ export class AnnouncePositionCommand extends AnnounceCommand {
 
     if (this.textService.isTerse() || this.textService.isOff()) {
       const posPercent = totalPos > 1 ? Math.round((posIndex / (totalPos - 1)) * 100) : 0;
-      this.answer(`${group ? group.value : linePrefix}, ${posPercent}%`);
+      this.answer(`${group ? group.value : linePrefix}, ${percentText(posPercent, 0)}`);
     } else {
       const clauses = [linePrefix];
       if (group) {
@@ -1416,7 +1417,7 @@ export class AnnouncePositionCommand extends AnnounceCommand {
     if (this.textService.isTerse() || this.textService.isOff()) {
       const colPercent = cols > 1 ? Math.round((x / (cols - 1)) * 100) : 0;
       const rowPercent = rows > 1 ? Math.round((y / (rows - 1)) * 100) : 0;
-      this.answer(`${colPercent}%, ${rowPercent}%`);
+      this.answer(`${percentText(colPercent, 0)}, ${percentText(rowPercent, 0)}`);
     } else {
       this.answer(
         t('text.columnRowPosition', { col: colPos, cols, row: rowPos, rows }),

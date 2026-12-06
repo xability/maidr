@@ -249,6 +249,62 @@ export function fixedText(value: number, decimals: number): string {
   return decimal === '.' ? text : text.replace('.', decimal);
 }
 
+/** What a language writes before and after the number of a percentage. */
+const percentAffixes = new Map<string, readonly [string, string]>();
+
+/**
+ * What a language writes before and after the number of a percentage, as
+ * `Intl` writes it: `%` after in English, ` %` with a no-break space in
+ * German, `%` before in Turkish.
+ *
+ * @param locale - The language
+ * @returns The text before the number and the text after it
+ */
+function percentAffixesFor(locale: string): readonly [string, string] {
+  let affixes = percentAffixes.get(locale);
+  if (affixes === undefined) {
+    const parts = new Intl.NumberFormat(locale, { style: 'percent', numberingSystem: 'latn' }).formatToParts(0.5);
+    const number = new Set(['integer', 'group', 'decimal', 'fraction']);
+    const first = parts.findIndex(part => number.has(part.type));
+    const last = parts.length - 1 - [...parts].reverse().findIndex(part => number.has(part.type));
+    affixes = [
+      parts.slice(0, first).map(part => part.value).join(''),
+      parts.slice(last + 1).map(part => part.value).join(''),
+    ];
+    percentAffixes.set(locale, affixes);
+  }
+  return affixes;
+}
+
+/**
+ * A percentage with a fixed count of decimals, written as the language MAIDR
+ * speaks writes one: `12.5%` in English, `12,5 %` in German. The number is
+ * rounded as {@link fixedText} rounds it.
+ *
+ * @param percent - The percentage, where 100 is everything
+ * @param decimals - The decimals to keep
+ * @returns The percentage as it is read
+ */
+export function percentText(percent: number, decimals: number): string {
+  return withPercentSign(fixedText(percent, decimals));
+}
+
+/**
+ * A number already written out, made a percentage as the language MAIDR
+ * speaks writes one: `12.5%` in English, `12,5 %` in German.
+ *
+ * @param number - The number of the percentage, as it is read
+ * @returns The percentage as it is read
+ */
+export function withPercentSign(number: string): string {
+  const locale = writingLocale();
+  if (locale === DEFAULT_LOCALE) {
+    return `${number}%`;
+  }
+  const [before, after] = percentAffixesFor(locale);
+  return `${before}${number}${after}`;
+}
+
 /**
  * What separates the items of a list whose items can end in a number:
  * `, ` in English, `; ` in a language whose decimal separator is a comma,

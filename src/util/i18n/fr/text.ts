@@ -50,7 +50,7 @@ export const text = {
   'text.outliersForOne': '{section} pour {label} : {values}',
   'text.outliersForMany': '{section} pour {label} : {values}',
   'text.terseNoOutliers': '{value}, pas de {section}',
-  'text.terseOutliers': '{value}, {count} {section} {values}',
+  'text.terseOutliers': '{value}; {count} {section} {values}',
 
   // Share of a stack, and the uncertainty around a value.
   'text.shareOfTotal': '{percent} % du total',
@@ -143,6 +143,6 @@ export const text = {
   'text.noMaximumValue': 'Aucune valeur maximale vers laquelle aller dans cette couche',
   'text.noExtrema': 'Aucun extremum vers lequel aller dans cette couche',
   'text.unavailableBecause': '{message} : {reason}',
-  'text.pointPosition': '{point}, {position} sur {total}',
+  'text.pointPosition': '{point}; {position} sur {total}',
   'text.noObjectList': 'Ce calque n\'a pas de liste des objets. Parcourez-le avec les flèches.',
 } satisfies Partial<Record<MessageKey, string>>;

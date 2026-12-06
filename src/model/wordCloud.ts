@@ -4,7 +4,7 @@ import type { Movable } from '@type/movable';
 import type { ChartObject, ChartObjectList, ObjectMeasure, ObjectSortOption } from '@type/objectList';
 import type { AudioState, BrailleState, DescriptionState, TextState } from '@type/state';
 import type { Dimension, NearestPoint } from './abstract';
-import { defaultFormat, fixedText } from '@util/format';
+import { defaultFormat, percentText } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import {
@@ -45,9 +45,9 @@ function toShare(weight: number, total: number): string {
     return missingText();
   }
   if (total === 0) {
-    return '0%';
+    return percentText(0, 0);
   }
-  return `${fixedText((weight / total) * 100, 1)}%`;
+  return percentText((weight / total) * 100, 1);
 }
 
 /**

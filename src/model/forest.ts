@@ -1,6 +1,6 @@
 import type { ForestPoint, MaidrLayer } from '@type/grammar';
 import type { DescriptionState, TextState } from '@type/state';
-import { defaultFormat, fixedText } from '@util/format';
+import { defaultFormat, percentText } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { ErrorBarTrace, intervalWidth } from './errorBar';
@@ -12,7 +12,7 @@ import { ErrorBarTrace, intervalWidth } from './errorBar';
  * @returns The percentage, as text
  */
 function asPercent(weight: number): string {
-  return `${fixedText(weight * 100, 1)}%`;
+  return percentText(weight * 100, 1);
 }
 
 /**
