@@ -5725,6 +5725,38 @@ function buildHeatmapLayer(
 }
 
 /**
+ * Which end a heat map's first row and first column are drawn at.
+ *
+ * Measured on AnyChart 8.13.0: `anychart.heatMap()` builds its y scale
+ * `inverted`, which draws the first row at the top, and its x scale not,
+ * which draws the first column at the left -- the order the payload runs in.
+ * `chart.yScale().inverted(false)` draws the first row at the bottom, and
+ * `chart.xScale().inverted(true)` the first column at the right. Read as the
+ * defaults, the first put the reader on the top row with ArrowUp moving down
+ * the page, and the second made ArrowRight move left.
+ *
+ * A chart that cannot be asked keeps the defaults, which is the reading it
+ * had before.
+ *
+ * @param chart - The heat map chart
+ * @returns Whether the first row is at the top, and the first column at the left
+ */
+function heatmapScaleDirections(chart: AnyChartInstance): { topFirst: boolean; leftFirst: boolean } {
+  const inverted = (scale: (() => AnyChartScale | null) | undefined): boolean | undefined => {
+    try {
+      const value = scale?.call(chart)?.inverted?.();
+      return typeof value === 'boolean' ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  return {
+    topFirst: inverted(chart.yScale) !== false,
+    leftFirst: inverted(chart.xScale) !== true,
+  };
+}
+
+/**
  * Build a heatmap layer from a chart instance directly (no series).
  *
  * AnyChart's heatMap() chart type is a single-dataset chart that does NOT
@@ -5785,18 +5817,27 @@ function buildHeatmapLayerFromChart(
   if (xLabels.length === 0 || yLabels.length === 0)
     return null;
 
+  // Where each label is drawn: a row counted from the top, a column from the
+  // left. The labels are in the order the rows first name them, which is the
+  // scales' own order, and the scales say which end that order starts at.
+  const { topFirst, leftFirst } = heatmapScaleDirections(chart);
+  const rowCount = yLabels.length;
+  const columnCount = xLabels.length;
+  const topRow = (yi: number): number => (topFirst ? yi : rowCount - 1 - yi);
+  const leftColumn = (xi: number): number => (leftFirst ? xi : columnCount - 1 - xi);
+
   // Absent rather than zero, for the reason the series-level builder above
   // gives: the labels come from the rows, so a cell no row names is a hole in
   // the rectangle rather than a reading of zero (#1191).
   const points: (number | null)[][] = Array.from(
-    { length: yLabels.length },
-    () => Array.from<number | null>({ length: xLabels.length }).fill(null),
+    { length: rowCount },
+    () => Array.from<number | null>({ length: columnCount }).fill(null),
   );
   for (const r of rows) {
     const xi = xLabels.indexOf(r.x);
     const yi = yLabels.indexOf(r.y);
     if (xi >= 0 && yi >= 0)
-      points[yi][xi] = r.v;
+      points[topRow(yi)][leftColumn(xi)] = r.v;
   }
 
   // One selector per drawn cell, named by the coordinates
@@ -5812,18 +5853,25 @@ function buildHeatmapLayerFromChart(
   // than failing the grid over.
   const scope = panelScope(panel);
   const prefix = panelStampPrefix(panel);
+  //
+  // The stamp keeps the label indices it was written with; only the place it
+  // goes in the grid follows the drawing.
   const grid: (string | null)[][] = Array.from(
-    { length: yLabels.length },
-    () => Array.from<string | null>({ length: xLabels.length }).fill(null),
+    { length: rowCount },
+    () => Array.from<string | null>({ length: columnCount }).fill(null),
   );
   for (const r of rows) {
     const xi = xLabels.indexOf(r.x);
     const yi = yLabels.indexOf(r.y);
     if (xi >= 0 && yi >= 0)
-      grid[yLabels.length - 1 - yi][xi] = `${scope}[${HEATMAP_ATTR}="${prefix}${yi}-${xi}"]`;
+      grid[rowCount - 1 - topRow(yi)][leftColumn(xi)] = `${scope}[${HEATMAP_ATTR}="${prefix}${yi}-${xi}"]`;
   }
 
-  const data: HeatmapData = { x: xLabels, y: yLabels, points };
+  const data: HeatmapData = {
+    x: leftFirst ? xLabels : [...xLabels].reverse(),
+    y: topFirst ? yLabels : [...yLabels].reverse(),
+    points,
+  };
   return {
     id: '0',
     type: TraceType.HEATMAP,
