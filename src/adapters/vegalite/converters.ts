@@ -3889,6 +3889,59 @@ function orderedBins(
   return (channel === 'y' ? bins.reverse() : bins).map(bin => bin.name);
 }
 
+/** The most bins {@link withEmptyHeatmapBins} spreads an axis over. */
+const MAX_HEATMAP_BINS = 1000;
+
+/**
+ * A binned heatmap axis' bins, with the bins between the first and the last
+ * that no row names put back.
+ *
+ * Vega-Lite aggregates a heatmap's rows, so a bin no value falls in has no
+ * row in any column, and an axis built from the rows' bins skips it: Up from
+ * "6 through 8" read "10 through 12", and nothing said that the band from 8
+ * to 10 was drawn empty (#1814). The histogram layer fills the same gaps
+ * (`withEmptyBins` in `vegalite-entry.ts`).
+ *
+ * Every bin is one step wide, so the bins are the first bin's start plus a
+ * whole number of steps. Nothing is added when the bins do not share one
+ * width, when a bin does not start a whole number of steps from the first,
+ * or when the axis would hold more than {@link MAX_HEATMAP_BINS} bins.
+ *
+ * @param starts - Each bin's name and its lower edge
+ * @param widths - The widths of the rows' bins
+ * @returns The bins with the empty ones added, or `starts` itself
+ */
+function withEmptyHeatmapBins(
+  starts: Map<string, number>,
+  widths: readonly number[],
+): Map<string, number> {
+  if (starts.size < 2)
+    return starts;
+  const step = widths[0];
+  const slack = Math.abs(step) * 1e-6;
+  if (!(step > 0) || widths.some(width => Math.abs(width - step) > slack))
+    return starts;
+
+  const edges = [...starts.values()];
+  const first = Math.min(...edges);
+  const count = Math.round((Math.max(...edges) - first) / step) + 1;
+  const stepsFromFirst = (value: number): number => (value - first) / step;
+  if (count > MAX_HEATMAP_BINS
+    || edges.some(value => Math.abs(stepsFromFirst(value) - Math.round(stepsFromFirst(value))) > 1e-6)) {
+    return starts;
+  }
+
+  const taken = new Set(edges.map(value => Math.round(stepsFromFirst(value))));
+  const filled = new Map(starts);
+  for (let k = 0; k < count; k++) {
+    if (!taken.has(k)) {
+      const low = first + k * step;
+      filled.set(binName(low, low + step), low);
+    }
+  }
+  return filled;
+}
+
 /**
  * One heatmap axis: the labels its rows carry, in drawn order.
  *
@@ -3926,12 +3979,15 @@ function heatmapAxis(
       return Number.isFinite(low) && Number.isFinite(high) ? binName(low, high) : '';
     };
     const starts = new Map<string, number>();
+    const widths: number[] = [];
     for (const row of rows) {
       const label = labelOf(row);
-      if (label !== '')
+      if (label !== '') {
         starts.set(label, edge(row[start]));
+        widths.push(edge(row[end]) - edge(row[start]));
+      }
     }
-    return { labels: orderedBins(view, axis, scopes, starts), labelOf };
+    return { labels: orderedBins(view, axis, scopes, withEmptyHeatmapBins(starts, widths)), labelOf };
   }
 
   const labelOf = (row: Record<string, unknown>): string => String(row[field] ?? '');

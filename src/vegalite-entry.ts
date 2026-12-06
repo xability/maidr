@@ -1133,6 +1133,53 @@ function gridLines(
 }
 
 /**
+ * The place on the grid of each line of drawn cells along one direction.
+ *
+ * When a cell is drawn on every line of the grid, the k-th line is the k-th
+ * place. A grid can also have a line with no cell on it: a bin of a binned
+ * axis no value falls in, which the axis keeps as a band of empty cells
+ * (#1814). The places are then spaced evenly between the first line and the
+ * last, as a binned axis or a band scale draws them, and each line is put at
+ * the place its centre falls on. Only a line between two drawn lines can be
+ * placed so: nothing says where an undrawn first or last line would be.
+ *
+ * @param lines    - The drawn lines, first drawn first
+ * @param at       - A cell's centre along the direction
+ * @param places   - How many places the grid has along the direction
+ * @param cellSize - The size of a cell along the direction
+ * @returns Each line's place, or `undefined` when the lines cannot be placed
+ */
+function linePlaces(
+  lines: readonly DrawnCell[][],
+  at: (cell: DrawnCell) => number,
+  places: number,
+  cellSize: number,
+): number[] | undefined {
+  if (lines.length === places) {
+    return lines.map((_, i) => i);
+  }
+  if (lines.length < 2 || lines.length > places) {
+    return undefined;
+  }
+  const first = at(lines[0][0]);
+  const step = (at(lines[lines.length - 1][0]) - first) / (places - 1);
+  // Cells on neighbouring places do not overlap.
+  if (!(step >= cellSize * 0.9)) {
+    return undefined;
+  }
+  const result: number[] = [];
+  for (const line of lines) {
+    const offset = (at(line[0]) - first) / step;
+    const place = Math.round(offset);
+    if (Math.abs(offset - place) > 0.1 || place <= (result[result.length - 1] ?? -1)) {
+      return undefined;
+    }
+    result.push(place);
+  }
+  return result;
+}
+
+/**
  * Pair the cells of a heatmap that draws fewer of them than its grid has
  * places, and give the layer a selector per place.
  *
@@ -1143,17 +1190,18 @@ function gridLines(
  * differs from rows times columns, which is the one thing a single selector
  * is paired by, and the layer was announced with no cell outlined.
  *
- * Each drawn cell is put on its row and its column by where it sits. Every
- * label of an axis comes from a row of the data, so every row and every
- * column of the grid holds at least one cell, and the lines found have to
- * number what the axes do. The rows and columns are then named from the rows
+ * Each drawn cell is put on its row and its column by where it sits. Most
+ * labels of an axis come from a row of the data, so their rows and columns
+ * hold at least one cell; a bin no value falls in holds none, and its line is
+ * found between the drawn ones ({@link linePlaces}). The rows and columns are
+ * then named from the rows
  * Vega bound to the cells, as a full grid's are, and each cell is stamped
  * with its place. The layer's selectors become a grid naming the stamps,
  * `null` where nothing is drawn, which `Heatmap` reads as a place to announce
  * and not to outline (#1174).
  *
- * Left alone when the cells do not fall on that many lines, or when two of
- * them share a place.
+ * Left alone when the cells' lines cannot be placed on the grid, or when two
+ * of them share a place.
  *
  * @param layer          - The heatmap layer, whose data and selectors are rewritten
  * @param data           - The layer's grid, as the converter read it
@@ -1170,21 +1218,28 @@ function pairSparseHeatmapCells(
   cellHeight: number,
   containerScope: string,
 ): void {
-  const rows = gridLines(cells, cell => cell.cy, cellHeight / 2);
-  const columns = gridLines(cells, cell => cell.cx, cellWidth / 2);
-  if (rows.length !== data.y.length || columns.length !== data.x.length) {
+  const drawnRows = gridLines(cells, cell => cell.cy, cellHeight / 2);
+  const drawnColumns = gridLines(cells, cell => cell.cx, cellWidth / 2);
+  const rowPlaces = linePlaces(drawnRows, cell => cell.cy, data.y.length, cellHeight);
+  const columnPlaces = linePlaces(drawnColumns, cell => cell.cx, data.x.length, cellWidth);
+  if (!rowPlaces || !columnPlaces) {
     debugLog(
-      `heatmap layer "${layer.id}": ${cells.length} cells on ${rows.length} rows and `
-      + `${columns.length} columns do not fill a grid of ${data.y.length} by ${data.x.length}`,
+      `heatmap layer "${layer.id}": ${cells.length} cells on ${drawnRows.length} rows and `
+      + `${drawnColumns.length} columns do not fill a grid of ${data.y.length} by ${data.x.length}`,
     );
     return;
   }
-  rows.forEach((line, r) => line.forEach((cell) => {
-    cell.row = r;
+  drawnRows.forEach((line, i) => line.forEach((cell) => {
+    cell.row = rowPlaces[i];
   }));
-  columns.forEach((line, c) => line.forEach((cell) => {
-    cell.col = c;
+  drawnColumns.forEach((line, i) => line.forEach((cell) => {
+    cell.col = columnPlaces[i];
   }));
+  // Every place of the grid, each holding the cells drawn on it, if any.
+  const rows: DrawnCell[][] = data.y.map(() => []);
+  drawnRows.forEach((line, i) => rows[rowPlaces[i]].push(...line));
+  const columns: DrawnCell[][] = data.x.map(() => []);
+  drawnColumns.forEach((line, i) => columns[columnPlaces[i]].push(...line));
 
   const drawn: (DrawnCell | null)[][] = rows.map(() => columns.map(() => null));
   for (const cell of cells) {
@@ -1202,8 +1257,8 @@ function pairSparseHeatmapCells(
   if (xField !== undefined && yField !== undefined) {
     const xIndex = new Map(data.x.map((label, i) => [label, i]));
     const yIndex = new Map(data.y.map((label, i) => [label, i]));
-    const x = columns.map(line => String(line[0].datum?.[xField] ?? ''));
-    const y = rows.map(line => String(line[0].datum?.[yField] ?? ''));
+    const x = columns.map(line => String(line[0]?.datum?.[xField] ?? ''));
+    const y = rows.map(line => String(line[0]?.datum?.[yField] ?? ''));
     const points = y.map((rowLabel) => {
       const yi = yIndex.get(rowLabel);
       return x.map((columnLabel) => {

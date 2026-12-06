@@ -461,3 +461,69 @@ describe('a vega-lite heatmap that draws fewer cells than its grid has places', 
     expect(typeof selectors).toBe('string');
   });
 });
+
+describe('a vega-lite heatmap with a binned axis that draws one bin empty', () => {
+  beforeEach(() => {
+    initMock.mockClear();
+    document.body.innerHTML = '';
+  });
+
+  // Weather against temperature binned by 2: no value falls between 8 and 10,
+  // so the band of that bin is drawn with no cell in it (#1814).
+  const BINNED: Row[] = [
+    { w: 'sun', bin_step_2_temp: 6, bin_step_2_temp_end: 8, __count: 2 },
+    { w: 'rain', bin_step_2_temp: 6, bin_step_2_temp_end: 8, __count: 1 },
+    { w: 'sun', bin_step_2_temp: 10, bin_step_2_temp_end: 12, __count: 1 },
+    { w: 'rain', bin_step_2_temp: 10, bin_step_2_temp_end: 12, __count: 3 },
+  ];
+
+  /**
+   * Bind the chart, drawn highest bin at the top.
+   * @param rows - The rows, as Vega aggregates them
+   * @param drawnRows - The bins' lower edges from the top, an empty one included
+   * @returns The bound layer
+   */
+  function bindBinned(rows: Row[], drawnRows: string[]): MaidrLayer {
+    const view = chart(rows, { columns: ['rain', 'sun'], rows: drawnRows, domains: { x: ['rain', 'sun'] } }, 'w', 'bin_step_2_temp');
+    bindVegaLite(view, {
+      data: { values: rows },
+      mark: 'rect',
+      encoding: {
+        x: { field: 'w', type: 'nominal' },
+        y: { field: 'temp', bin: { step: 2 }, type: 'quantitative' },
+        color: { aggregate: 'count', type: 'quantitative' },
+      },
+    } as unknown as VegaLiteSpec);
+    const layer = (initMock.mock.calls[0]?.[0] as Maidr).subplots[0][0].layers[0];
+    return layer;
+  }
+
+  it('reads the empty bin as a row of missing values', () => {
+    const layer = bindBinned(BINNED, ['10', '8', '6']);
+
+    expect(layer.data).toEqual({
+      x: ['rain', 'sun'],
+      y: ['10 through 12', '8 through 10', '6 through 8'],
+      points: [[3, 1], [null, null], [1, 2]],
+    });
+  });
+
+  it('outlines each drawn cell at its own bin and nothing in the empty one', () => {
+    const layer = bindBinned(BINNED, ['10', '8', '6']);
+
+    // Before the fix the two drawn rows did not number the three bins, and
+    // the layer kept a selector `Heatmap` pairs with nothing.
+    expect(outlined(layer.selectors)).toEqual([
+      ['rain 10', 'sun 10'],
+      [null, null],
+      ['rain 6', 'sun 6'],
+    ]);
+  });
+
+  it('does not place the rows when they are not drawn evenly', () => {
+    // The drawn rows sit one cell apart, where three places would need two.
+    const layer = bindBinned(BINNED, ['10', '6', '8']);
+
+    expect(typeof layer.selectors).toBe('string');
+  });
+});

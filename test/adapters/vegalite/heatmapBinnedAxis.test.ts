@@ -165,3 +165,65 @@ describe('a vega-lite heatmap with a binned axis', () => {
     expect(grid.y).toEqual(['0.3 through 0.4']);
   });
 });
+
+describe('a vega-lite heatmap with a binned axis that skips a bin', () => {
+  // No value falls between 8 and 10, so Vega aggregates no row for that bin
+  // and draws its band empty (#1814).
+  const GAP = [
+    { w: 'sun', bin_step_2_temp: 6, bin_step_2_temp_end: 8, __count: 2 },
+    { w: 'rain', bin_step_2_temp: 6, bin_step_2_temp_end: 8, __count: 1 },
+    { w: 'sun', bin_step_2_temp: 10, bin_step_2_temp_end: 12, __count: 1 },
+    { w: 'rain', bin_step_2_temp: 10, bin_step_2_temp_end: 12, __count: 3 },
+  ];
+  const STEP_2 = { field: 'temp', bin: { step: 2 }, type: 'quantitative' };
+
+  it('keeps the empty bin on the axis, with no value in it', () => {
+    const view = viewWith({
+      x: { domain: () => ['rain', 'sun'] },
+      y: linear([6, 12], [300, 0]),
+    });
+
+    const grid = gridOf(GAP, WEATHER, STEP_2, view);
+
+    // Before: y was ['10 through 12', '6 through 8'].
+    expect(grid).toEqual({
+      x: ['rain', 'sun'],
+      y: ['10 through 12', '8 through 10', '6 through 8'],
+      points: [[3, 1], [null, null], [1, 2]],
+    });
+  });
+
+  it('keeps every empty bin of a wider gap, and on x', () => {
+    const rows = [
+      { w: 'sun', bin_step_2_temp: 0, bin_step_2_temp_end: 2, __count: 2 },
+      { w: 'sun', bin_step_2_temp: 6, bin_step_2_temp_end: 8, __count: 4 },
+    ];
+
+    const grid = gridOf(rows, STEP_2, WEATHER);
+
+    expect(grid.x).toEqual(['0 through 2', '2 through 4', '4 through 6', '6 through 8']);
+    expect(grid.points).toEqual([[2, null, null, 4]]);
+  });
+
+  it('writes an added bin\'s edges without the noise of binary fractions', () => {
+    const rows = [
+      { w: 'sun', bin_step_0_1_v: 0.1, bin_step_0_1_v_end: 0.2, __count: 1 },
+      { w: 'sun', bin_step_0_1_v: 0.4, bin_step_0_1_v_end: 0.5, __count: 1 },
+    ];
+
+    const grid = gridOf(rows, WEATHER, { field: 'v', bin: { step: 0.1 }, type: 'quantitative' });
+
+    expect(grid.y).toEqual(['0.4 through 0.5', '0.3 through 0.4', '0.2 through 0.3', '0.1 through 0.2']);
+  });
+
+  it('adds nothing when the bins do not share one width', () => {
+    const rows = [
+      { w: 'sun', bin_x_v: 0, bin_x_v_end: 2, __count: 1 },
+      { w: 'sun', bin_x_v: 5, bin_x_v_end: 10, __count: 1 },
+    ];
+
+    const grid = gridOf(rows, WEATHER, { field: 'v', bin: true, type: 'quantitative' });
+
+    expect(grid.y).toEqual(['5 through 10', '0 through 2']);
+  });
+});
