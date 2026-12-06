@@ -1,6 +1,7 @@
-import type { AxisFormat, FormatFunction, FormatType, HistogramPoint, MaidrLayer } from '@type/grammar';
+import type { AxisFormat, FormatFunction, FormatType, HeatmapData, HistogramPoint, MaidrLayer, SegmentedPoint } from '@type/grammar';
 import type { AxisType } from '@type/state';
 import { Orientation, TraceType } from '@type/grammar';
+import { heatmapBins, segmentedBin } from '@util/binEdges';
 import { t } from '@util/i18n';
 import { resolveOrientation } from '@util/orientation';
 
@@ -462,8 +463,9 @@ export abstract class FormatUtil {
    * The format a layer reads its values on one axis in: the one it declares
    * for that axis, or `undefined` where it declares none.
    *
-   * A histogram's binned axis may read with more decimals than it declares;
-   * see {@link FormatUtil.separating}. The formatter service, which every
+   * An axis a layer bins -- a histogram's, a stacked or dodged histogram's,
+   * a binned heatmap's -- may read with more decimals than it declares; see
+   * {@link FormatUtil.separating}. The formatter service, which every
    * announcement and the description's table read through, and a trace's
    * own summary both take an axis's format from here, so the three read a
    * bin edge alike.
@@ -474,18 +476,58 @@ export abstract class FormatUtil {
    */
   static axisFormat(layer: MaidrLayer, axis: AxisType): AxisFormat | undefined {
     const format = layer.axes?.[axis]?.format;
-    if (format === undefined || layer.type !== TraceType.HISTOGRAM || !Array.isArray(layer.data)) {
+    if (format === undefined) {
       return format;
     }
+    const intervals = FormatUtil.binIntervals(layer, axis);
+    return intervals.length === 0 ? format : FormatUtil.separating(format, intervals);
+  }
+
+  /**
+   * The bins a layer reads on one axis, each as its two edges: a histogram's
+   * on its binned axis, a stacked, dodged or normalized bar's where its
+   * points carry edges, and a heatmap's where it gives `xEdges` or `yEdges`.
+   *
+   * @param layer - The layer
+   * @param axis - The axis
+   * @returns The bins' edges, empty for a layer with no bins on that axis
+   */
+  private static binIntervals(layer: MaidrLayer, axis: AxisType): [number, number][] {
     const sideways = resolveOrientation(layer.type, layer.orientation) === Orientation.HORIZONTAL;
-    if (axis !== (sideways ? 'y' : 'x')) {
-      return format;
+    const binned = sideways ? 'y' : 'x';
+    switch (layer.type) {
+      case TraceType.HISTOGRAM: {
+        if (axis !== binned || !Array.isArray(layer.data)) {
+          return [];
+        }
+        // A bin missing an edge gives NaN here, which `separating` leaves out.
+        const bins = layer.data as HistogramPoint[];
+        return bins.map(bin => (sideways
+          ? [Number(bin.yMin), Number(bin.yMax)]
+          : [Number(bin.xMin), Number(bin.xMax)]));
+      }
+      case TraceType.DODGED:
+      case TraceType.NORMALIZED:
+      case TraceType.STACKED: {
+        if (axis !== binned || !Array.isArray(layer.data)) {
+          return [];
+        }
+        return (layer.data as SegmentedPoint[][])
+          .flat()
+          .map(point => segmentedBin(point, sideways))
+          .filter(bin => bin !== undefined)
+          .map(bin => [bin.min, bin.max]);
+      }
+      case TraceType.HEATMAP: {
+        const data = layer.data as HeatmapData;
+        const bins = axis === 'x'
+          ? heatmapBins(data?.xEdges, data?.x?.length ?? 0)
+          : axis === 'y' ? heatmapBins(data?.yEdges, data?.y?.length ?? 0) : undefined;
+        return (bins ?? []).map(bin => [bin.min, bin.max]);
+      }
+      default:
+        return [];
     }
-    // A bin missing an edge gives NaN here, which `separating` leaves out.
-    const bins = layer.data as HistogramPoint[];
-    return FormatUtil.separating(format, bins.map(bin => (sideways
-      ? [Number(bin.yMin), Number(bin.yMax)]
-      : [Number(bin.xMin), Number(bin.xMax)])));
   }
 
   /**

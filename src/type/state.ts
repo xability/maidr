@@ -601,8 +601,12 @@ export interface TextState {
   crossAxis?: AxisType;
   /**
    * Range for the cross axis, used in grid navigation to show both axis ranges.
+   *
+   * `bin` marks it as a bin, as a binned heatmap's row is: terse mode then
+   * reads it "{min} through {max}", as it reads a histogram bin, rather than
+   * with the dash a gantt task's span takes.
    */
-  crossRange?: { min: number; max: number };
+  crossRange?: { min: number; max: number; bin?: boolean };
   /**
    * Points in the current grid cell, listed as coordinate pairs.
    */

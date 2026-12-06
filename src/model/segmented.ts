@@ -1,7 +1,10 @@
 import type { ExtremaTarget } from '@type/extrema';
 import type { MaidrLayer, SegmentedPoint } from '@type/grammar';
-import type { DescriptionState, HighlightState, TextState } from '@type/state';
+import type { AxisType, DescriptionState, HighlightState, TextState } from '@type/state';
+import type { BinRange } from '@util/binEdges';
 import { Orientation, TraceType } from '@type/grammar';
+import { segmentedBin } from '@util/binEdges';
+import { defaultFormat } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { joinSelectorList, legacyListProblem, warnSelectors } from '@util/selectors';
@@ -350,6 +353,19 @@ export class SegmentedTrace extends AbstractBarPlot<SegmentedPoint> {
       stats.push({ label: t('model.statSegmentsWithNoValue'), value: gaps });
     }
 
+    // Where the bars cover bins, a bar is named by its bin, as the cursor
+    // names it: "{min} through {max}" in the reader's language, each edge in
+    // the binned axis's format, rather than by the producer's label. The sum
+    // row takes the first series' bin, as its announcement does.
+    const sideways = !isVertical;
+    const mainAxis: AxisType = isVertical ? 'x' : 'y';
+    const binOf = (index: number, col: number): BinRange | undefined => {
+      const point = index === this.points.length - 1 ? this.points[0]?.[col] : this.points[index]?.[col];
+      return point === undefined ? undefined : segmentedBin(point, sideways);
+    };
+    const binned = this.points.some((group, index) => group.some((_p, col) => binOf(index, col) !== undefined));
+    const mainFormat = this.authoredFormat(mainAxis) ?? defaultFormat;
+
     const headers = isVertical
       ? [this.xAxis, this.yAxis, this.seriesLabel]
       : [this.yAxis, this.xAxis, this.seriesLabel];
@@ -358,9 +374,12 @@ export class SegmentedTrace extends AbstractBarPlot<SegmentedPoint> {
     // fall out of step: the category column sits on whichever axis carries the
     // categories and the magnitude on the other. The series column is the
     // fill, which is the z axis the legend is read off.
-    const columnAxes: DescriptionState['dataTable']['columnAxes'] = isVertical
-      ? ['x', 'y', 'z']
-      : ['y', 'x', 'z'];
+    // A column of bins is worded already, each edge formatted above.
+    const columnAxes: DescriptionState['dataTable']['columnAxes'] = [
+      binned ? undefined : mainAxis,
+      isVertical ? 'y' : 'x',
+      'z',
+    ];
 
     // Every row of the navigable grid, the summary row included: a reader can
     // reach it with PageUp and the chart announces it there, so a table that
@@ -373,8 +392,12 @@ export class SegmentedTrace extends AbstractBarPlot<SegmentedPoint> {
       group.map((p, col) => {
         const main = isVertical ? p.x : p.y;
         const value = this.barValues[index]?.[col];
+        const bin = binned ? binOf(index, col) : undefined;
+        const name = bin === undefined
+          ? (binned ? mainFormat(main) : main)
+          : t('text.rangeThrough', { min: mainFormat(bin.min), max: mainFormat(bin.max) });
         return [
-          main,
+          name,
           isMeasured(value) ? value : missingText(),
           this.seriesNameAt(index),
         ];
@@ -391,8 +414,17 @@ export class SegmentedTrace extends AbstractBarPlot<SegmentedPoint> {
   }
 
   protected override get text(): TextState {
+    // A bar of a stacked, dodged or normalized histogram is named by its bin
+    // where the producer gives the edges, as a histogram's bar is. The sum
+    // row has no point of its own, so it takes the first series' bin.
+    const sideways = this.orientation === Orientation.HORIZONTAL;
+    const point = this.row === this.points.length - 1
+      ? this.points[0]?.[this.col]
+      : this.points[this.row]?.[this.col];
+    const bin = point === undefined ? undefined : segmentedBin(point, sideways);
     return {
       ...super.text,
+      ...(bin === undefined ? {} : { range: bin }),
       z: {
         label: this.seriesLabel,
         value: this.seriesNameAt(this.row),

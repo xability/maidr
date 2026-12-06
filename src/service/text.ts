@@ -867,7 +867,15 @@ export class TextService implements Observer<PlotState>, Disposable {
       // an edge of the bar as though it were the bar. Terse joins the two
       // with a dash rather than with "through", matching how terse drops
       // every other connective word.
-      crossText = `${this.formatSingleValue(state.crossRange.min, crossAxisType)}${Constant.TO_DASH}${this.formatSingleValue(state.crossRange.max, crossAxisType)}`;
+      //
+      // A bin reads "through", as a histogram bin on the main axis does: bins
+      // run below zero as often as not, and a minus sign after a dash cannot
+      // be told apart by ear.
+      const min = this.formatSingleValue(state.crossRange.min, crossAxisType);
+      const max = this.formatSingleValue(state.crossRange.max, crossAxisType);
+      crossText = state.crossRange.bin === true
+        ? t('text.rangeThrough', { min, max })
+        : `${min}${Constant.TO_DASH}${max}`;
     } else if (cross !== undefined) {
       // Skipped entirely when the chart has no cross axis (#1153).
       crossText = Array.isArray(cross.value)

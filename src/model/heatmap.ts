@@ -3,7 +3,10 @@ import type { HeatmapData, MaidrLayer } from '@type/grammar';
 import type { Movable } from '@type/movable';
 import type { XValue } from '@type/navigation';
 import type { AudioState, AxisType, BrailleState, DescriptionState, TextState } from '@type/state';
+import type { BinRange } from '@util/binEdges';
 import type { Dimension, NearestPoint } from './abstract';
+import { heatmapBins } from '@util/binEdges';
+import { defaultFormat } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { joinSelectorList, legacyListProblem, warnSelectors } from '@util/selectors';
@@ -92,6 +95,13 @@ export class Heatmap extends AbstractTrace {
   private readonly x: string[];
   private readonly y: string[];
 
+  /**
+   * The bin each column covers, where the producer gave `xEdges`, and each
+   * row, bottom row first like {@link y}, where it gave `yEdges`.
+   */
+  private readonly xBins: BinRange[] | undefined;
+  private readonly yBins: BinRange[] | undefined;
+
   private readonly min: number;
   private readonly max: number;
 
@@ -108,6 +118,8 @@ export class Heatmap extends AbstractTrace {
     // the same spec announced no column at all.
     this.x = [...data.x];
     this.y = [...data.y].reverse();
+    this.xBins = Heatmap.binsOf(data.xEdges, data.x.length, 'xEdges');
+    this.yBins = Heatmap.binsOf(data.yEdges, data.y.length, 'yEdges')?.reverse();
     this.heatmapValues = [...data.points].reverse().map(measuredRow);
 
     // Measured cells only. `MathUtil.minMax` seeds from the first element and
@@ -169,10 +181,36 @@ export class Heatmap extends AbstractTrace {
     };
   }
 
+  /**
+   * The bins a heatmap's columns or rows cover.
+   *
+   * @param edges - The edges the producer gave, if any
+   * @param labels - How many columns or rows they bound
+   * @param field - The field's name, for the warning
+   * @returns One bin per column or row, or `undefined` where the producer
+   *   gave no edges, or gave edges that do not fit
+   */
+  private static binsOf(edges: unknown, labels: number, field: string): BinRange[] | undefined {
+    if (edges === undefined) {
+      return undefined;
+    }
+    const bins = heatmapBins(edges, labels);
+    if (bins === undefined) {
+      console.warn(`[Heatmap] ${field} ignored: expected ${labels + 1} finite numbers, one more than the labels.`);
+    }
+    return bins;
+  }
+
   protected get text(): TextState {
+    // A binned heatmap's column and row are named by their bins where the
+    // producer gives the edges, as a histogram's bar is.
+    const xBin = this.xBins?.[this.col];
+    const yBin = this.yBins?.[this.row];
     return {
       main: { label: this.xAxis, value: this.x[this.col] },
       cross: { label: this.yAxis, value: this.y[this.row] },
+      ...(xBin === undefined ? {} : { range: xBin }),
+      ...(yBin === undefined ? {} : { crossRange: { ...yBin, bin: true } }),
       z: {
         label: this.z,
         value: this.heatmapValues[this.row][this.col],
@@ -279,7 +317,7 @@ export class Heatmap extends AbstractTrace {
     // rather than walks.
     const rows: (string | number)[][] = this.heatmapValues
       .map((row, r) => [
-        this.y[r] ?? '',
+        this.yBins?.[r] === undefined ? this.y[r] ?? '' : this.binText(this.yBins[r], 'y'),
         // `NaN` in a table cell reads as the string "NaN", which is a value.
         ...row.map(cell => (isMeasured(cell) ? cell : missingCell())),
       ])
@@ -289,8 +327,9 @@ export class Heatmap extends AbstractTrace {
     // column holds cell magnitudes, which are z -- the axis the colorbar is
     // labelled and formatted from -- even though its header names an x level.
     // Sized off the same grid row as the headers, so the two cannot part.
+    // A row named by its bin is worded already, each edge formatted.
     const columnAxes: DescriptionState['dataTable']['columnAxes'] = [
-      'y',
+      this.yBins === undefined ? 'y' : undefined,
       ...columns.map<AxisType>(() => 'z'),
     ];
 
@@ -339,12 +378,29 @@ export class Heatmap extends AbstractTrace {
    *   its labels
    */
   private cellLabels(row: number, col: number): [column: string, row: string] {
+    const bin = this.yBins?.[row];
+    if (bin !== undefined) {
+      return [this.columnLabel(col), this.binText(bin, 'y')];
+    }
     const band = this.y[row];
     const formatY = this.authoredFormat('y');
     return [
       this.columnLabel(col),
       formatY === null || band === undefined ? band : formatY(band),
     ];
+  }
+
+  /**
+   * A column's or row's bin as the cursor announces it: "{min} through
+   * {max}" in the reader's language, each edge in the axis's format.
+   *
+   * @param bin - The bin
+   * @param axis - The axis it lies on
+   * @returns The bin in words
+   */
+  private binText(bin: BinRange, axis: AxisType): string {
+    const format = this.authoredFormat(axis) ?? defaultFormat;
+    return t('text.rangeThrough', { min: format(bin.min), max: format(bin.max) });
   }
 
   /**
@@ -359,6 +415,10 @@ export class Heatmap extends AbstractTrace {
    * @returns The label, undefined where the grid outruns its labels
    */
   private columnLabel(col: number): string {
+    const bin = this.xBins?.[col];
+    if (bin !== undefined) {
+      return this.binText(bin, 'x');
+    }
     const column = this.x[col];
     const formatX = this.authoredFormat('x');
     return formatX === null || column === undefined ? column : formatX(column);
