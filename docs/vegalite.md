@@ -618,7 +618,7 @@ Supported compositions:
 | Facet shorthand | `row` / `column` channels inside `encoding` | same as the facet operator |
 | Wrapped facet | `facet: { field }` + `columns: N` | values wrap into rows of N panels |
 | Repeat | `repeat: { row?, column? }` or `repeat: [...]` + `columns` | one panel per repeated field (the child's `{ repeat: ... }` field references are substituted per panel) |
-| Concatenation | `hconcat` / `vconcat` / `concat` + `columns` | one panel per child spec; `concat` wraps into rows of `columns` panels |
+| Concatenation | `hconcat` / `vconcat` / `concat` + `columns` | one panel per child spec; `concat` wraps into rows of `columns` panels; a child that is itself a concat or a repeat puts its own panels where it is drawn |
 
 ```js
 const spec = {
