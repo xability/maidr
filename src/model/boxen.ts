@@ -1325,11 +1325,15 @@ export class BoxenTrace extends AbstractTrace {
 
     let nearest: NearestPoint | null = null;
     let nearestDistance = Number.POSITIVE_INFINITY;
+    let nearestFromCenter = Number.POSITIVE_INFINITY;
 
     // Measured on, and bounded by, the whole distribution as drawn rather
     // than the box one of its stops outlines: the pointer is on a
     // distribution anywhere over its ladder, and a deep rung's box is a
-    // sliver at one end of it.
+    // sliver at one end of it. Measured to the nearest edge, not to the
+    // middle: over the top of a tall ladder, the middle of a short one
+    // beside it can be nearer than its own. Distributions drawn over one
+    // another are told apart by their middles.
     for (let row = 0; row < outlines.length; row++) {
       const element = this.distributionElements[row];
       if (element === undefined) {
@@ -1338,9 +1342,11 @@ export class BoxenTrace extends AbstractTrace {
       const box = this.drawnExtentOf(row, element);
       const centerX = (box.left + box.right) / 2;
       const centerY = (box.top + box.bottom) / 2;
-      const distance = (centerX - x) ** 2 + (centerY - y) ** 2;
-      if (distance < nearestDistance) {
+      const distance = Math.max(box.left - x, 0, x - box.right) ** 2 + Math.max(box.top - y, 0, y - box.bottom) ** 2;
+      const fromCenter = (centerX - x) ** 2 + (centerY - y) ** 2;
+      if (distance < nearestDistance || (distance === nearestDistance && fromCenter < nearestFromCenter)) {
         nearestDistance = distance;
+        nearestFromCenter = fromCenter;
         const median = this.ladderStart[row] + Math.floor(this.rungs[row].length / 2);
         nearest = { element, row, col: median, centerX, centerY };
       }

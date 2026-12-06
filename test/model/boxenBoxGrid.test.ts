@@ -30,6 +30,17 @@ const TWO_RUNGS: BoxenPoint = {
   ],
 };
 
+/** A three-rung ladder: seven stops, six boxes. */
+const THREE_RUNGS: BoxenPoint = {
+  z: 'c',
+  median: 50,
+  levels: [
+    { p: 0.25, lo: 40, hi: 60 },
+    { p: 0.125, lo: 30, hi: 75 },
+    { p: 0.0625, lo: 20, hi: 85 },
+  ],
+};
+
 /** A one-rung ladder: three stops, the quartiles and the median. */
 const ONE_RUNG: BoxenPoint = { z: 'b', median: 50, levels: [{ p: 0.25, lo: 45, hi: 55 }] };
 
@@ -183,16 +194,16 @@ describe('the pointer over a boxen whose boxes the layer lists', () => {
   /**
    * Lays the boxes out as a stacked bar chart draws them: each distribution
    * in a column 50 wide, 10 from the next, its boxes 40 high and stacked up
-   * the page from y = 300.
+   * the page from y = 300, or from the base given for its row.
    */
-  function layOut(): void {
+  function layOut(bases: number[] = []): void {
     jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const [row, segment] = (this.getAttribute('data-name') ?? '').split(':').map(Number);
       if (!Number.isFinite(row) || !Number.isFinite(segment)) {
         return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) };
       }
       const left = 100 + 60 * row;
-      const top = 300 - 40 * (segment + 1);
+      const top = (bases[row] ?? 300) - 40 * (segment + 1);
       return { left, right: left + 50, top, bottom: top + 40, width: 50, height: 40, x: left, y: top, toJSON: () => ({}) };
     });
   }
@@ -215,7 +226,7 @@ describe('the pointer over a boxen whose boxes the layer lists', () => {
     expect(trace.state).toMatchObject({ text: { section: 'median' } });
   });
 
-  test('measures a distribution from the middle of all its boxes', () => {
+  test('tells two distributions within reach apart by the middle of all their boxes', () => {
     // Four boxes for the first distribution, 140 to 300 down the page; two
     // for the second, 220 to 300. Their middles are at 220 and 260, and
     // their middle boxes' at 200 and 240. Halfway between the columns at
@@ -228,6 +239,21 @@ describe('the pointer over a boxen whose boxes the layer lists', () => {
     trace.moveToPointAndGetPointerGuidance(155, 230);
 
     expect(trace.state).toMatchObject({ text: { main: { value: 'a' } } });
+  });
+
+  test('is on the tall ladder it is over, beside a short one drawn higher', () => {
+    // Six boxes from 360 up to 120 down the page; beside them two, from 120
+    // up to 40. Over the tall ladder's top box, at 140, the middle of the
+    // short ladder (at 80, 60 across) is nearer than the tall one's own (at
+    // 240), and the pointer was on nothing.
+    draw([6, 2]);
+    layOut([360, 120]);
+    const trace = boxen([THREE_RUNGS, ONE_RUNG]);
+
+    const guidance = trace.moveToPointAndGetPointerGuidance(125, 140);
+
+    expect(guidance).toEqual({ onCurve: true });
+    expect(trace.state).toMatchObject({ text: { main: { value: 'c' } } });
   });
 
   test('is on nothing away from every box', () => {
