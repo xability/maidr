@@ -4,7 +4,7 @@ import type { Movable } from '@type/movable';
 import type { ChartObject, ChartObjectList, ObjectMeasure, ObjectSortOption } from '@type/objectList';
 import type { AudioState, BrailleState, DescriptionState, TextState } from '@type/state';
 import type { Dimension, NearestPoint } from './abstract';
-import { defaultFormat } from '@util/format';
+import { defaultFormat, fixedText } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import {
@@ -47,7 +47,7 @@ function toShare(weight: number, total: number): string {
   if (total === 0) {
     return '0%';
   }
-  return `${((weight / total) * 100).toFixed(1)}%`;
+  return `${fixedText((weight / total) * 100, 1)}%`;
 }
 
 /**

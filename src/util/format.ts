@@ -185,6 +185,45 @@ export function numberText(value: number): string {
 }
 
 /**
+ * The decimal separator of the language MAIDR speaks: `.` in English, `,` in
+ * German.
+ *
+ * @returns The separator
+ */
+function decimalSeparator(): string {
+  const locale = speakingLocale();
+  return locale === DEFAULT_LOCALE ? '.' : writersFor(locale).decimal;
+}
+
+/**
+ * A number with a fixed count of decimals, rounded as `toFixed` rounds it,
+ * in the language MAIDR speaks: `12.5` in English, `12,5` in German.
+ *
+ * For a share or a score that always reads with the same decimals, such as
+ * a slice's `12.5%` of a pie.
+ *
+ * @param value - A finite number
+ * @param decimals - The decimals to keep
+ * @returns The number as it is read
+ */
+export function fixedText(value: number, decimals: number): string {
+  const text = value.toFixed(decimals);
+  const decimal = decimalSeparator();
+  return decimal === '.' ? text : text.replace('.', decimal);
+}
+
+/**
+ * What separates the items of a list whose items can end in a number:
+ * `, ` in English, `; ` in a language whose decimal separator is a comma,
+ * where `0,5, 1,5` cannot be told from `0, 5, 1, 5`.
+ *
+ * @returns The separator
+ */
+export function listSeparator(): string {
+  return decimalSeparator() === ',' ? '; ' : ', ';
+}
+
+/**
  * A fractional number rounded as the default format reads it: to
  * {@link DEFAULT_MAX_DECIMALS} places, or below
  * {@link SIGNIFICANT_DIGITS_BELOW} to {@link DEFAULT_SIGNIFICANT_DIGITS}

@@ -1,7 +1,7 @@
 import type { ExtremaTarget } from '@type/extrema';
 import type { MaidrLayer, PrCurvePoint } from '@type/grammar';
 import type { DescriptionState, TextState, TraceState } from '@type/state';
-import { defaultFormat } from '@util/format';
+import { defaultFormat, fixedText, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { isMeasured, missingText } from './bar';
@@ -253,12 +253,12 @@ export class PrCurveTrace extends RateCurveTrace {
     // Three decimals, as `PrecisionRecallDisplay` prints "AP = 0.76".
     const apText = (row: number): string => {
       const ap = this.averagePrecisions[row];
-      return isMeasured(ap) ? ap.toFixed(3) : missingText();
+      return isMeasured(ap) ? fixedText(ap, 3) : missingText();
     };
     const perCurve = (value: (row: number) => string): string => isMultiCurve
       ? this.prPoints
           .map((_curve, row) => t('model.nameWithValue', { name: this.groupNameAt(row), value: value(row) }))
-          .join(', ')
+          .join(listSeparator())
       : value(0);
 
     stats.push({ label: t('model.statAveragePrecision'), value: perCurve(apText) });
@@ -327,7 +327,7 @@ export class PrCurveTrace extends RateCurveTrace {
       }
       const gap = ap - prevalence;
       return t(gap < 0 ? 'model.prBelowBaseline' : 'model.prAboveBaseline', {
-        gap: Math.abs(gap).toFixed(3),
+        gap: fixedText(Math.abs(gap), 3),
       });
     };
     stats.push({ label: t('model.statAveragePrecisionAgainstBaseline'), value: perCurve(gapText) });
@@ -376,7 +376,7 @@ export class PrCurveTrace extends RateCurveTrace {
       recall: defaultFormat(Number(source.x)),
       y: this.yAxis,
       precision: defaultFormat(this.lineValues[point.row][point.col]),
-      f1: point.f1.toFixed(3),
+      f1: fixedText(point.f1, 3),
     });
     const threshold = RateCurveTrace.thresholdOf(source);
     const where = threshold === undefined

@@ -1,11 +1,14 @@
 import type { ScatterTrace } from '@model/scatter';
+import type { NotificationService } from '@service/notification';
 import type { MaidrLayer, RocPoint, ScatterPoint } from '@type/grammar';
 import type { NonEmptyTraceState } from '@type/state';
-import { afterEach, describe, expect, test } from '@jest/globals';
+import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { TraceFactory } from '@model/factory';
+import { PieTrace } from '@model/pie';
 import { FormatterService } from '@service/formatter';
+import { TextService } from '@service/text';
 import { TraceType } from '@type/grammar';
-import { defaultFormat, defaultLabelFormat, numberText } from '@util/format';
+import { defaultFormat, defaultLabelFormat, fixedText, listSeparator, numberText } from '@util/format';
 import { setLocale } from '@util/i18n';
 // Every pack but French, so that French stands for a language whose pack has
 // not arrived.
@@ -194,5 +197,59 @@ describe('numbers a trace keeps more digits of', () => {
     expect([threshold(1), threshold(0)]).toEqual(['0.905', '0.91']);
     setLocale('de');
     expect([threshold(1), threshold(0)]).toEqual(['0,905', '0,91']);
+  });
+});
+
+describe('shares and lists', () => {
+  test('a number with fixed decimals keeps toFixed\'s rounding and takes the language\'s separator', () => {
+    expect([fixedText(12.5, 1), fixedText(1.005, 2), fixedText(0.7281, 3)]).toEqual(['12.5', '1.00', '0.728']);
+    setLocale('de');
+    expect([fixedText(12.5, 1), fixedText(1.005, 2), fixedText(0.7281, 3)]).toEqual(['12,5', '1,00', '0,728']);
+  });
+
+  test('a list whose items end in numbers is split with a semicolon where the decimal mark is a comma', () => {
+    expect(listSeparator()).toBe(', ');
+    setLocale('de');
+    expect(listSeparator()).toBe('; ');
+    setLocale('es');
+    expect(listSeparator()).toBe('; ');
+    setLocale('hi');
+    expect(listSeparator()).toBe(', ');
+    setLocale('ko');
+    expect(listSeparator()).toBe(', ');
+  });
+
+  test('a pie slice\'s share reads with the decimal comma', () => {
+    const trace = new PieTrace({
+      id: 'slices',
+      type: TraceType.PIE,
+      axes: { x: { label: 'Fruit' }, y: { label: 'Units' } },
+      data: [{ x: 'Apples', y: 1 }, { x: 'Bananas', y: 7 }],
+    });
+    const share = (): unknown => (trace.state as NonEmptyTraceState).text.z?.value;
+    trace.moveToIndex(0, 0);
+
+    expect(share()).toBe('12.5%');
+    setLocale('de');
+    expect(share()).toBe('12,5%');
+  });
+
+  test('several values at one place are read as a list the reader can split', () => {
+    const layer: MaidrLayer = {
+      id: 'points',
+      type: TraceType.SCATTER,
+      axes: { x: { label: 'x' }, y: { label: 'y' } },
+      data: [{ x: 1, y: 0.5 }, { x: 1, y: 1.5 }, { x: 2, y: 2.5 }],
+    };
+    const read = (): string => {
+      const trace = TraceFactory.create(layer);
+      const text = new TextService({ notify: jest.fn() } as unknown as NotificationService, new FormatterService({ id: 'chart', subplots: [[{ layers: [layer] }]] }));
+      trace.moveToIndex(0, 0);
+      return text.format(trace.state);
+    };
+
+    expect(read()).toBe('x is 1, y are 0.5, 1.5');
+    setLocale('de');
+    expect(read()).toBe('x ist 1, y sind 0,5; 1,5');
   });
 });

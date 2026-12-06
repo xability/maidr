@@ -8,7 +8,7 @@ import { focusedSubplotTitle } from '@model/plot';
 import { Emitter } from '@type/event';
 import { isLayerSwitchTraceState } from '@type/state';
 import { Constant } from '@util/constant';
-import { defaultFormat } from '@util/format';
+import { defaultFormat, fixedText, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { plotTypeLabel } from '@util/plotTypeLabel';
 
@@ -163,7 +163,7 @@ export class TextService implements Observer<PlotState>, Disposable {
       return t('text.trendNeutral');
     }
     if (Array.isArray(value)) {
-      return this.formatArrayValue(value, 'z').join(Constant.COMMA_SPACE);
+      return this.formatArrayValue(value, 'z').join(listSeparator());
     }
     return this.formatSingleValue(value, 'z');
   }
@@ -245,7 +245,7 @@ export class TextService implements Observer<PlotState>, Disposable {
     // Add main coordinate (x for vertical, y for horizontal)
     if (text.main && text.main.value !== undefined) {
       const mainValue = Array.isArray(text.main.value)
-        ? this.formatArrayValue(text.main.value as (number | string)[], mainAxisType).join(', ')
+        ? this.formatArrayValue(text.main.value as (number | string)[], mainAxisType).join(listSeparator())
         : this.formatSingleValue(text.main.value as number | string, mainAxisType);
       parts.push(t('text.labelIsValue', { label: text.main.label, value: mainValue }));
     }
@@ -253,7 +253,7 @@ export class TextService implements Observer<PlotState>, Disposable {
     // Add cross coordinate (y for vertical, x for horizontal)
     if (text.cross && text.cross.value !== undefined) {
       const crossValue = Array.isArray(text.cross.value)
-        ? this.formatArrayValue(text.cross.value as (number | string)[], crossAxisType).join(', ')
+        ? this.formatArrayValue(text.cross.value as (number | string)[], crossAxisType).join(listSeparator())
         : this.formatSingleValue(text.cross.value as number | string, crossAxisType);
       parts.push(t('text.labelIsValue', { label: text.cross.label, value: crossValue }));
     }
@@ -261,7 +261,7 @@ export class TextService implements Observer<PlotState>, Disposable {
     // Add z/type information (for line plots this includes group/type like "MAV=3")
     if (text.z && text.z.value !== undefined) {
       const zValue = Array.isArray(text.z.value)
-        ? this.formatArrayValue(text.z.value as (number | string)[], 'z').join(Constant.COMMA_SPACE)
+        ? this.formatArrayValue(text.z.value as (number | string)[], 'z').join(listSeparator())
         : this.formatSingleValue(text.z.value as number | string, 'z');
       parts.push(t('text.labelIsValue', { label: text.z.label, value: zValue }));
     }
@@ -646,7 +646,7 @@ export class TextService implements Observer<PlotState>, Disposable {
     } else if (Array.isArray(state.main.value)) {
       verbose.push(t('text.labelIsValue', {
         label: state.main.label,
-        value: this.formatArrayValue(state.main.value as (number | string)[], mainAxisType).join(Constant.COMMA_SPACE),
+        value: this.formatArrayValue(state.main.value as (number | string)[], mainAxisType).join(listSeparator()),
       }));
     } else {
       verbose.push(t('text.labelIsValue', {
@@ -667,7 +667,7 @@ export class TextService implements Observer<PlotState>, Disposable {
       const label = cross.label;
       const outliers = cross.value as (number | string)[];
       const formattedOutliers = this.formatArrayValue(outliers, crossAxisType);
-      const outlierStr = `${Constant.OPEN_BRACKET}${formattedOutliers.join(Constant.COMMA_SPACE)}${Constant.CLOSE_BRACKET}`;
+      const outlierStr = `${Constant.OPEN_BRACKET}${formattedOutliers.join(listSeparator())}${Constant.CLOSE_BRACKET}`;
       const reading = t('text.labelIsValue', {
         label: state.main.label,
         value: this.formatSingleValue(state.main.value as number | string, mainAxisType),
@@ -725,12 +725,12 @@ export class TextService implements Observer<PlotState>, Disposable {
       } else if (cross.value.length > 1) {
         verbose.push(t('text.labelAreValues', {
           label: crossLabel,
-          values: this.formatArrayValue(cross.value as (number | string)[], crossAxisType).join(Constant.COMMA_SPACE),
+          values: this.formatArrayValue(cross.value as (number | string)[], crossAxisType).join(listSeparator()),
         }));
       } else if (cross.value.length > 0) {
         verbose.push(t('text.labelIsValue', {
           label: crossLabel,
-          value: this.formatArrayValue(cross.value as (number | string)[], crossAxisType).join(Constant.COMMA_SPACE),
+          value: this.formatArrayValue(cross.value as (number | string)[], crossAxisType).join(listSeparator()),
         }));
       } else {
         // A cross axis with nothing on it at this point: the label alone, as
@@ -769,7 +769,7 @@ export class TextService implements Observer<PlotState>, Disposable {
         value: this.formatSingleValue(state.stack.value, crossAxisType),
       }));
       if (state.stack.share !== undefined) {
-        verbose.push(t('text.shareOfTotal', { percent: (state.stack.share * 100).toFixed(1) }));
+        verbose.push(t('text.shareOfTotal', { percent: fixedText(state.stack.share * 100, 1) }));
       }
     }
 
@@ -919,7 +919,7 @@ export class TextService implements Observer<PlotState>, Disposable {
    * @returns The bracketed list
    */
   private bracketed(values: (number | string)[], axis: AxisType): string {
-    return `${Constant.OPEN_BRACKET}${this.formatArrayValue(values, axis).join(Constant.COMMA_SPACE)}${Constant.CLOSE_BRACKET}`;
+    return `${Constant.OPEN_BRACKET}${this.formatArrayValue(values, axis).join(listSeparator())}${Constant.CLOSE_BRACKET}`;
   }
 
   /**
@@ -960,7 +960,7 @@ export class TextService implements Observer<PlotState>, Disposable {
       parts.push(t('text.noPoints'));
     } else {
       const pointStrs = points.map(
-        p => `(${this.formatSingleValue(p.x, mainAxisType)}, ${this.formatSingleValue(p.y, crossAxisType)})`,
+        p => `(${this.formatSingleValue(p.x, mainAxisType)}${listSeparator()}${this.formatSingleValue(p.y, crossAxisType)})`,
       ).join(Constant.COMMA_SPACE);
       parts.push(points.length === 1
         ? t('text.pointIsOne', { points: pointStrs })
@@ -1005,7 +1005,7 @@ export class TextService implements Observer<PlotState>, Disposable {
       parts.push(t('text.noPoints'));
     } else {
       const pointStrs = points.map(
-        p => `(${this.formatSingleValue(p.x, mainAxisType)}, ${this.formatSingleValue(p.y, crossAxisType)})`,
+        p => `(${this.formatSingleValue(p.x, mainAxisType)}${listSeparator()}${this.formatSingleValue(p.y, crossAxisType)})`,
       );
       parts.push(t('text.tersePoints', { points: pointStrs.join(Constant.COMMA_SPACE) }));
     }

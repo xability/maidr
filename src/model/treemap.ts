@@ -12,7 +12,7 @@ import type {
 import type { AudioState, BrailleState, DescriptionState, HighlightState, TextAside, TextState, TraceEmptyState, TraceState } from '@type/state';
 import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
 import { TraceType } from '@type/grammar';
-import { defaultFormat } from '@util/format';
+import { defaultFormat, fixedText } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { findNamedCell } from '@util/navigation';
@@ -132,7 +132,7 @@ function valueAxis(): string {
 
 /** Formats a fraction as a percentage, to one decimal place. */
 function asPercent(fraction: number): string {
-  return `${(fraction * 100).toFixed(1)}%`;
+  return `${fixedText(fraction * 100, 1)}%`;
 }
 
 /**

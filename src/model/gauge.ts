@@ -2,7 +2,7 @@ import type { GaugeBand, GaugePoint, MaidrLayer } from '@type/grammar';
 import type { Movable } from '@type/movable';
 import type { AudioState, BrailleState, DescriptionState, TextState } from '@type/state';
 import type { Dimension, NearestPoint } from './abstract';
-import { defaultFormat } from '@util/format';
+import { defaultFormat, fixedText, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { Svg } from '@util/svg';
@@ -103,7 +103,7 @@ function describeBands(bands: GaugeBand[]): string {
       label: band.label,
       edge: defaultFormat(Number(band.to)),
     }))
-    .join(', ');
+    .join(listSeparator());
 }
 
 /**
@@ -350,7 +350,7 @@ export class GaugeTrace extends AbstractTrace {
       stats.push({
         label: t('model.statPositionInRange'),
         value: t('model.percentValue', {
-          value: (((this.value - this.min) / span) * 100).toFixed(1),
+          value: fixedText(((this.value - this.min) / span) * 100, 1),
         }),
       });
     }
