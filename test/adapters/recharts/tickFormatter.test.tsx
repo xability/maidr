@@ -1,0 +1,438 @@
+/**
+ * @jest-environment jsdom
+ *
+ * A category is named by what its axis prints.
+ *
+ * A Recharts category axis prints each tick through its `tickFormatter`, so
+ * a bar chart of timestamps under `<XAxis dataKey="at" tickFormatter={day} />`
+ * shows "Jan 5" where the row holds 1,767,592,800,000. The adapter read the
+ * row, and announced "Day is 1,767,592,800,000". `<MaidrRecharts>` now calls
+ * the formatter on each row and hands the converter what it printed
+ * (`categoryNames`), which the hook takes as an option.
+ *
+ * `<Maidr>` is stood in for so the data `<MaidrRecharts>` hands it can be
+ * read; the chart itself is drawn.
+ */
+
+import type { MaidrRechartsProps, RechartsAdapterConfig } from '@adapters/recharts/types';
+import type { Maidr as MaidrData, MaidrLayer } from '@type/grammar';
+import type { ReactElement, ReactNode } from 'react';
+import { categoryNamesFor, tickFormatterFor } from '@adapters/recharts/childProps';
+import { convertRechartsToMaidr } from '@adapters/recharts/converters';
+import { MaidrRecharts } from '@adapters/recharts/MaidrRecharts';
+import { useRechartsAdapter } from '@adapters/recharts/useRechartsAdapter';
+import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
+import { cleanup, render, renderHook } from '@testing-library/react';
+import { Orientation } from '@type/grammar';
+import { createElement, Fragment } from 'react';
+import { Bar, BarChart, Line, LineChart, ResponsiveContainer, XAxis, YAxis } from 'recharts';
+
+const seen: MaidrData[] = [];
+
+jest.mock('../../../src/maidr-component', () => ({
+  Maidr: ({ data, children }: { data: MaidrData; children: ReactNode }): ReactNode => {
+    seen.push(data);
+    return children;
+  },
+}));
+
+class ResizeObserverStub {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+
+// The chart reports a formatter that throws on purpose.
+const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+beforeAll(() => {
+  (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = ResizeObserverStub;
+});
+
+afterEach(() => {
+  cleanup();
+  seen.length = 0;
+  warn.mockClear();
+});
+
+afterAll(() => {
+  warn.mockRestore();
+});
+
+/** Midnight on 5, 6 and 7 January 2026, the reader's own. */
+const DAYS = [5, 6, 7].map(day => new Date(2026, 0, day).getTime());
+const VISITS = DAYS.map((at, index) => ({ at, visits: [12, 18, 9][index] }));
+const Y_KEYS = ['visits'];
+
+/** What the example's axis prints: "Jan 5". */
+function day(at: unknown): string {
+  return new Date(at as number).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+const NAMES = ['Jan 5', 'Jan 6', 'Jan 7'];
+
+/**
+ * A bar chart of the visits, its category axis as given.
+ * @param axis - The `<XAxis>` props
+ * @returns The chart
+ */
+function barChart(axis: Record<string, unknown>): ReactElement {
+  return createElement(
+    BarChart,
+    { width: 400, height: 300, data: VISITS },
+    createElement(XAxis, axis),
+    createElement(YAxis, null),
+    createElement(Bar, { dataKey: 'visits', isAnimationActive: false }),
+  );
+}
+
+/**
+ * The first layer `<MaidrRecharts>` hands MAIDR.
+ * @param props - The wrapper's props, over a bar chart of the visits
+ * @param child - The chart
+ * @returns The layer
+ */
+function layerOf(props: Partial<MaidrRechartsProps>, child: ReactElement): MaidrLayer {
+  render(createElement(MaidrRecharts, {
+    id: 'visits',
+    data: VISITS,
+    chartType: 'bar',
+    xKey: 'at',
+    yKeys: Y_KEYS,
+    ...props,
+    children: child,
+  } as MaidrRechartsProps));
+  return seen[seen.length - 1].subplots[0][0].layers[0];
+}
+
+/** The first layer the converter builds for a config over the visits. */
+function converted(config: Partial<RechartsAdapterConfig>): MaidrLayer {
+  return convertRechartsToMaidr({ id: 'c', data: VISITS, xKey: 'at', yKeys: Y_KEYS, ...config } as RechartsAdapterConfig)
+    .subplots[0][0]
+    .layers[0];
+}
+
+describe('a category named by its axis\'s tickFormatter', () => {
+  it('names each bar by what the axis prints', () => {
+    const layer = layerOf({}, barChart({ dataKey: 'at', tickFormatter: day }));
+
+    expect(layer.data).toEqual([
+      { x: 'Jan 5', y: 12 },
+      { x: 'Jan 6', y: 18 },
+      { x: 'Jan 7', y: 9 },
+    ]);
+  });
+
+  it('names each point of a line drawn on a category axis', () => {
+    const chart = createElement(
+      LineChart,
+      { width: 400, height: 300, data: VISITS },
+      createElement(XAxis, { dataKey: 'at', tickFormatter: day }),
+      createElement(Line, { dataKey: 'visits', isAnimationActive: false }),
+    );
+
+    const layer = layerOf({ chartType: 'line' }, chart);
+
+    expect((layer.data as { x: unknown }[][])[0].map(point => point.x)).toEqual(NAMES);
+  });
+
+  it('names the categories of bars drawn on their side off the <YAxis>', () => {
+    const chart = createElement(
+      BarChart,
+      { width: 400, height: 300, data: VISITS, layout: 'vertical' },
+      createElement(XAxis, { type: 'number', tickFormatter: () => 'not this one' }),
+      createElement(YAxis, { dataKey: 'at', type: 'category', tickFormatter: day }),
+      createElement(Bar, { dataKey: 'visits', isAnimationActive: false }),
+    );
+
+    const layer = layerOf({ orientation: Orientation.HORIZONTAL }, chart);
+
+    expect(layer.data).toEqual([
+      { x: 12, y: 'Jan 5' },
+      { x: 18, y: 'Jan 6' },
+      { x: 9, y: 'Jan 7' },
+    ]);
+  });
+
+  it('hands the formatter the row\'s value and its place', () => {
+    const calls: unknown[][] = [];
+    const formatter = (value: unknown, index: number): string => {
+      calls.push([value, index]);
+      return `#${index}`;
+    };
+
+    layerOf({}, barChart({ dataKey: 'at', tickFormatter: formatter }));
+
+    expect(calls.slice(0, 3)).toEqual(DAYS.map((at, index) => [at, index]));
+  });
+
+  it('keeps the value of a row the formatter throws on, and says so once', () => {
+    const formatter = (value: unknown): string => {
+      if (value === DAYS[1])
+        throw new Error('no such day');
+      return day(value);
+    };
+
+    // Hidden, so that Recharts does not draw the ticks: it would call the
+    // formatter too, and throw.
+    const layer = layerOf({}, barChart({ dataKey: 'at', hide: true, tickFormatter: formatter }));
+
+    expect((layer.data as { x: unknown }[]).map(point => point.x)).toEqual(['Jan 5', DAYS[1], 'Jan 7']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain('tickFormatter threw on 1 of 3 rows (no such day)');
+  });
+
+  it.each([
+    ['nothing', undefined],
+    ['null', null],
+    ['an empty string', ''],
+    ['spaces', '   '],
+    ['an object', { label: 'Jan 5' }],
+    ['a React element', createElement('tspan', null, 'Jan 5')],
+    ['not a number', Number.NaN],
+    ['true', true],
+  ])('keeps the value of a row the formatter returns %s for', (_, returned) => {
+    const layer = layerOf({}, barChart({ dataKey: 'at', tickFormatter: () => returned }));
+
+    expect((layer.data as { x: unknown }[]).map(point => point.x)).toEqual(DAYS);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('names a category by a number the formatter returns', () => {
+    const layer = layerOf({}, barChart({ dataKey: 'at', tickFormatter: (value: number) => new Date(value).getDate() }));
+
+    expect((layer.data as { x: unknown }[]).map(point => point.x)).toEqual([5, 6, 7]);
+  });
+
+  it('leaves a chart without a formatter as it was', () => {
+    const layer = layerOf({}, barChart({ dataKey: 'at' }));
+
+    expect((layer.data as { x: unknown }[]).map(point => point.x)).toEqual(DAYS);
+  });
+
+  it('does not name positions that are announced as dates', () => {
+    // Hidden, so that Recharts does not call the formatter to draw the ticks.
+    const formatter = jest.fn(day);
+    const onTimeScale = layerOf({}, barChart({ dataKey: 'at', scale: 'time', hide: true, tickFormatter: formatter }));
+    const told = layerOf({ timeAxis: true }, barChart({ dataKey: 'at', hide: true, tickFormatter: formatter }));
+    const dates = VISITS.map(row => ({ ...row, at: new Date(row.at) }));
+    const ofDates = layerOf({ data: dates }, barChart({ dataKey: 'at', hide: true, tickFormatter: formatter }));
+
+    for (const layer of [onTimeScale, told, ofDates]) {
+      expect((layer.data as { x: unknown }[]).map(point => point.x)).toEqual(DAYS);
+      expect(layer.axes?.x?.format).toEqual({ type: 'date' });
+    }
+    // Where the axis says it is one of dates, the formatter is not called.
+    expect(formatter).not.toHaveBeenCalled();
+  });
+
+  it('takes names given as a prop over the axis\'s formatter', () => {
+    const layer = layerOf(
+      { categoryNames: ['Mon', 'Tue', 'Wed'] },
+      barChart({ dataKey: 'at', tickFormatter: day }),
+    );
+
+    expect((layer.data as { x: unknown }[]).map(point => point.x)).toEqual(['Mon', 'Tue', 'Wed']);
+  });
+
+  it('reads no panel\'s axis in a grid', () => {
+    render(createElement(MaidrRecharts, {
+      id: 'grid',
+      data: VISITS,
+      xKey: 'at',
+      yKeys: Y_KEYS,
+      subplots: [[{ chartType: 'bar' }]],
+      children: barChart({ dataKey: 'at', tickFormatter: day }),
+    } as MaidrRechartsProps));
+
+    const layer = seen[seen.length - 1].subplots[0][0].layers[0];
+    expect((layer.data as { x: unknown }[]).map(point => point.x)).toEqual(DAYS);
+  });
+});
+
+describe('tickFormatterFor', () => {
+  it('reads the formatter off a category axis that carries the key', () => {
+    expect(tickFormatterFor(barChart({ dataKey: 'at', tickFormatter: day }), false, 'at')).toBe(day);
+    expect(tickFormatterFor(barChart({ dataKey: 'at', type: 'category', tickFormatter: day }), false, 'at')).toBe(day);
+  });
+
+  it('reads an axis nested inside a container or a fragment', () => {
+    const nested = createElement(ResponsiveContainer, {
+      width: 400,
+      height: 300,
+      children: createElement(Fragment, null, barChart({ dataKey: 'at', tickFormatter: day })),
+    });
+
+    expect(tickFormatterFor(nested, false, 'at')).toBe(day);
+  });
+
+  it('answers nothing for a number axis, whose formatter prints the ticks it chooses', () => {
+    expect(tickFormatterFor(barChart({ dataKey: 'at', type: 'number', tickFormatter: day }), false, 'at')).toBeUndefined();
+    // A `<YAxis>` is a number axis unless it says otherwise.
+    const sideways = createElement(
+      BarChart,
+      { width: 400, height: 300, data: VISITS, layout: 'vertical' },
+      createElement(YAxis, { dataKey: 'at', tickFormatter: day }),
+    );
+    expect(tickFormatterFor(sideways, true, 'at')).toBeUndefined();
+  });
+
+  it('answers nothing for an axis that carries another key, or none', () => {
+    expect(tickFormatterFor(barChart({ dataKey: 'label', tickFormatter: day }), false, 'at')).toBeUndefined();
+    expect(tickFormatterFor(barChart({ tickFormatter: day }), false, 'at')).toBeUndefined();
+    expect(tickFormatterFor(barChart({ dataKey: (row: { at: number }) => row.at, tickFormatter: day }), false, 'at')).toBeUndefined();
+  });
+
+  it('answers nothing without a formatter that is a function', () => {
+    expect(tickFormatterFor(barChart({ dataKey: 'at' }), false, 'at')).toBeUndefined();
+    expect(tickFormatterFor(barChart({ dataKey: 'at', tickFormatter: 'short' }), false, 'at')).toBeUndefined();
+  });
+});
+
+describe('categoryNamesFor', () => {
+  it('answers one name per row, and none for a missing row', () => {
+    const rows = [VISITS[0], null, VISITS[2]];
+
+    expect(categoryNamesFor(rows, 'at', day)).toEqual({ names: ['Jan 5', null, 'Jan 7'], failed: 0 });
+  });
+
+  it('answers nothing without data, a key or a formatter', () => {
+    expect(categoryNamesFor(undefined, 'at', day)).toBeUndefined();
+    expect(categoryNamesFor(VISITS, undefined, day)).toBeUndefined();
+    expect(categoryNamesFor(VISITS, 'at', undefined)).toBeUndefined();
+  });
+});
+
+describe('categoryNames', () => {
+  it('names the categories of the layers that stand the key on an axis', () => {
+    const rows = VISITS.map(row => ({ ...row, returning: row.visits / 3 }));
+
+    const stacked = converted({ chartType: 'stacked_bar', data: rows, yKeys: ['visits', 'returning'], categoryNames: NAMES });
+    const area = converted({ chartType: 'area', categoryNames: NAMES });
+
+    expect((stacked.data as { x: unknown }[][]).map(series => series.map(point => point.x))).toEqual([NAMES, NAMES]);
+    expect((area.data as { x: unknown }[][])[0].map(point => point.x)).toEqual(NAMES);
+  });
+
+  it('names every layer of a composed chart that has categories', () => {
+    const maidr = convertRechartsToMaidr({
+      id: 'c',
+      data: VISITS,
+      xKey: 'at',
+      layers: [{ yKey: 'visits', chartType: 'bar' }, { yKey: 'visits', chartType: 'line' }],
+      categoryNames: NAMES,
+    });
+    const [bars, line] = maidr.subplots[0][0].layers;
+
+    expect((bars.data as { x: unknown }[]).map(point => point.x)).toEqual(NAMES);
+    expect((line.data as { x: unknown }[][])[0].map(point => point.x)).toEqual(NAMES);
+  });
+
+  it('follows the bars round on a reversed axis', () => {
+    const layer = converted({ chartType: 'bar', categoryAxisReversed: true, categoryNames: NAMES });
+
+    expect(layer.data).toEqual([
+      { x: 'Jan 7', y: 9 },
+      { x: 'Jan 6', y: 18 },
+      { x: 'Jan 5', y: 12 },
+    ]);
+  });
+
+  it('leaves a scatter\'s positions as numbers', () => {
+    const layer = converted({ chartType: 'scatter', categoryNames: NAMES });
+
+    expect((layer.data as { x: unknown }[]).map(point => point.x)).toEqual(DAYS);
+  });
+
+  it('keeps the value of a row whose entry is not a name', () => {
+    const layer = converted({ chartType: 'bar', categoryNames: ['Jan 5', null, ''] });
+
+    expect((layer.data as { x: unknown }[]).map(point => point.x)).toEqual(['Jan 5', DAYS[1], DAYS[2]]);
+  });
+
+  it('is not read where the positions are announced as dates', () => {
+    const layer = converted({ chartType: 'bar', timeAxis: true, categoryNames: NAMES });
+
+    expect((layer.data as { x: unknown }[]).map(point => point.x)).toEqual(DAYS);
+    expect(layer.axes?.x?.format).toEqual({ type: 'date' });
+  });
+
+  it('is not read in subplot mode', () => {
+    const maidr = convertRechartsToMaidr({
+      id: 'grid',
+      data: VISITS,
+      xKey: 'at',
+      yKeys: Y_KEYS,
+      subplots: [[{ chartType: 'bar' }]],
+      categoryNames: NAMES,
+    });
+
+    expect((maidr.subplots[0][0].layers[0].data as { x: unknown }[]).map(point => point.x)).toEqual(DAYS);
+  });
+
+  it('reaches the converter through the hook, which calls no formatter', () => {
+    const { result } = renderHook(() => useRechartsAdapter({
+      id: 'h',
+      data: VISITS,
+      chartType: 'bar',
+      xKey: 'at',
+      yKeys: Y_KEYS,
+      categoryNames: VISITS.map(row => day(row.at)),
+    }));
+
+    const layer = result.current.subplots[0][0].layers[0];
+    expect((layer.data as { x: unknown }[]).map(point => point.x)).toEqual(NAMES);
+  });
+
+  it('keeps the hook\'s result across renders that write the same names inline', () => {
+    const { result, rerender } = renderHook(() => useRechartsAdapter({
+      id: 'h',
+      data: VISITS,
+      chartType: 'bar',
+      xKey: 'at',
+      yKeys: Y_KEYS,
+      categoryNames: VISITS.map(row => day(row.at)),
+    }));
+    const first = result.current;
+
+    rerender();
+
+    expect(result.current).toBe(first);
+  });
+});
+
+describe('the conversion memo under a tickFormatter', () => {
+  it('holds when the parent renders again with a new formatter that prints the same', () => {
+    const chart = (): ReactElement => createElement(MaidrRecharts, {
+      id: 'visits',
+      data: VISITS,
+      chartType: 'bar' as const,
+      xKey: 'at',
+      yKeys: Y_KEYS,
+      // A new function every render, as an inline arrow is.
+      children: barChart({ dataKey: 'at', tickFormatter: (value: unknown) => day(value) }),
+    });
+    const { rerender } = render(chart());
+
+    rerender(chart());
+
+    expect(seen[seen.length - 1]).toBe(seen[0]);
+  });
+
+  it('picks up a formatter that prints something else', () => {
+    const chart = (formatter: (value: unknown) => string): ReactElement => createElement(MaidrRecharts, {
+      id: 'visits',
+      data: VISITS,
+      chartType: 'bar' as const,
+      xKey: 'at',
+      yKeys: Y_KEYS,
+      children: barChart({ dataKey: 'at', tickFormatter: formatter }),
+    });
+    const { rerender } = render(chart(day));
+
+    rerender(chart(value => `Day ${new Date(value as number).getDate()}`));
+
+    const names = (seen[seen.length - 1].subplots[0][0].layers[0].data as { x: unknown }[]).map(point => point.x);
+    expect(names).toEqual(['Day 5', 'Day 6', 'Day 7']);
+  });
+});
