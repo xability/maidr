@@ -70,6 +70,10 @@ jobs:
       # single-file bundle that is gitignored like dist/.
       - name: Build MUI X Charts example
         run: npm run build:mui-x-charts-example
+      # recharts.spec.ts drives the Recharts example app, another single-file
+      # Vite build.
+      - name: Build Recharts example
+        run: npm run build:recharts-example
 
       # continue-on-error so the report step below always gets the output;
       # the final step re-raises the failure. tee captures the list-reporter
