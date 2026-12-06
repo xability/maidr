@@ -56,7 +56,9 @@ export function ParallelCoordinatesExample(): JSX.Element {
         xLabel="Variable"
         yLabel="Value"
       >
-        <LineChart width={600} height={350} data={axisRows}>
+        {/* The axis names are centred on the axes, so the last one needs room
+            to the right of the plot; Recharts' default 5px margin cut it off. */}
+        <LineChart width={670} height={350} data={axisRows} margin={{ top: 5, right: 70, bottom: 5, left: 5 }}>
           <CartesianGrid strokeDasharray="3 3" />
           <XAxis dataKey="axis" />
           {/* The drawn scale is the normalised one; MAIDR announces the raw values. */}
