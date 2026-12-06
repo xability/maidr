@@ -341,6 +341,27 @@ function cellDatum(el: Element): Record<string, unknown> | undefined {
 }
 
 /**
+ * Whether a drawn cell's value is the one a panel is named by.
+ *
+ * The panel's value is text, written from the rows the converter read. A
+ * cell over a date can hold it in another form than those rows: a timestamp
+ * where the rows hold the text Vega parsed it from (`"2024-03-05"`), or a
+ * `Date`. The two are then compared as instants.
+ *
+ * @param value - The cell's value
+ * @param key - The panel's value
+ * @returns True when they are the same value
+ */
+function sameFacetValue(value: unknown, key: string): boolean {
+  if (String(value) === key)
+    return true;
+  const time = value instanceof Date ? value.getTime() : typeof value === 'number' ? value : Number.NaN;
+  if (!Number.isFinite(time))
+    return false;
+  return (/^-?\d+$/.test(key) ? Number(key) : Date.parse(key)) === time;
+}
+
+/**
  * Pair each panel with the drawn cell whose bound row holds its facet values.
  *
  * @param items - The drawn cells that hold marks
@@ -362,7 +383,7 @@ function cellsByValue(
   if (rows.some(row => fields.some(field => !(field in row!))))
     return undefined;
   return expected.map(({ values }) => {
-    const found = items.filter((_, i) => values!.every(([field, key]) => String(rows[i]![field]) === key));
+    const found = items.filter((_, i) => values!.every(([field, key]) => sameFacetValue(rows[i]![field], key)));
     return found.length === 1 ? found[0] : null;
   });
 }

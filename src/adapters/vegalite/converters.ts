@@ -7078,6 +7078,9 @@ function buildFacetMaidr(
     // whatever the facet's sort, and Vega sorts the cells as it lays them
     // out. Read from those, a facet of rows naming 10 before 9 named its
     // first panel "g: 10" and outlined the cell drawn first, panel 9's (#1852).
+    // Where the cells do not hold the field (a facet over a time unit holds
+    // `month_date`), the domain's order stands, and `stampFacetCells` pairs
+    // the cells by place, as it did before.
     const rowKeys: (string | null)[] = rowField
       ? resolveFacetCellKeys(view, rowField, names.cellGroup)
       ?? resolveDomainKeys(rowField, allRows, view, compiledName(names.facet, 'row_domain'))
