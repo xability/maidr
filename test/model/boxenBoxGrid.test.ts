@@ -13,10 +13,13 @@
  */
 
 import type { BoxenTrace } from '@model/boxen';
+import type { SettingsService } from '@service/settings';
 import type { BoxenBoxesSelector, BoxenPoint, MaidrLayer } from '@type/grammar';
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { TraceFactory } from '@model/factory';
+import { HighlightService } from '@service/highlight';
 import { TraceType } from '@type/grammar';
+import { DEFAULT_SETTINGS } from '@type/settings';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -359,6 +362,30 @@ describe('the outliers of a boxen whose boxes the layer lists', () => {
     const trace = boxen([WITH_OUTLIERS], selectors);
 
     expect(outlinedAt(trace, 0)).toEqual(['0:0', '0:1', '0:2', '0:3']);
+  });
+
+  test('are drawn by the highlight service over every box of the ladder', () => {
+    // The stop's highlight is a list of the boxes' copies, which the service
+    // draws one overlay for each, with nothing on the console.
+    draw([4]);
+    drawDots([['ten', 320], ['ninety', 110]]);
+    layOut();
+    const selectors: BoxenBoxesSelector[] = [{ boxes: ['.segment .cell:nth-child(1) path'], outliers: ['circle.flier'] }];
+    const trace = boxen([WITH_OUTLIERS], selectors);
+    const settings: Pick<SettingsService, 'loadSettings' | 'onChange'> = {
+      loadSettings: () => DEFAULT_SETTINGS,
+      onChange: () => ({ dispose: () => {} }),
+    };
+    const service = new HighlightService(settings as SettingsService, () => [document.body]);
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+    trace.moveToIndex(0, 7);
+
+    service.update(trace.state);
+
+    const overlays = [...document.querySelectorAll('[id^="maidr-highlight"]')];
+    expect(overlays.map(overlay => overlay.getAttribute('data-name'))).toEqual(['0:0', '0:1', '0:2', '0:3']);
+    expect(errors).not.toHaveBeenCalled();
+    service.dispose();
   });
 
   test('pair each distribution\'s marks with its own outliers', () => {

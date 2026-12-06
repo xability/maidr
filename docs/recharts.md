@@ -1543,7 +1543,7 @@ const outliers = distributions.flatMap(row => (row.slow ?? []).map(value => ({ r
 </MaidrRecharts>
 ```
 
-A row's points are found by their place among the `<Scatter>`'s, counted from the rows before it, a row dropped for having no median among them. So the `<Scatter>` draws nothing but those points: no `line`, and no children. Which of a row's points is which outlier does not matter; they are paired by where they are drawn. Where the points cannot be paired -- not one per outlier, or no `outlierClassName` -- an outlier outlines every box of its distribution.
+A row's points are found by their place among the `<Scatter>`'s, counted from the rows before it, a row dropped for having no median among them. Only the numbers a row lists are counted: an entry that is not one, such as `null`, `NaN` or a word, is no outlier, and the `<Scatter>` draws no point for it. A point drawn for one moves every later row's run by one. So the `<Scatter>` draws nothing but those points: no `line`, and no children. Which of a row's points is which outlier does not matter; they are paired by where they are drawn. Where the points cannot be paired -- not one per outlier, or no `outlierClassName` -- an outlier outlines every box of its distribution.
 
 ## Multi-Panel (Faceted) Charts
 
