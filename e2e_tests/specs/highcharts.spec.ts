@@ -1,5 +1,6 @@
 import type { ExampleCase } from '../utils/library-examples';
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { LibraryExamplePage } from '../page-objects/plots/libraryExample-page';
 import { describeExamples } from '../utils/library-examples';
 
 /**
@@ -523,4 +524,28 @@ const CASES: ExampleCase[] = [
 
 test.describe('Highcharts examples', () => {
   describeExamples(CASES, (chart, example) => chart.open(`examples/${example.page}.html`, example.id));
+});
+
+// #1809: MAIDR copies the mark when the reader reaches it, so a reader who
+// presses a key while Highcharts is still animating the chart in keeps an
+// outline where the mark was. When #1809 is fixed this turns red: drop the
+// `test.fail` then.
+test.fail('pie: a key pressed while the chart animates in outlines the slice announced', async ({ page }) => {
+  const chart = new LibraryExamplePage(page);
+  await chart.openWhileDrawing('examples/highcharts-pie.html', 'pie-chart');
+  await chart.enter();
+
+  const apples = await chart.step('ArrowRight');
+  await chart.waitUntilStill();
+  const outline = await chart.read();
+  const slice = await chart.markBox('.highcharts-point', 0);
+
+  expect(apples.text).toBe('Label is Apples, Value is 30, Percentage is 26.1%');
+  expect(outline.box).not.toBeNull();
+  const box = outline.box as NonNullable<typeof outline.box>;
+  const off = Math.max(
+    Math.abs(box.x + box.width / 2 - (slice.x + slice.width / 2)),
+    Math.abs(box.y + box.height / 2 - (slice.y + slice.height / 2)),
+  );
+  expect(off, 'the outline is not on the Apples slice').toBeLessThanOrEqual(4);
 });

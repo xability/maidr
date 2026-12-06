@@ -73,6 +73,19 @@ export class LibraryExamplePage extends BasePage {
     this.figureId = id;
     await this.navigateTo(path);
     await this.waitForChart();
+    await this.waitUntilStill();
+  }
+
+  /**
+   * Opens an example page and returns as soon as MAIDR has taken the chart,
+   * while the library may still be animating it in.
+   * @param path - The page, from the repository root
+   * @param id - The MAIDR id of the chart to read
+   */
+  public async openWhileDrawing(path: string, id: string): Promise<void> {
+    this.figureId = id;
+    await this.navigateTo(path);
+    await this.waitForChart();
   }
 
   /**
@@ -87,17 +100,10 @@ export class LibraryExamplePage extends BasePage {
     await this.navigateTo(path);
     await this.page.getByRole('button', { name: button, exact: true }).click();
     await this.waitForChart();
+    await this.waitUntilStill();
   }
 
-  /**
-   * Waits until MAIDR has the chart and the library has stopped drawing it.
-   *
-   * Highcharts and AnyChart animate a chart in, and MAIDR's outline is a copy
-   * of the mark as it stood when the reader got to it: a reader who arrives
-   * mid-animation is outlined where the mark was. A reader Tabbing in does
-   * not arrive that fast, so the tests wait, as they would, until nothing in
-   * the chart has changed for most of a second.
-   */
+  /** Waits until MAIDR has the chart, saying why when it never does. */
   private async waitForChart(): Promise<void> {
     try {
       await this.page.locator(`${this.figure} [tabindex="0"]`).first().waitFor({ state: 'attached', timeout: 15000 });
@@ -109,6 +115,17 @@ export class LibraryExamplePage extends BasePage {
         { cause: error },
       );
     }
+  }
+
+  /**
+   * Waits until nothing in the chart has changed for most of a second.
+   *
+   * Highcharts and AnyChart animate a chart in, and MAIDR's outline is a copy
+   * of the mark as it stood when the reader got to it: a reader who arrives
+   * mid-animation is outlined where the mark was (#1809). A reader Tabbing
+   * in does not arrive that fast, so the rows wait, as they would.
+   */
+  public async waitUntilStill(): Promise<void> {
     await this.page.evaluate((figureSelector) => {
       const scope = window as unknown as { lastChartMutation?: number };
       scope.lastChartMutation = Date.now();

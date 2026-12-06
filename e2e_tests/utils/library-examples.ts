@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import type { Box, LibraryReading } from '../page-objects/plots/libraryExample-page';
+import type { Box } from '../page-objects/plots/libraryExample-page';
 import { expect, test } from '@playwright/test';
 import { LibraryExamplePage } from '../page-objects/plots/libraryExample-page';
 
@@ -23,7 +23,7 @@ import { LibraryExamplePage } from '../page-objects/plots/libraryExample-page';
 
 /** One step: the keys pressed and what the last of them is heard as. */
 export interface ExampleStep {
-  readonly keys: readonly string[];
+  readonly keys: readonly [string, ...string[]];
   /** The text MAIDR shows after the last key, whitespace collapsed. */
   readonly heard: string | RegExp;
   /**
@@ -90,17 +90,18 @@ export async function readExample(
   }
 
   for (const step of example.steps) {
-    let reading: LibraryReading | null = null;
-    for (const key of step.keys) {
+    const [first, ...rest] = step.keys;
+    let reading = await chart.step(first);
+    for (const key of rest) {
       reading = await chart.step(key);
     }
-    const heard = (reading as LibraryReading).text;
+    const heard = reading.text;
     if (typeof step.heard === 'string') {
       expect(heard, `${example.id}: after ${step.keys.join(', ')}`).toBe(step.heard);
     } else {
       expect(heard, `${example.id}: after ${step.keys.join(', ')}`).toMatch(step.heard);
     }
-    const box = (reading as LibraryReading).box;
+    const box = reading.box;
     if (step.bare) {
       expect(box, `${example.id}: "${heard}" outlined something`).toBeNull();
       continue;
