@@ -14,7 +14,7 @@
 
 import type { BoxenTrace } from '@model/boxen';
 import type { BoxenPoint, MaidrLayer } from '@type/grammar';
-import { afterEach, describe, expect, test } from '@jest/globals';
+import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { TraceFactory } from '@model/factory';
 import { TraceType } from '@type/grammar';
 
@@ -176,5 +176,65 @@ describe('a boxen whose boxes the layer lists, lowest value first', () => {
 
     expect(boxes.map(box => box.getAttribute('data-name'))).toEqual(['0:0', '0:1', '0:2', '0:3', '1:0', '1:1']);
     expect(boxes.every(box => !box.hasAttribute('data-maidr-owned'))).toBe(true);
+  });
+});
+
+describe('the pointer over a boxen whose boxes the layer lists', () => {
+  /**
+   * Lays the boxes out as a stacked bar chart draws them: each distribution
+   * in a column 50 wide, 10 from the next, its boxes 40 high and stacked up
+   * the page from y = 300.
+   */
+  function layOut(): void {
+    jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const [row, segment] = (this.getAttribute('data-name') ?? '').split(':').map(Number);
+      if (!Number.isFinite(row) || !Number.isFinite(segment)) {
+        return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) };
+      }
+      const left = 100 + 60 * row;
+      const top = 300 - 40 * (segment + 1);
+      return { left, right: left + 50, top, bottom: top + 40, width: 50, height: 40, x: left, y: top, toJSON: () => ({}) };
+    });
+  }
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test('is on a distribution over any of its boxes, not only the middle one', () => {
+    // The middle box listed is the third, 180 to 220 down the page. The top
+    // box is 140 to 180, so its middle is 20 from the middle box, past the
+    // pointer's reach of 12.
+    draw([4]);
+    layOut();
+    const trace = boxen([TWO_RUNGS]);
+
+    const guidance = trace.moveToPointAndGetPointerGuidance(125, 145);
+
+    expect(guidance).toEqual({ onCurve: true });
+    expect(trace.state).toMatchObject({ text: { section: 'median' } });
+  });
+
+  test('measures a distribution from the middle of all its boxes', () => {
+    // Four boxes for the first distribution, 140 to 300 down the page; two
+    // for the second, 220 to 300. Their middles are at 220 and 260, and
+    // their middle boxes' at 200 and 240. Halfway between the columns at
+    // 230, the pointer is nearer the middle of the first's boxes, and was
+    // nearer the second's middle box.
+    draw([4, 2]);
+    layOut();
+    const trace = boxen([TWO_RUNGS, ONE_RUNG]);
+
+    trace.moveToPointAndGetPointerGuidance(155, 230);
+
+    expect(trace.state).toMatchObject({ text: { main: { value: 'a' } } });
+  });
+
+  test('is on nothing away from every box', () => {
+    draw([4]);
+    layOut();
+    const trace = boxen([TWO_RUNGS]);
+
+    expect(trace.moveToPointAndGetPointerGuidance(125, 80)).toMatchObject({ onCurve: false });
   });
 });

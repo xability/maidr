@@ -1335,9 +1335,9 @@ export class BoxenTrace extends AbstractTrace {
       if (element === undefined) {
         continue;
       }
-      const box = element.getBoundingClientRect();
-      const centerX = box.left + box.width / 2;
-      const centerY = box.top + box.height / 2;
+      const box = this.drawnExtentOf(row, element);
+      const centerX = (box.left + box.right) / 2;
+      const centerY = (box.top + box.bottom) / 2;
       const distance = (centerX - x) ** 2 + (centerY - y) ** 2;
       if (distance < nearestDistance) {
         nearestDistance = distance;
@@ -1347,6 +1347,47 @@ export class BoxenTrace extends AbstractTrace {
     }
 
     return nearest;
+  }
+
+  /**
+   * Whether the pointer is on the distribution {@link findNearestPoint}
+   * found: within reach of its element, or, where the layer lists its
+   * boxes, of any one of them.
+   *
+   * A distribution whose boxes the layer lists has no element holding them,
+   * and the one {@link resolveDistributions} keeps for it is its middle box.
+   * Measured on that alone, the pointer was on a distribution only over its
+   * middle box, and over any other box was on nothing.
+   *
+   * @param x - Horizontal pointer position
+   * @param y - Vertical pointer position
+   * @param nearest - The distribution found nearest
+   * @returns True when the pointer is over that distribution or within reach of it
+   */
+  public override isPointInBounds(x: number, y: number, nearest: NearestPoint): boolean {
+    const listed = this.listedBoxes[nearest.row];
+    if (!listed) {
+      return super.isPointInBounds(x, y, nearest);
+    }
+    return listed.some(box => super.isPointInBounds(x, y, { ...nearest, element: box }));
+  }
+
+  /**
+   * Where one distribution is drawn on the page: its element's box, or,
+   * where the layer lists its boxes, the extent they cover together.
+   *
+   * @param row - Which distribution
+   * @param element - The chart's element for it
+   * @returns Its edges, in screen pixels
+   */
+  private drawnExtentOf(row: number, element: SVGElement): { left: number; right: number; top: number; bottom: number } {
+    const rects = (this.listedBoxes[row] ?? [element]).map(box => box.getBoundingClientRect());
+    return {
+      left: Math.min(...rects.map(rect => rect.left)),
+      right: Math.max(...rects.map(rect => rect.right)),
+      top: Math.min(...rects.map(rect => rect.top)),
+      bottom: Math.max(...rects.map(rect => rect.bottom)),
+    };
   }
 
   /**
