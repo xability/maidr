@@ -7,12 +7,14 @@ import { describeExamples } from '../utils/library-examples';
  * row per chart. See `e2e_tests/utils/library-examples.ts` for what each row
  * checks.
  *
- * The pages load Highcharts and its modules from jsDelivr, unpinned, and
- * the choropleth its map from code.highcharts.com, as a reader's browser
- * does. Highcharts is not a dependency of this repository, so these tests
- * need the network, which CI has; a Highcharts release that changes what
- * the adapter reads fails here. They need `dist/maidr.js` and
- * `dist/highcharts.js` (`node scripts/build.js core highcharts`).
+ * The pages load Highcharts 13.1.1 and its modules from jsDelivr, and the
+ * choropleth its map from `@highcharts/map-collection` there too, as a
+ * reader's browser does. Not from code.highcharts.com: it refuses requests
+ * with no Referer, which a page opened from a file never sends (see the CDN
+ * note in `docs/highcharts.md`). Highcharts is not a dependency of this
+ * repository, so these tests need the network, which CI has. They need
+ * `dist/maidr.js` and `dist/highcharts.js`
+ * (`node scripts/build.js core highcharts`).
  */
 
 const POINT = '.highcharts-point';
