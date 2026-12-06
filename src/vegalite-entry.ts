@@ -47,6 +47,8 @@ import { cssEscape, ensureContainerId } from './adapters/shared/selectorUtil';
 import { colourGroupPlaces, vegaLiteToMaidr } from './adapters/vegalite/converters';
 import { buildCellDomMap, scopeSelector, stampFacetCells } from './adapters/vegalite/facets';
 import { compiledName, viewName } from './adapters/vegalite/names';
+import { followVegaRedraws } from './adapters/vegalite/redraw';
+import { liveDataManager } from './service/liveData';
 import { Orientation, TraceType } from './type/grammar';
 import { initMaidrOnElement } from './util/initMaidr';
 
@@ -2655,6 +2657,12 @@ export type {
 export type { ChoroplethDeclaration, MaidrTraceDeclaration } from './type/declaration';
 
 /**
+ * The function that stops following each bound view, so a view bound again
+ * is followed once.
+ */
+const followers = new WeakMap<VegaView, () => void>();
+
+/**
  * Initialise MAIDR on an already-rendered Vega-Lite chart.
  *
  * Locates the `<svg>` inside the Vega view's container, converts the spec
@@ -2712,21 +2720,131 @@ export function bindVegaLite(
   // since an empty options.id is falsy.)
   const containerId = ensureContainerId(container, 'vl');
   const id = options?.id || containerId;
+  const chartSvg = svg as SVGSVGElement;
+  const read = (): Maidr => readChart(view, spec, { ...options, id }, chartSvg, containerId);
 
-  const maidr: Maidr = vegaLiteToMaidr(spec, view, { ...options, id });
-  const layers = collectLayers(maidr);
+  // Binding a view again replaces the binding before it.
+  followers.get(view)?.();
+  followers.delete(view);
 
+  let mounted = false;
+  const first = read();
   // A schema with no usable layer at all is the converter's fallback for
-  // unsupported specs (a lone `{ layers: [] }` subplot). Core tolerates that
-  // shape now, but binding it would only give the user a figure that reports
-  // itself as empty on every keystroke, so skip binding entirely — the chart
-  // still renders, it just isn't navigable.
-  if (layers.length === 0) {
+  // unsupported specs (a lone `{ layers: [] }` subplot), or what a chart
+  // whose data has not arrived yet reads as. Core tolerates that shape now,
+  // but binding it would only give the user a figure that reports itself as
+  // empty on every keystroke, so it is not bound until the chart draws
+  // something that reads.
+  if (collectLayers(first).length === 0) {
     console.warn(
-      '[maidr/vegalite] Spec produced no accessible layers; skipping MAIDR '
-      + 'binding. The chart renders normally but will not be keyboard-navigable.',
+      '[maidr/vegalite] Spec produced no accessible layers; MAIDR is not '
+      + 'bound to it until it draws something that has. The chart renders '
+      + 'normally but is not keyboard-navigable until then.',
     );
+  } else {
+    initMaidrOnElement(first, svg);
+    mounted = true;
+  }
+
+  // Read the chart again whenever the view draws other rows: data inserted
+  // or changed after binding, or a layer a selection shows or hides.
+  followers.set(view, followVegaRedraws(view, () => {
+    if (!chartSvg.isConnected) {
+      return;
+    }
+    const maidr = withoutHighlightCopies(chartSvg, read);
+    if (!mounted) {
+      if (collectLayers(maidr).length > 0) {
+        initMaidrOnElement(maidr, svg);
+        mounted = true;
+      }
+      return;
+    }
+    handOver(maidr, chartSvg);
+  }));
+}
+
+/**
+ * Hands a new reading of a bound chart to the MAIDR instance mounted on it.
+ *
+ * Through the live-data registry, the core's in-place update, so a reader
+ * inside the chart keeps their focus and, when the layers are the same
+ * kinds, their place. The reading is marked `live: true`, which is what
+ * makes the core apply it while the reader is in the chart rather than on
+ * their next visit. An instance React has not registered yet is mounted
+ * afresh instead.
+ *
+ * @param maidr - The new reading
+ * @param svg - The chart's SVG, which MAIDR is mounted on
+ */
+function handOver(maidr: Maidr, svg: SVGSVGElement): void {
+  const live: Maidr = { ...maidr, live: true };
+  debugLog('read again after a redraw', live);
+  if (liveDataManager.getData(live.id) !== undefined && liveDataManager.setData(live)) {
     return;
+  }
+  initMaidrOnElement(live, svg);
+}
+
+/**
+ * Runs `read` with MAIDR's highlight copies taken out of the SVG.
+ *
+ * While the reader is in the chart, MAIDR keeps a hidden copy beside each
+ * mark a layer names, and the outline it shows is one more. The passes that
+ * read the chart count marks by their place among their siblings, and the
+ * layers' selectors name marks by their group, so both would take the copies
+ * for marks: a bar layer of three bars would read four paths, the outline
+ * among them, and outline none. The copies belong to the reading being
+ * replaced, which removes them when it is disposed, so they stay out once
+ * `read` has returned. Should `read` throw, they are put back, and the
+ * reading being replaced keeps its outline.
+ *
+ * @param svg - The chart's SVG
+ * @param read - Reads the chart
+ * @returns What `read` returned
+ */
+function withoutHighlightCopies<T>(svg: SVGSVGElement, read: () => T): T {
+  const copies = Array.from(svg.querySelectorAll('[data-maidr-owned]'))
+    .filter(copy => copy.parentElement?.closest('[data-maidr-owned]') === null)
+    .map(copy => ({ copy, parent: copy.parentNode, next: copy.nextSibling }));
+  for (const { copy } of copies) {
+    copy.remove();
+  }
+  try {
+    return read();
+  } catch (error) {
+    for (const { copy, parent, next } of copies.reverse()) {
+      if (parent?.isConnected) {
+        parent.insertBefore(copy, next !== null && next.parentNode === parent ? next : null);
+      }
+    }
+    throw error;
+  }
+}
+
+/**
+ * Reads a drawn chart: converts the spec against the view, then aligns the
+ * reading with the SVG the view drew, stamping and re-ordering its marks
+ * where a layer names them by their place.
+ *
+ * @param view - The view
+ * @param spec - The Vega-Lite specification
+ * @param options - The conversion options, the chart's id among them
+ * @param svg - The SVG the view drew
+ * @param containerId - The id of the view's container
+ * @returns The reading; one with no layers is returned as converted
+ */
+function readChart(
+  view: VegaView,
+  spec: VegaLiteSpec,
+  options: VegaLiteToMaidrOptions,
+  svg: SVGSVGElement,
+  containerId: string,
+): Maidr {
+  const maidr: Maidr = vegaLiteToMaidr(spec, view, options);
+  const layers = collectLayers(maidr);
+  if (layers.length === 0) {
+    return maidr;
   }
 
   // Prefix every selector with the container id (unique on the page).
@@ -2743,90 +2861,90 @@ export function bindVegaLite(
   // selectors — until the stamp exists they match nothing. The cells are
   // the items of the facet's `cell` group, named after the facet, which is
   // the top-level view.
-  stampFacetCells(svg as SVGSVGElement, maidr, compiledName(viewName(spec, '', ''), 'cell'));
+  stampFacetCells(svg, maidr, compiledName(viewName(spec, '', ''), 'cell'));
 
   // Per-layer cell roots for the passes that would otherwise query the
   // whole SVG and cross-contaminate panels (box-plot selector rebuild,
   // per-cell axis label reads). Empty for single-panel and concat charts.
-  const cellDomMap = buildCellDomMap(svg as SVGSVGElement, maidr);
+  const cellDomMap = buildCellDomMap(svg, maidr);
 
   // Align the DOM order of layers drawn as one mark per category (bars,
   // dot plots, error bars, dumbbells) with the visual order so MAIDR's
   // index-based highlight lands on the right mark. Segmented layers are
   // handled by the dom-mapping step below instead of re-ordering the DOM.
-  sortCategoryMarksByVisualOrder(svg as SVGSVGElement, layers);
+  sortCategoryMarksByVisualOrder(svg, layers);
 
   // For segmented (stacked / dodged / normalised) layers, detect the
   // actual DOM emission order from the rendered SVG and populate
   // `layer.domMapping`. This avoids wrongly assuming a layout order
   // based on trace type — Vega's emission depends on input row order.
-  applySegmentedDomMappings(svg as SVGSVGElement, layers);
+  applySegmentedDomMappings(svg, layers);
 
   // For STACKED layers, ensure series 0 in `data` is the visually
   // bottom-most series so initial focus (row=0) lands at the bottom of
   // the stack, matching sighted-user expectations. Must run AFTER
   // `applySegmentedDomMappings` because we rely on its `domMapping`
   // output to know how DOM elements are grouped per category.
-  reorderSegmentedSeriesByVisualBottom(svg as SVGSVGElement, layers);
+  reorderSegmentedSeriesByVisualBottom(svg, layers);
 
   // For DODGED layers, ensure series 0 in `data` is the visually
   // leftmost subgroup so initial focus (row=0) lands on the leftmost
   // bar of the first x-category, matching sighted-user expectations
   // ("first" = leftmost). Must run AFTER `applySegmentedDomMappings`
   // for the same reason as the segmented bottom-reorder above.
-  reorderDodgedBarsByVisualPosition(svg as SVGSVGElement, layers);
+  reorderDodgedBarsByVisualPosition(svg, layers);
 
   // For every segmented layer, put the COLUMNS in the order the chart draws
   // them. The two passes above settle which series is first; nothing settled
   // which category was, so a chart whose rows were not listed in the scale's
   // order announced them in the wrong one (#994). Runs last of the three so it
   // reads the DOM as they left it.
-  reorderSegmentedColumnsByVisualOrder(svg as SVGSVGElement, layers);
+  reorderSegmentedColumnsByVisualOrder(svg, layers);
 
   // For HISTOGRAM layers, pair data bins with DOM elements and sort by
   // visual position so `data[i]` lines up with the i-th left-to-right
   // bin. Fixes "highlight jumps randomly" when the post-bin Vega
   // dataset row order differs from the rendered visual order.
-  sortHistogramBinsByVisualOrder(svg as SVGSVGElement, layers);
+  sortHistogramBinsByVisualOrder(svg, layers);
 
   // For HEATMAP layers, reconcile data axis label order, the
   // `points[yi][xi]` matrix, and DOM emission order with the actual
   // visual grid layout. Fixes "highlight on wrong cell" when Vega
   // emits marks in dataset row order rather than scale-domain order.
-  sortHeatmapCellsByVisualOrder(svg as SVGSVGElement, layers, containerScope);
+  sortHeatmapCellsByVisualOrder(svg, layers, containerScope);
 
   // For LINE layers, align each series' data with the visual x-axis
   // tick order. Fixes "highlight column != announced x-value" when
   // Vega-Lite renders nominal/ordinal X scales alphabetically while
   // the dataset is in insertion (e.g. calendar) order.
-  sortLinesByVisualOrder(svg as SVGSVGElement, layers, cellDomMap);
+  sortLinesByVisualOrder(svg, layers, cellDomMap);
 
   // For layers drawn as one path per series, replace the one selector they
   // repeat per series with one per series, so a chart with as many series as
   // points per series is not highlighted a point at a time.
-  distinguishSeriesSelectors(svg as SVGSVGElement, layers, containerScope);
+  distinguishSeriesSelectors(svg, layers, containerScope);
 
   // For the colour groups of a scatter, mark each group's points before
   // MAIDR inserts its highlight copies among them, which a selector naming
   // the points by their place would count.
-  stampColourGroups(svg as SVGSVGElement, layers, containerScope);
+  stampColourGroups(svg, layers, containerScope);
 
   // For stacked area layers, list the bands from the bottom of the stack up,
   // as they are drawn, each band taking its own selector with it.
-  sortStackedBandsByDrawnOrder(svg as SVGSVGElement, layers);
+  sortStackedBandsByDrawnOrder(svg, layers);
 
   // For BOX layers, build the per-group BoxSelector[] from the
   // rendered DOM and populate outlier values. Fixes "highlight
   // doesn't appear at all" caused by `buildSelector` returning a
   // single string instead of the per-group structure
   // BoxTrace.mapToSvgElements expects.
-  buildBoxPlotSelectorsFromDom(svg as SVGSVGElement, layers, cellDomMap, containerScope);
+  buildBoxPlotSelectorsFromDom(svg, layers, cellDomMap, containerScope);
 
   // For lines read against a y axis that names its levels (a hypnogram's
   // stages drawn through `labelExpr`), carry each point's level name.
-  nameLevelsFromAxis(svg as SVGSVGElement, layers, spec, cellDomMap);
+  nameLevelsFromAxis(svg, layers, spec, cellDomMap);
 
-  initMaidrOnElement(maidr, svg);
+  return maidr;
 }
 
 /**

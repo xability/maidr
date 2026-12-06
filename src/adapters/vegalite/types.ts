@@ -64,6 +64,15 @@ export interface VegaView {
    * as `getState`.
    */
   scenegraph?: () => { root?: unknown } | undefined;
+  /**
+   * Calls `handler` during each run of the view in which the rows of the
+   * named dataset changed. The binding listens to every dataset so it can
+   * read the chart again after its data changes. Optional for the same
+   * reason as `getState`.
+   */
+  addDataListener?: (name: string, handler: (name: string, value: unknown) => void) => unknown;
+  /** Removes a handler {@link VegaView.addDataListener} added. */
+  removeDataListener?: (name: string, handler: (name: string, value: unknown) => void) => unknown;
 }
 
 /**
