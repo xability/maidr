@@ -215,20 +215,30 @@ describe('bindApexCharts', () => {
     // one-second update animation, so a new update always arrived before
     // the last one had settled, and each cancelled the wait for the one
     // before: MAIDR kept reading the first data for as long as it streamed.
-    const binds = collectBinds();
-    const chart = barChart();
-    const binding = bindApexCharts(chart);
-    await binding.ready;
+    // Fake timers: on a loaded runner, real 60 ms intervals and a 2.2 s sleep
+    // drift enough that the budget sometimes ran out after the sleep, not
+    // within it, and the test read one bind instead of two.
+    jest.useFakeTimers();
+    try {
+      const binds = collectBinds();
+      const chart = barChart();
+      const binding = bindApexCharts(chart);
+      await jest.advanceTimersByTimeAsync(500);
+      await binding.ready;
+      expect(binds).toHaveLength(1);
 
-    // Budget: 1000 + 2 x 100 (speed) + 350 (dynamic speed) = 1550 ms.
-    // Updates every 60 ms never leave the 120 ms quiet period.
-    const stream = setInterval(() => chart.fire('updated'), 60);
-    await sleep(2200);
-    const during = binds.length;
-    clearInterval(stream);
-    binding.dispose();
+      // Budget: 1000 + 2 x 100 (speed) + 350 (dynamic speed) = 1550 ms.
+      // Updates every 60 ms never leave the 120 ms quiet period.
+      const stream = setInterval(() => chart.fire('updated'), 60);
+      await jest.advanceTimersByTimeAsync(2200);
+      const during = binds.length;
+      clearInterval(stream);
+      binding.dispose();
 
-    expect(during).toBeGreaterThanOrEqual(2);
+      expect(during).toBeGreaterThanOrEqual(2);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('should wait for a chart that has not been drawn to be mounted', async () => {
