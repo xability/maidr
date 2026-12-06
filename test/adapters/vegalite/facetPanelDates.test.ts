@@ -49,6 +49,19 @@ describe('a vega-lite facet over dates', () => {
     expect(panelNames({ type: 'temporal' })).toEqual(INSTANTS.map(instant => `date: ${day.format(instant)}`));
   });
 
+  it('reads a year written as text as that year, not as milliseconds after 1970', () => {
+    // As a spec converted without a view carries it: the text it wrote.
+    // Before: "date: 1970" under a `utcyear` unit.
+    expect(panelNames({ timeUnit: 'utcyear', type: 'ordinal' }, ['2025', '2024'])).toEqual(['date: 2024', 'date: 2025']);
+
+    const day = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: '2-digit' });
+    expect(panelNames({ type: 'temporal' }, ['2024'])).toEqual([`date: ${day.format(Date.UTC(2024, 0, 1))}`]);
+  });
+
+  it('reads a date carried as a number as an instant', () => {
+    expect(panelNames({ timeUnit: 'utcyear', type: 'ordinal' }, [Date.UTC(2024, 5, 1)])).toEqual(['date: 2024']);
+  });
+
   it('writes a value it cannot read as an instant as it is', () => {
     expect(panelNames({ type: 'temporal' }, ['later', 'sooner'])).toEqual(['date: later', 'date: sooner']);
   });
