@@ -198,9 +198,10 @@ describe('a vega-lite scatter coloured by a field', () => {
       const layers = layersOf(vegaLiteToMaidr(spec as VegaLiteSpec));
 
       // Without a view the calculate is not run: no row holds the position,
-      // so which ones Vega draws cannot be known from them.
-      expect(layers.map(layer => layer.selectors)).toEqual(layers.map(() => undefined));
-      expect(warn.mock.calls.filter(([message]) => String(message).includes('without an outline'))).toHaveLength(1);
+      // so neither where the points are nor which ones Vega draws can be
+      // known from them. The layer is left out, and said to be (#1854).
+      expect(layers).toEqual([]);
+      expect(warn.mock.calls.filter(([message]) => String(message).includes('"long"'))).toHaveLength(1);
     });
 
     it('names places through a transform that only adds a field', () => {

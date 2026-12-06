@@ -94,6 +94,12 @@ interface ConvertedLayer {
 }
 
 /**
+ * The fields made by a transform that a layer left out of the chart being
+ * converted reads (see {@link calculatedChannelFields}).
+ */
+const uncalculatedFields = new Set<string>();
+
+/**
  * Convert a Vega-Lite spec (and optionally its compiled Vega view) into a
  * MAIDR-compatible schema.
  *
@@ -113,6 +119,7 @@ export function vegaLiteToMaidr(
   const caption = spec.description;
 
   const domOrder = options?.domOrder;
+  uncalculatedFields.clear();
 
   warnCompositeDeclaration(spec);
 
@@ -484,7 +491,21 @@ function convertLayers(
       i += 2;
       continue;
     }
-    const paired = convertPairedLayers(layerSpecs, i, view, parent.encoding, place);
+    // A pair reading a calculated field without a view is read layer by
+    // layer, which leaves out the layers that read it.
+    const readsCalculated = (j: number): boolean => {
+      if (layerSpecs[j] === undefined)
+        return false;
+      const values = (layerSpecs[j].data as { values?: unknown } | undefined)?.values;
+      const rows = Array.isArray(values) ? values as Record<string, unknown>[] : [];
+      return calculatedChannelFields(
+        { ...parent.encoding, ...layerSpecs[j].encoding },
+        [...(parent.transform ?? []), ...(layerSpecs[j].transform ?? [])],
+      ).some(field => rows.every(row => typeof row !== 'object' || row === null || !(field in row)));
+    };
+    const paired = !view && (readsCalculated(i) || readsCalculated(i + 1))
+      ? null
+      : convertPairedLayers(layerSpecs, i, view, parent.encoding, place);
     if (paired) {
       pushed(paired, i);
       i += 2;
@@ -1083,6 +1104,7 @@ function buildMaidr(
       subplot.layers = subplot.layers.flatMap(readColourGroups).map(readTemporalAxes);
   }
   warnUnplacedColourGroups(subplots);
+  warnUncalculatedFields();
   warnUnoutlinedBands(subplots);
   // Instants less than a day apart are told apart by their time of day.
   const maidr: Maidr = { id, title, subplots: readTimesOfDay(subplots) };
@@ -3764,6 +3786,59 @@ function drawnBandRows(
     : undefined;
 }
 
+/** Channels that name a field without the layer reading its values. */
+const UNREAD_CHANNELS = new Set(['tooltip', 'href', 'url', 'description']);
+
+/**
+ * The fields a layer's channels read that a `calculate`, `window` or
+ * `joinaggregate` transform makes.
+ *
+ * Without a compiled view a layer is read from its spec's inline values, on
+ * which no transform has run, so such a field is in no row, or holds the
+ * value it had before the transform replaced it. Read as numbers, its
+ * values were all 0: a bar of `datum.w * 2` read "Double w is 0" over bars
+ * drawn at 2 and 8 (#1854), and a waterfall over a running `sum` read every
+ * step as 0 to 0. The bundle has no Vega expression parser to evaluate a
+ * calculation with.
+ *
+ * @param encoding - The layer's encoding, merged with any parent's
+ * @param transform - The transforms that made its rows, outermost first
+ * @returns The fields, each once
+ */
+function calculatedChannelFields(
+  encoding: VegaLiteEncoding,
+  transform: readonly VegaLiteTransform[] | undefined,
+): string[] {
+  const calculated = new Set((transform ?? []).flatMap((step): unknown[] => {
+    if (typeof step.calculate === 'string')
+      return [step.as];
+    const operations = step.window ?? step.joinaggregate;
+    return Array.isArray(operations) ? operations.map(operation => (operation as { as?: unknown })?.as) : [];
+  }).filter((field): field is string => typeof field === 'string'));
+  if (calculated.size === 0)
+    return [];
+  const read = Object.entries(encoding)
+    .filter(([channel]) => !UNREAD_CHANNELS.has(channel))
+    .map(([, def]) => (def as VegaLiteChannelDef | undefined)?.field)
+    .filter((field): field is string => typeof field === 'string' && calculated.has(field));
+  return [...new Set(read)];
+}
+
+/**
+ * Say once for a chart which calculated fields left their layers out of it.
+ */
+function warnUncalculatedFields(): void {
+  if (uncalculatedFields.size === 0)
+    return;
+  const fields = [...uncalculatedFields].map(field => `"${field}"`).join(', ');
+  uncalculatedFields.clear();
+  console.warn(
+    `[maidr/vegalite] The layers reading ${fields}, which a transform makes, are left out: the spec was `
+    + 'converted without a view, so the transform does not run and the values would read as 0. embed() '
+    + 'and bindVegaLite() read them from the drawn chart.',
+  );
+}
+
 /** The layers {@link readColourGroups} made that no selector outlines. */
 const unplacedColourGroups = new WeakSet<MaidrLayer>();
 
@@ -5733,6 +5808,9 @@ function convertLayerSpec(
     ? [...parentTransform, ...(spec.transform ?? [])]
     : spec.transform;
 
+  // Read before the rows are, which can rename a channel's field.
+  const calculated = view ? [] : calculatedChannelFields(encoding, transform);
+
   const stepDirection = getStepDirection(spec);
 
   // `usermeta` is Vega-Lite's own slot for third-party metadata, and the
@@ -5834,6 +5912,14 @@ function convertLayerSpec(
   ), encoding, spec.data), encoding);
   const rows = resolved.rows;
   encoding = resolved.encoding;
+
+  // Without a view a field a transform makes is in no row, and read anyway
+  // its values were all 0; the layer is left out instead.
+  const missing = calculated.filter(field => rows.length > 0 && rows.every(row => !(field in row)));
+  if (missing.length > 0) {
+    missing.forEach(field => uncalculatedFields.add(field));
+    return null;
+  }
 
   let data: MaidrLayer['data'];
   let selectors: MaidrLayer['selectors'];

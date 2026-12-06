@@ -22,15 +22,18 @@ afterAll(() => {
   warn.mockRestore();
 });
 
+// The ranks are written in, as the window computes them: converted
+// without a view no transform runs, and a layer reading a field one makes
+// that no row holds is left out (#1854).
 const SCORES = [
-  { league: 'East', team: 'Ash', round: 'R1', score: 10 },
-  { league: 'East', team: 'Ash', round: 'R2', score: 5 },
-  { league: 'East', team: 'Birch', round: 'R1', score: 8 },
-  { league: 'East', team: 'Birch', round: 'R2', score: 9 },
-  { league: 'West', team: 'Dune', round: 'R1', score: 4 },
-  { league: 'West', team: 'Dune', round: 'R2', score: 7 },
-  { league: 'West', team: 'Elm', round: 'R1', score: 6 },
-  { league: 'West', team: 'Elm', round: 'R2', score: 2 },
+  { league: 'East', team: 'Ash', round: 'R1', score: 10, rank: 1 },
+  { league: 'East', team: 'Ash', round: 'R2', score: 5, rank: 2 },
+  { league: 'East', team: 'Birch', round: 'R1', score: 8, rank: 2 },
+  { league: 'East', team: 'Birch', round: 'R2', score: 9, rank: 1 },
+  { league: 'West', team: 'Dune', round: 'R1', score: 4, rank: 2 },
+  { league: 'West', team: 'Dune', round: 'R2', score: 7, rank: 1 },
+  { league: 'West', team: 'Elm', round: 'R1', score: 6, rank: 1 },
+  { league: 'West', team: 'Elm', round: 'R2', score: 2, rank: 2 },
 ];
 const RANK = [{ window: [{ op: 'rank', as: 'rank' }], groupby: ['league', 'round'], sort: [{ field: 'score', order: 'descending' }] }];
 const ROUND = { field: 'round', type: 'ordinal' };

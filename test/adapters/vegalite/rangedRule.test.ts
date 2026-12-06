@@ -2,6 +2,7 @@ import type { VegaLiteSpec } from '@adapters/vegalite/types';
 import type { GanttData, MaidrLayer } from '@type/grammar';
 import { vegaLiteToMaidr } from '@adapters/vegalite/converters';
 import { Orientation, TraceType } from '@type/grammar';
+import { makeView } from './fixtures/testView';
 
 /**
  * A range chart read or dropped on its mark's name alone (#1122).
@@ -123,7 +124,16 @@ describe('vega-Lite rules that span a range', () => {
     // waterfall with a `rule`, which is exactly why it is pinned: the
     // mark's name reaches only the warning string, and a future change that
     // gave it its own branch would be silent otherwise.
-    const layer = onlyLayer({
+    // With the rows Vega computes for it: without a view the running sum
+    // is not run, and the layer is left out rather than read as zeros (#1854).
+    const view = makeView({
+      data_0: [
+        { label: 'Begin', amount: 4000, sum: 4000, previous_sum: 0 },
+        { label: 'Jan', amount: 1707, sum: 5707, previous_sum: 4000 },
+        { label: 'Feb', amount: -1425, sum: 4282, previous_sum: 5707 },
+      ],
+    });
+    const [layer] = vegaLiteToMaidr({
       data: {
         values: [
           { label: 'Begin', amount: 4000 },
@@ -141,7 +151,7 @@ describe('vega-Lite rules that span a range', () => {
         y: { field: 'previous_sum', type: 'quantitative', title: 'Amount' },
         y2: { field: 'sum' },
       },
-    });
+    } as VegaLiteSpec, view).subplots[0][0].layers;
 
     expect(layer.type).toBe(TraceType.WATERFALL);
   });

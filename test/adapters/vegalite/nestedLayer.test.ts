@@ -82,13 +82,15 @@ describe('vega-Lite layers nested in a layer', () => {
   it('gives a nested layer\'s children the encoding and transforms above them', () => {
     // The rank is computed at the top, plotted by the nested layer and drawn
     // by its child, which says nothing but its mark: a bump chart.
+    // The ranks are written in, as the window computes them: without a view
+    // a layer reading a field no row holds is left out (#1854).
     const spec = {
       data: {
         values: [
-          { team: 'Ash', round: 'R1', score: 10 },
-          { team: 'Ash', round: 'R2', score: 2 },
-          { team: 'Birch', round: 'R1', score: 8 },
-          { team: 'Birch', round: 'R2', score: 9 },
+          { team: 'Ash', round: 'R1', score: 10, rank: 1 },
+          { team: 'Ash', round: 'R2', score: 2, rank: 2 },
+          { team: 'Birch', round: 'R1', score: 8, rank: 2 },
+          { team: 'Birch', round: 'R2', score: 9, rank: 1 },
         ],
       },
       transform: [{ window: [{ op: 'rank', as: 'rank' }], groupby: ['round'], sort: [{ field: 'score', order: 'descending' }] }],
