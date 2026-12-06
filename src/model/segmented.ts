@@ -116,50 +116,54 @@ export class SegmentedTrace extends AbstractBarPlot<SegmentedPoint> {
       return targets;
     }
 
-    // Find indices of min/max values
-    const maxIndex = groupValues.indexOf(groupMax);
-    const minIndex = groupValues.indexOf(groupMin);
+    // One target per bar holding the value, not just the first: two segments
+    // of one size are two places a reader can be sent, and `indexOf`'s first
+    // match hid the others from the bracket keys and the Go To dialog alike.
+    // A plain bar lists its ties this way, and a heatmap each cell holding
+    // its extreme, within the same billionth of the layer's range.
+    const span = this.valueSpan;
+    const indicesAt = (value: number): number[] => {
+      const indices: number[] = [];
+      for (let index = 0; index < groupValues.length; index++) {
+        if (MathUtil.nearlyEqualInRange(groupValues[index], value, span)) {
+          indices.push(index);
+        }
+      }
+      return indices;
+    };
 
-    // Get group label and category labels
     const groupLabel = this.getGroupLabel(currentGroup);
-    const maxCategoryLabel = this.getCategoryLabel(maxIndex);
-    const minCategoryLabel = this.getCategoryLabel(minIndex);
-
     // Inline raw x-value lookup using currentGroup (avoids hidden this.row dependency)
-    const maxPoint = this.points[currentGroup]?.[maxIndex];
-    const minPoint = this.points[currentGroup]?.[minIndex];
-    const maxXValue = maxPoint
-      ? (this.orientation === Orientation.VERTICAL ? maxPoint.x : maxPoint.y)
-      : undefined;
-    const minXValue = minPoint
-      ? (this.orientation === Orientation.VERTICAL ? minPoint.x : minPoint.y)
-      : undefined;
-
-    // Add max target
-    targets.push({
-      ...extremumAt(t('model.extremaMaxGroup', { group: groupLabel }), maxCategoryLabel),
-      value: groupMax,
-      pointIndex: maxIndex,
+    const xValueAt = (index: number): number | string | undefined => {
+      const point = this.points[currentGroup]?.[index];
+      if (!point) {
+        return undefined;
+      }
+      return this.orientation === Orientation.VERTICAL ? point.x : point.y;
+    };
+    const names = {
+      max: t('model.extremaMaxGroup', { group: groupLabel }),
+      min: t('model.extremaMinGroup', { group: groupLabel }),
+    };
+    const targetAt = (type: 'max' | 'min', value: number, index: number): ExtremaTarget => ({
+      ...extremumAt(names[type], this.getCategoryLabel(index)),
+      value,
+      pointIndex: index,
       segment: groupLabel,
-      type: 'max',
+      type,
       groupIndex: currentGroup,
-      categoryIndex: maxIndex,
+      categoryIndex: index,
       navigationType: 'group',
-      xValue: maxXValue,
+      xValue: xValueAt(index),
     });
 
-    // Add min target
-    targets.push({
-      ...extremumAt(t('model.extremaMinGroup', { group: groupLabel }), minCategoryLabel),
-      value: groupMin,
-      pointIndex: minIndex,
-      segment: groupLabel,
-      type: 'min',
-      groupIndex: currentGroup,
-      categoryIndex: minIndex,
-      navigationType: 'group',
-      xValue: minXValue,
-    });
+    // Every maximum, then every minimum, each in category order.
+    for (const maxIndex of indicesAt(groupMax)) {
+      targets.push(targetAt('max', groupMax, maxIndex));
+    }
+    for (const minIndex of indicesAt(groupMin)) {
+      targets.push(targetAt('min', groupMin, minIndex));
+    }
 
     return targets;
   }
