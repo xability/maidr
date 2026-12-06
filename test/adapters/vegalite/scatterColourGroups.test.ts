@@ -12,7 +12,7 @@
 import type { VegaLiteSpec } from '@adapters/vegalite/types';
 import type { Maidr, MaidrLayer, ScatterPoint } from '@type/grammar';
 import { colourGroupPlaces, vegaLiteToMaidr } from '@adapters/vegalite/converters';
-import { buildPlacesSelector } from '@adapters/vegalite/selectors';
+import { buildPlacesSelectors } from '@adapters/vegalite/selectors';
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { TraceType } from '@type/grammar';
 import { makeView } from './fixtures/testView';
@@ -195,12 +195,15 @@ describe('a vega-lite scatter coloured by a field', () => {
       expect(warn).not.toHaveBeenCalled();
     });
 
-    it('names places up to 100,000 tests of a range on an element, and none past them', () => {
-      // A run of one place at every other element: 100 runs over 1,000 elements, then 101.
-      const every = (runs: number): number[] => Array.from({ length: runs }, (_, k) => 2 * k);
+    it('names places up to 100,000 tests of a range on an element, counted over every group, and none past them', () => {
+      // Runs of one place at every other element, 100 in all over 1,000
+      // elements, then 101, in one group or split between two.
+      const every = (runs: number, from = 0): number[] => Array.from({ length: runs }, (_, k) => from + 2 * k);
 
-      expect(buildPlacesSelector('point', ['marks'], every(100), 1000)?.split(', ')).toHaveLength(100);
-      expect(buildPlacesSelector('point', ['marks'], every(101), 1000)).toBeUndefined();
+      expect(buildPlacesSelectors('point', ['marks'], [every(100)], 1000)?.[0].split(', ')).toHaveLength(100);
+      expect(buildPlacesSelectors('point', ['marks'], [every(101)], 1000)).toBeUndefined();
+      expect(buildPlacesSelectors('point', ['marks'], [every(50), every(50, 1)], 1000)).toHaveLength(2);
+      expect(buildPlacesSelectors('point', ['marks'], [every(50), every(51, 1)], 1000)).toBeUndefined();
     });
 
     it('gives a group no selector of places when it is converted with a view', () => {

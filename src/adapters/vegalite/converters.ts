@@ -71,7 +71,7 @@ import {
   substituteRepeatFields,
 } from './facets';
 import { compiledName, drawsPathOverlay, markViews, repeatCellName, viewName } from './names';
-import { buildLineSelectors, buildMarkGroup, buildPlacesSelector, buildSelector, markToCssClass } from './selectors';
+import { buildLineSelectors, buildMarkGroup, buildPlacesSelectors, buildSelector, markToCssClass } from './selectors';
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -3708,7 +3708,7 @@ const unplacedColourGroups = new WeakSet<MaidrLayer>();
 
 /**
  * Say once for a chart which of its colour groups, converted without a view,
- * are read without an outline (see `buildPlacesSelector`).
+ * are read without an outline (see `buildPlacesSelectors`).
  *
  * @param subplots - The chart's subplots, their colour groups read
  */
@@ -6108,17 +6108,19 @@ function convertLayerSpec(
   if (colourGroups) {
     const legendTitle = colorFieldLabel(encoding);
     const drawn = buildMarkGroup(mark, marks);
-    const listed = view === undefined && drawsRowsAsListed(rows, encoding, transform);
-    colourGroupLayers.set(layer, colourGroups.map((group) => {
-      const placed = listed ? buildPlacesSelector(mark, marks, group.positions, rows.length) : undefined;
+    const placed = view === undefined && drawsRowsAsListed(rows, encoding, transform)
+      ? buildPlacesSelectors(mark, marks, colourGroups.map(group => group.positions), rows.length)
+      : undefined;
+    colourGroupLayers.set(layer, colourGroups.map((group, k) => {
+      const selector = placed?.[k];
       return {
         layer: {
           name: group.name,
           axes: legendTitle === undefined ? axes : { ...axes, z: { label: legendTitle } },
           data: extractScatterData(group.positions.map(position => rows[position]), encoding),
-          ...(placed === undefined ? {} : { selectors: cellScope ? scopeSelector(placed, cellScope) : placed }),
+          ...(selector === undefined ? {} : { selectors: cellScope ? scopeSelector(selector, cellScope) : selector }),
         },
-        unplaced: view === undefined && placed === undefined,
+        unplaced: view === undefined && selector === undefined,
         places: {
           marks: cellScope ? scopeSelector(drawn.marks, cellScope) : drawn.marks,
           element: drawn.element,
