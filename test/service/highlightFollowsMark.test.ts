@@ -12,7 +12,7 @@
 
 import type { SettingsService } from '@service/settings';
 import type { TraceState } from '@type/state';
-import { afterEach, describe, expect, it } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { HighlightService } from '@service/highlight';
 import { DEFAULT_SETTINGS } from '@type/settings';
 import { Svg } from '@util/svg';
@@ -27,9 +27,10 @@ function settingsStub(): SettingsService {
   return stub as SettingsService;
 }
 
-/** The state of a trace on the mark this hidden copy was made of. */
-function on(copy: SVGElement): TraceState {
-  return { empty: false, type: 'trace', highlight: { empty: false, elements: copy } } as unknown as TraceState;
+/** The state of a trace on the marks these hidden copies were made of. */
+function on(...copies: SVGElement[]): TraceState {
+  const elements = copies.length === 1 ? copies[0] : copies;
+  return { empty: false, type: 'trace', highlight: { empty: false, elements } } as unknown as TraceState;
 }
 
 /** The outlines drawn on the page. */
@@ -37,9 +38,18 @@ function outlines(): SVGElement[] {
   return Array.from(document.querySelectorAll<SVGElement>('[id^="maidr-highlight"]'));
 }
 
-/** Lets the mutation observers run. */
+/**
+ * Lets the mutation observers run, and the frame the outlines are drawn again
+ * in: jsdom has no `requestAnimationFrame`, so the service waits 16 ms.
+ */
 async function settle(): Promise<void> {
-  await new Promise(resolve => setTimeout(resolve, 0));
+  await new Promise(resolve => setTimeout(resolve, 50));
+}
+
+/** Lets the mutation observers run, and nothing else. */
+async function deliverMutations(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
 }
 
 /** A pie of two slices, each with the hidden copy MAIDR takes on entry. */
@@ -57,7 +67,28 @@ const BANANAS = 'M 50 50 L 50 150 A 100 100 0 0 1 -50 50 Z';
 
 afterEach(() => {
   document.body.innerHTML = '';
+  jest.restoreAllMocks();
+  delete (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame;
+  delete (globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame;
 });
+
+/**
+ * Puts a `requestAnimationFrame` in place whose frames run only when the test
+ * says.
+ * @returns Runs the frames asked for so far
+ */
+function manualFrames(): () => void {
+  let queue: FrameRequestCallback[] = [];
+  Object.assign(globalThis, {
+    requestAnimationFrame: (callback: FrameRequestCallback): number => queue.push(callback),
+    cancelAnimationFrame: (): void => {},
+  });
+  return () => {
+    const due = queue;
+    queue = [];
+    due.forEach(callback => callback(0));
+  };
+}
 
 describe('HighlightService following a mark the chart moves', () => {
   it('outlines a mark where it is now, not where it was when the reader entered', () => {
@@ -99,6 +130,58 @@ describe('HighlightService following a mark the chart moves', () => {
     // first slice, which the reader left, gets none.
     expect(outlines().map(outline => outline.getAttribute('d'))).toEqual([BANANAS]);
     expect(outlines()[0]).not.toBe(drawn);
+    service.dispose();
+  });
+
+  it('draws the outline again once per frame, however often the mark moves in it', async () => {
+    const runFrames = manualFrames();
+    const { slices, copies } = pie();
+    const service = new HighlightService(settingsStub(), () => [document.getElementById('plot') as Element]);
+    service.update(on(copies[0]));
+    const draw = jest.spyOn(Svg, 'createHighlightElement');
+
+    slices[0].setAttribute('d', 'M 50 50 L 100 50 A 50 50 0 0 1 50 100 Z');
+    await deliverMutations();
+    slices[0].setAttribute('d', 'M 50 50 L 120 50 A 70 70 0 0 1 50 120 Z');
+    await deliverMutations();
+    slices[0].setAttribute('d', APPLES);
+    await deliverMutations();
+    expect(draw).not.toHaveBeenCalled();
+    runFrames();
+
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(outlines().map(outline => outline.getAttribute('d'))).toEqual([APPLES]);
+    service.dispose();
+  });
+
+  it('draws again only the outlines whose marks moved', async () => {
+    const runFrames = manualFrames();
+    const { slices, copies } = pie();
+    const service = new HighlightService(settingsStub(), () => [document.getElementById('plot') as Element]);
+    service.update(on(copies[0], copies[1]));
+    const [, second] = outlines();
+    const draw = jest.spyOn(Svg, 'createHighlightElement');
+
+    slices[0].setAttribute('d', APPLES);
+    await deliverMutations();
+    runFrames();
+
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(draw.mock.calls[0][0]).toBe(copies[0]);
+    expect(outlines()).toContain(second);
+    service.dispose();
+  });
+
+  it('leaves an outline drawn from a copy its trace reshaped', async () => {
+    const { slices, copies } = pie();
+    copies[0].setAttribute('d', 'M 50 50 L 60 50 Z');
+    const service = new HighlightService(settingsStub(), () => [document.getElementById('plot') as Element]);
+    service.update(on(copies[0]));
+
+    slices[0].setAttribute('d', APPLES);
+    await settle();
+
+    expect(outlines().map(outline => outline.getAttribute('d'))).toEqual(['M 50 50 L 60 50 Z']);
     service.dispose();
   });
 

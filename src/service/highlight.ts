@@ -109,8 +109,23 @@ implements Observer<HighlightStateUnion>, Disposable {
    * second, moves them on after the outline is drawn, and the outline used to
    * stay where the mark had been (#1809). Null where the browser has no
    * `MutationObserver`.
+   *
+   * Only the attributes that place and size a mark are watched: a chart that
+   * moves its marks in by `style` or `clip-path` alone is not followed.
    */
   private readonly markMoves: MutationObserver | null;
+
+  /** Each mark under the current outline, with the hidden copy it is drawn from. */
+  private readonly followed = new Map<Element, SVGElement>();
+
+  /** The copies whose marks have moved since the last frame. */
+  private readonly moved = new Set<SVGElement>();
+
+  /**
+   * The frame the moved outlines are drawn again in, so a chart that moves its
+   * marks several times in one frame costs one redraw. Null when none is due.
+   */
+  private pendingFrame: { cancel: () => void } | null = null;
 
   /**
    * Creates a new HighlightService instance.
@@ -129,7 +144,7 @@ implements Observer<HighlightStateUnion>, Disposable {
       : new ResizeObserver(() => this.redrawPanelOutlines());
     this.markMoves = typeof MutationObserver === 'undefined'
       ? null
-      : new MutationObserver(() => this.followMarks());
+      : new MutationObserver(records => this.noteMovedMarks(records));
     const initialSettings = settings.loadSettings();
     this.currentHighlightColor = initialSettings.general.highlightColor;
     this.highContrastMode = initialSettings.general.highContrastMode;
@@ -385,6 +400,7 @@ implements Observer<HighlightStateUnion>, Disposable {
         this.highlightedElements.set(element, highlights);
         const mark = markOfCopy(element);
         if (mark !== null) {
+          this.followed.set(mark, element);
           this.markMoves?.observe(mark, {
             attributes: true,
             attributeFilter: [...GEOMETRY_ATTRIBUTES],
@@ -398,12 +414,53 @@ implements Observer<HighlightStateUnion>, Disposable {
   }
 
   /**
+   * Notes which outlined marks the chart has moved, and asks for a frame to
+   * draw their outlines again in.
+   *
+   * @param records - The changes to the watched marks
+   */
+  private noteMovedMarks(records: MutationRecord[]): void {
+    for (const record of records) {
+      for (const [mark, copy] of this.followed) {
+        if (mark === record.target || mark.contains(record.target)) {
+          this.moved.add(copy);
+        }
+      }
+    }
+    if (this.moved.size > 0 && this.pendingFrame === null) {
+      this.pendingFrame = HighlightService.nextFrame(() => {
+        this.pendingFrame = null;
+        this.followMarks();
+      });
+    }
+  }
+
+  /**
+   * Runs a callback at the next animation frame, or after 16 ms where the
+   * browser has no `requestAnimationFrame`.
+   *
+   * @param callback - What to run
+   * @returns How to call it off
+   */
+  private static nextFrame(callback: () => void): { cancel: () => void } {
+    if (typeof requestAnimationFrame === 'function') {
+      const id = requestAnimationFrame(callback);
+      return { cancel: () => cancelAnimationFrame(id) };
+    }
+    const id = setTimeout(callback, 16);
+    return { cancel: () => clearTimeout(id) };
+  }
+
+  /**
    * Draws again each outline whose mark the chart has moved, where the mark
    * is now.
    */
   private followMarks(): void {
-    for (const [copy, highlights] of [...this.highlightedElements]) {
-      if (!refreshCopy(copy)) {
+    const moved = [...this.moved];
+    this.moved.clear();
+    for (const copy of moved) {
+      const highlights = this.highlightedElements.get(copy);
+      if (highlights === undefined || !refreshCopy(copy)) {
         continue;
       }
       highlights.forEach(highlight => highlight.remove());
@@ -414,6 +471,15 @@ implements Observer<HighlightStateUnion>, Disposable {
         console.error('[HighlightService] Failed to move highlight with its mark:', error);
       }
     }
+  }
+
+  /** Stops following the marks under the outline, and drops a redraw due. */
+  private stopFollowingMarks(): void {
+    this.markMoves?.disconnect();
+    this.followed.clear();
+    this.moved.clear();
+    this.pendingFrame?.cancel();
+    this.pendingFrame = null;
   }
 
   /**
@@ -520,7 +586,7 @@ implements Observer<HighlightStateUnion>, Disposable {
    */
   public clear(): void {
     try {
-      this.markMoves?.disconnect();
+      this.stopFollowingMarks();
       this.highlightedElements.forEach((highlights) => {
         highlights.forEach(highlight => highlight.remove());
       });
@@ -535,7 +601,7 @@ implements Observer<HighlightStateUnion>, Disposable {
    * Removes all trace-level highlights from the DOM and clears the tracking map.
    */
   private unhighlightTraceElements(): void {
-    this.markMoves?.disconnect();
+    this.stopFollowingMarks();
     this.highlightedElements.forEach((highlights) => {
       highlights.forEach(highlight => highlight.remove());
     });
