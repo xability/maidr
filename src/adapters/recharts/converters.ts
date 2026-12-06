@@ -266,7 +266,8 @@ function buildPanelSubplot(
  */
 function buildLayers(config: RechartsAdapterConfig, panelScope?: string): MaidrLayer[] {
   const { rows, dated } = withInstants(config.data, config.xKey);
-  const read = rows === config.data ? config : { ...config, data: rows };
+  const readable = rowsToRead(rows);
+  const read = readable === config.data ? config : { ...config, data: readable };
   const layers = read.layers
     ? buildComposedLayers(read, panelScope)
     : buildSimpleLayers(read, panelScope);
@@ -301,7 +302,8 @@ function withInstants(
   if (!data || !data.some(row => Object.values(row ?? {}).some(isInstant)))
     return { rows: data, dated: false };
   // Recharts draws around a row that is missing, so one is handed on as it
-  // came and has no say in whether the positions are dates.
+  // came and has no say in whether the positions are dates. `rowsToRead`
+  // drops it before a reader indexes `item[xKey]` (#1754).
   const rows = data.map(row => row == null
     ? row
     : Object.fromEntries(
@@ -309,6 +311,25 @@ function withInstants(
       ));
   const dated = xKey !== undefined && data.every(row => row == null || isInstant(row[xKey]));
   return { rows, dated };
+}
+
+/**
+ * The rows a reader can index.
+ *
+ * Recharts draws around a row that is missing (`null` or `undefined` in the
+ * data array). {@link withInstants} hands that row on so it does not decide
+ * whether the positions are dates. Every reader then indexes `item[xKey]`,
+ * which throws on a missing row and stops the chart being read at all.
+ *
+ * @param data - The rows {@link withInstants} returned
+ * @returns Those rows, without the missing ones
+ */
+function rowsToRead(
+  data: RechartsAdapterConfig['data'],
+): RechartsAdapterConfig['data'] {
+  if (!data || !data.some(row => row == null))
+    return data;
+  return data.filter(row => row != null);
 }
 
 /** The layers that place `xKey` along their `x`. */
