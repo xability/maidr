@@ -2,7 +2,7 @@ import type { FrappeChart, FrappeChartType, FrappePanel } from '@adapters/frappe
 import type { AbstractTrace } from '@model/abstract';
 import type { BarPoint, LinePoint, MaidrLayer, PiePoint, ScatterPoint, SegmentedPoint } from '@type/grammar';
 import { createMaidrFromFrappeChart, createMaidrFromFrappeCharts } from '@adapters/frappe/converters';
-import { afterAll, beforeAll, beforeEach, jest } from '@jest/globals';
+import { afterAll, beforeEach, jest } from '@jest/globals';
 import { TraceFactory } from '@model/factory';
 import { Orientation, PieDirection, TraceType } from '@type/grammar';
 import { JSDOM } from 'jsdom';
@@ -704,22 +704,6 @@ describe('createMaidrFromFrappeChart (pie and donut)', () => {
 });
 
 describe('createMaidrFromFrappeChart (percentage)', () => {
-  // Spied when the block runs rather than when it is collected: the blocks
-  // above restore the same spy in their own `afterAll`.
-  let warn: ReturnType<typeof jest.spyOn>;
-
-  beforeAll(() => {
-    warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-  });
-
-  beforeEach(() => {
-    warn.mockClear();
-  });
-
-  afterAll(() => {
-    warn.mockRestore();
-  });
-
   /**
    * A percentage chart is built from the same `{ labels, datasets }` as a pie —
    * Frappe draws both from `AggregationChart.calc()` — so the fixture is the
@@ -817,24 +801,19 @@ describe('createMaidrFromFrappeChart (percentage)', () => {
     });
   });
 
-  it('tells a page that names x or y which reading it now gets', () => {
-    percentageLayer(makePercentageChart([['Apples', 3]]), { x: 'Fruit', y: 'Sold' });
-
-    // A page written for the old reading, where x named the share, cannot be
-    // told apart from one written as for a pie, so it is told once.
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0][0])).toContain('axes.x as the name of its bands');
-    expect(String(warn.mock.calls[0][0])).toContain('Pass axes.z');
-  });
-
-  it('says nothing to a page that names the bands with z, or names nothing', () => {
-    percentageLayer(
-      makePercentageChart([['Direct', 400]]),
-      { x: 'Share of sessions (%)', y: 'All traffic', z: 'Channel' },
+  it('takes the old reading whenever z names the bands, x and y included', () => {
+    // `axes.z` is what selects the old mapping, so a call that adds it to the
+    // pie's x and y has its x read as the share's name.
+    const layer = percentageLayer(
+      makePercentageChart([['Apples', 3]]),
+      { x: 'Fruit', y: 'Sold', z: 'Fruit' },
     );
-    percentageLayer(makePercentageChart([['Direct', 400]]));
 
-    expect(warn).not.toHaveBeenCalled();
+    expect(layer.axes).toEqual({
+      x: { label: 'Fruit' },
+      y: { label: 'Sold' },
+      z: { label: 'Fruit' },
+    });
   });
 
   it('names the bar Value when the caller names only the bands', () => {
