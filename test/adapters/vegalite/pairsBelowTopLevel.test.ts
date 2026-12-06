@@ -14,6 +14,7 @@ import type { BarPoint, Maidr, MaidrLayer, PercentileBandPoint, ScatterPoint } f
 import { vegaLiteToMaidr } from '@adapters/vegalite/converters';
 import { afterAll, describe, expect, it, jest } from '@jest/globals';
 import { TraceType } from '@type/grammar';
+import { makeView } from './fixtures/testView';
 
 const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -148,7 +149,8 @@ describe('vega-lite pairs below the top level', () => {
   });
 
   it('reads a lollipop in every panel of a facet, from that panel\'s rows', () => {
-    const maidr = convert({ data: { values: FRUIT }, facet: { column: { field: 'panel' } }, spec: { layer: LOLLIPOP } });
+    // A facet's panels are outlined only with a view (#1831); this one holds no table.
+    const maidr = convert({ data: { values: FRUIT }, facet: { column: { field: 'panel' } }, spec: { layer: LOLLIPOP } }, makeView({}));
 
     const panels = maidr.subplots[0];
 
@@ -264,7 +266,8 @@ describe('vega-lite pairs below the top level', () => {
       ],
     ],
   ])('reads a declared fan that is %s, its marks named as they are drawn', (_, spec, selectors) => {
-    const [first] = convert(spec).subplots[0];
+    // A facet's panels are outlined only with a view (#1831); this one holds no table.
+    const [first] = convert(spec, 'facet' in spec ? makeView({}) : undefined).subplots[0];
 
     // Before: an area, an error bar and a line under names no mark is drawn
     // with, and nothing at all in a facet. In a repeated cell, a band named

@@ -11,6 +11,14 @@ import {
 } from '@adapters/vegalite/facets';
 import { TraceType } from '@type/grammar';
 import { JSDOM } from 'jsdom';
+import { makeView } from './fixtures/testView';
+
+/**
+ * A compiled view holding no table, so the rows are read from the spec. A
+ * facet's panels are outlined only when converted with a view, whose chart
+ * `bindVegaLite` stamps (#1831).
+ */
+const BARE_VIEW = makeView({});
 
 const siteValues = [
   { site: 'A', variety: 'v1', yield: 10 },
@@ -151,7 +159,7 @@ describe('vega-Lite faceted conversion', () => {
       facet: { column: { field: 'site', type: 'nominal' } },
       spec: barChild,
     };
-    const result = vegaLiteToMaidr(spec);
+    const result = vegaLiteToMaidr(spec, BARE_VIEW);
 
     expect(result.subplots).toHaveLength(1);
     expect(result.subplots[0]).toHaveLength(3);
@@ -189,7 +197,7 @@ describe('vega-Lite faceted conversion', () => {
       facet: { row: { field: 'site', type: 'nominal' } },
       spec: barChild,
     };
-    const result = vegaLiteToMaidr(spec);
+    const result = vegaLiteToMaidr(spec, BARE_VIEW);
     expect(result.subplots).toHaveLength(3);
     expect(result.subplots.every(row => row.length === 1)).toBe(true);
     expect(result.subplots[1][0].layers[0].title).toBe('site: B');
@@ -664,7 +672,7 @@ describe('stampFacetCells / buildCellDomMap (DOM)', () => {
   };
 
   it('stamps cells in DOM order and makes cell-scoped selectors resolve', () => {
-    const maidr = vegaLiteToMaidr(facetSpec);
+    const maidr = vegaLiteToMaidr(facetSpec, BARE_VIEW);
     const { svg } = buildFacetDom(3, ['A', 'B', 'C']);
 
     stampFacetCells(svg, maidr);
@@ -692,7 +700,7 @@ describe('stampFacetCells / buildCellDomMap (DOM)', () => {
   });
 
   it('builds the per-layer cell root map after stamping', () => {
-    const maidr = vegaLiteToMaidr(facetSpec);
+    const maidr = vegaLiteToMaidr(facetSpec, BARE_VIEW);
     const { svg } = buildFacetDom(3, ['A', 'B', 'C']);
     stampFacetCells(svg, maidr);
 
@@ -707,7 +715,7 @@ describe('stampFacetCells / buildCellDomMap (DOM)', () => {
   });
 
   it('skips mark-less cells rendered for empty cross-facet combinations', () => {
-    const maidr = vegaLiteToMaidr(facetSpec);
+    const maidr = vegaLiteToMaidr(facetSpec, BARE_VIEW);
     // Four rendered cells, one of them empty (no role-mark group inside) —
     // Vega renders these for (row, column) combinations with no data.
     const { svg } = buildFacetDom(4, ['A', 'B', 'C'], { emptyCellAt: 1 });
@@ -723,7 +731,7 @@ describe('stampFacetCells / buildCellDomMap (DOM)', () => {
   });
 
   it('warns and skips stamping on a cell count mismatch', () => {
-    const maidr = vegaLiteToMaidr(facetSpec);
+    const maidr = vegaLiteToMaidr(facetSpec, BARE_VIEW);
     const { svg } = buildFacetDom(2, ['A', 'B']); // one cell missing
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
     try {
@@ -737,7 +745,7 @@ describe('stampFacetCells / buildCellDomMap (DOM)', () => {
   });
 
   it('warns when header texts disagree with panel titles', () => {
-    const maidr = vegaLiteToMaidr(facetSpec);
+    const maidr = vegaLiteToMaidr(facetSpec, BARE_VIEW);
     const { svg } = buildFacetDom(3, ['X', 'Y', 'Z']); // wrong headers
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
     try {

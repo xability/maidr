@@ -7218,7 +7218,52 @@ function buildFacetMaidr(
     return buildMaidr(id, title, subtitle, caption, [[{ layers: [] }]]);
   }
 
+  if (!view)
+    withoutPanelOutlines(subplots);
   return buildMaidr(id, title, subtitle, caption, subplots);
+}
+
+/**
+ * Take the selectors off a facet converted without a view, and say so once.
+ *
+ * Every panel's selectors are scoped to the cell `stampFacetCells` marks on
+ * the drawn chart, which `embed()` and `bindVegaLite()` call and a spec
+ * converted on its own has nothing to call, so they matched no element: the
+ * panels were read and never outlined, and MAIDR warned for every layer
+ * that its selectors resolved to nothing (#1831). Naming a cell by its place
+ * instead needs the order Vega draws the panels in, which without a view is
+ * not known: measured on vega-lite 6.5.0, Vega draws `B` before `a`, follows
+ * a facet's `sort`, and draws an empty cell for each row and column of a
+ * cross facet that holds no rows, none of which the converter's ascending
+ * order follows. A selector naming the wrong cell would outline another
+ * panel's points, so none is given.
+ *
+ * @param subplots - The facet's panels, whose selectors are removed
+ */
+function withoutPanelOutlines(subplots: MaidrSubplot[][]): void {
+  let outlined = false;
+  for (const subplot of subplots.flat()) {
+    outlined ||= subplot.selector !== undefined;
+    delete subplot.selector;
+    for (const layer of subplot.layers) {
+      outlined ||= layer.selectors !== undefined;
+      delete layer.selectors;
+      const groups = colourGroupLayers.get(layer);
+      if (groups) {
+        outlined ||= groups.some(group => group.layer.selectors !== undefined);
+        colourGroupLayers.set(layer, groups.map((group) => {
+          const { selectors: _selectors, ...read } = group.layer;
+          return { ...group, layer: read, unplaced: false };
+        }));
+      }
+    }
+  }
+  if (outlined) {
+    console.warn(
+      '[maidr/vegalite] A faceted spec converted without a view is read without an outline: which drawn '
+      + 'cell is which panel is known only from the compiled view. embed() and bindVegaLite() outline it.',
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
