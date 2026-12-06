@@ -861,7 +861,12 @@ export interface D3GanttConfig extends D3BinderConfig {
    * appended in the order they were drawn.
    */
   lanes?: (string | number)[];
-  /** What a unit of the axis is called — `'days'`, `'hours'`, `'weeks'`. */
+  /**
+   * What a unit of the axis is called — `'days'`, `'hours'`, `'weeks'`.
+   * @default `'ms'` when the ends are dates (a `Date`, a date string, or a
+   * time axis declared `format: { type: 'date' }`), so a length is read as a
+   * span of time; none for plain numbers.
+   */
   unit?: string;
   /**
    * Chart orientation. @default Orientation.HORIZONTAL — a gantt drawn the

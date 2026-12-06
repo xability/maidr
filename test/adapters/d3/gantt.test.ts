@@ -1,6 +1,7 @@
 import type { GanttData } from '@type/grammar';
 import { bindD3Gantt } from '@adapters/d3/binders/gantt';
 import { describe, expect, test } from '@jest/globals';
+import { GanttTrace } from '@model/gantt';
 import { Figure } from '@model/plot';
 import { Orientation, TraceType } from '@type/grammar';
 import { resolveSubplotLayout } from '@util/subplotLayout';
@@ -108,6 +109,54 @@ describe('bindD3Gantt', () => {
     expect(data.points[1][0].start).toBe(Date.parse('2024-01-08T00:00:00Z'));
   });
 
+  test('counts a length between dates in milliseconds', () => {
+    // A one-hour task was read "Length is 3,600,000": the ends are epoch
+    // milliseconds, and nothing told the trace that a length is a span of time.
+    const svg = buildGanttSvg([
+      { x: 'Design', start: new Date(2024, 0, 15, 9), end: new Date(2024, 0, 15, 10) },
+      { x: 'Build', start: '2024-01-15T10:00', end: '2024-01-15T11:00' },
+    ]);
+
+    const result = bindD3Gantt(svg, { selector: 'rect.task', format: { type: 'date' } });
+
+    expect((result.layer.data as GanttData).unit).toBe('ms');
+  });
+
+  test('counts in milliseconds when the ends are date strings alone', () => {
+    const svg = buildGanttSvg([{ x: 'Build', start: '2024-01-15T10:00', end: '2024-01-15T11:00' }]);
+
+    const result = bindD3Gantt(svg, { selector: 'rect.task' });
+
+    expect((result.layer.data as GanttData).unit).toBe('ms');
+  });
+
+  test('counts in milliseconds when epoch numbers are declared dates', () => {
+    const svg = buildGanttSvg([{ x: 'Design', start: 1705330800000, end: 1705334400000 }]);
+
+    const result = bindD3Gantt(svg, {
+      selector: 'rect.task',
+      axes: { x: { label: 'When', format: { type: 'date' } }, y: 'Phase' },
+    });
+
+    expect((result.layer.data as GanttData).unit).toBe('ms');
+  });
+
+  test('names no unit for a schedule of plain numbers', () => {
+    const svg = buildGanttSvg(INTERLEAVED);
+
+    const result = bindD3Gantt(svg, { selector: 'rect.task' });
+
+    expect((result.layer.data as GanttData).unit).toBeUndefined();
+  });
+
+  test('keeps the unit the chart names', () => {
+    const svg = buildGanttSvg([{ x: 'Design', start: new Date(2024, 0, 15), end: new Date(2024, 0, 16) }]);
+
+    const result = bindD3Gantt(svg, { selector: 'rect.task', unit: 'days' });
+
+    expect((result.layer.data as GanttData).unit).toBe('days');
+  });
+
   test('says what to do when an end is neither a number nor a date', () => {
     const svg = buildGanttSvg([{ x: 'Design', start: 'soon', end: 30 }]);
 
@@ -175,6 +224,25 @@ describe('core-model integration', () => {
 
       expect(figure.state.empty).toBe(false);
       expect(figure.subplots[0][0].traceTypes).toEqual([TraceType.GANTT]);
+    });
+  });
+
+  test('a task of one hour on a date axis reads as one hour', () => {
+    const svg = buildGanttSvg([
+      { x: 'Design', start: new Date(2024, 0, 15, 9), end: new Date(2024, 0, 15, 10) },
+    ]);
+    const result = bindD3Gantt(svg, {
+      selector: 'rect.task',
+      axes: { x: 'When', y: 'Phase' },
+      format: { type: 'date' },
+    });
+
+    withPageDocument(svg, () => {
+      const trace = new GanttTrace(result.layer);
+      trace.moveToIndex(0, 0);
+      const state = trace.state;
+
+      expect(state.empty ? undefined : state.text.z?.value).toBe('1 hour');
     });
   });
 });
