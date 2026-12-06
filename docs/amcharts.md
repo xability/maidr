@@ -115,6 +115,7 @@ A sankey, alluvial or chord layer is outlined one **ribbon** at a time — the b
 | Histogram | `ColumnSeries` | value X axis + `openValueXField` bin edges |
 | Heatmap | `ColumnSeries` | category X **and** category Y axes + `value` field |
 | Pie / Doughnut | `am5percent.PieSeries` | series class (requires `percent.js`) |
+| Candlestick / OHLC | `CandlestickSeries`, `OHLCSeries` | series class |
 | Scatter | the same | **declared** — `{ type: "point" }` |
 
 ### Experimental chart types
@@ -172,11 +173,13 @@ A `FunnelSeries` lives in the same `percent.js` module, inside a `SlicedChart` r
 
 The **declared** rows are declared rather than detected — see [Declaring What a Chart Means](#declaring-what-a-chart-means) below.
 
-> Box plots, candlestick, violin, and smooth/regression layers are **not** supported by the amCharts binder.
+An `OHLCSeries` is read as a candlestick: it carries the same open, high, low and close, drawn with a different mark, and MAIDR announces the numbers.
+
+> Box plots, violin, and smooth/regression layers are **not** supported by the amCharts binder.
 
 ### Dates
 
-A line, step or column series over a `DateAxis` is announced in dates, in the zone the root draws its dates in: UTC when the root's `utc` is set, else the root's `timezone`, else the reader's own. A point reads "1/15/2024", or "1/15/2024, 9:00 AM" when two points are less than a day apart. Columns bound to a date axis with `valueXField` (or `valueYField` for columns lying on their side) are read as a bar chart over those dates.
+A line, step, column or candlestick series over a `DateAxis` is announced in dates, in the zone the root draws its dates in: UTC when the root's `utc` is set, else the root's `timezone`, else the reader's own. A point reads "1/15/2024", or "1/15/2024, 9:00 AM" when two points are less than a day apart. Columns bound to a date axis with `valueXField` (or `valueYField` for columns lying on their side) are read as a bar chart over those dates.
 
 ## Declaring What a Chart Means
 
