@@ -181,6 +181,15 @@ export type TraceState
        * works their edges out from {@link startAngle} and its values.
        */
       dialAngle?: number;
+      /**
+       * Present, and true, on a trace whose grid lists its categories as
+       * columns while the chart draws them one above another: a horizontal
+       * bar-family, dumbbell, forest or error bar chart, or an area drawn on
+       * its side. Up and Down then walk the grid's columns and Left and Right
+       * its rows, so the position announcement names a category's place as a
+       * row and the place along it as a column, the way they are drawn.
+       */
+      categoriesRunDown?: true;
     };
 
 /**

@@ -218,11 +218,13 @@ describe('a gantt chart', () => {
 });
 
 describe('an interval chart drawn sideways', () => {
-  test('is at a study of the studies and a section of its interval, as when drawn upright', () => {
-    // Left and Right walk the studies and Up and Down the lower bound, the
-    // estimate and the upper bound in either orientation. Read from the pan,
-    // which turns on its side for the drawing, the first study's estimate
-    // was "column 2 of 5, row 1 of 3".
+  test('is at a section of its interval and a study of the studies, as they are drawn', () => {
+    // The studies run down the page and Up and Down walk them (#1688), and
+    // the lower bound, the estimate and the upper bound lie across each. The
+    // grid still lists the studies as its columns, and read as the grid has
+    // them the second study's estimate was "column 2 of 5, row 2 of 3": Down
+    // to the next study counted a column on, and Right to the upper bound a
+    // row.
     const studies = [
       { x: 'Silva 2018', y: 0.62, yMin: 0.41, yMax: 0.94 },
       { x: 'Nguyen 2020', y: 1.34, yMin: 0.98, yMax: 1.83 },
@@ -239,10 +241,12 @@ describe('an interval chart drawn sideways', () => {
     } as unknown as MaidrLayer;
     const upright = { ...forest, orientation: Orientation.VERTICAL } as MaidrLayer;
 
-    expect(announce(at(forest, 1, 0))).toBe('Position is column 1 of 5, row 2 of 3');
-    expect(announce(at(forest, 2, 3))).toBe('Position is column 4 of 5, row 3 of 3');
-    expect(announce(at(forest, 2, 3))).toBe(announce(at(upright, 2, 3)));
-    expect(announce(at(forest, 0, 4), 'terse')).toBe('100%, 0%');
+    expect(announce(at(forest, 1, 0))).toBe('Position is column 2 of 3, row 1 of 5');
+    expect(announce(at(forest, 2, 3))).toBe('Position is column 3 of 3, row 4 of 5');
+    expect(announce(at(forest, 0, 4), 'terse')).toBe('0%, 100%');
+    // Drawn upright the studies stand side by side, and are columns.
+    expect(announce(at(upright, 2, 3))).toBe('Position is column 4 of 5, row 3 of 3');
+    expect(announce(at(upright, 0, 4), 'terse')).toBe('100%, 0%');
   });
 
   test('of error bars is at a sample of the samples', () => {
@@ -258,11 +262,14 @@ describe('an interval chart drawn sideways', () => {
       ],
     } as unknown as MaidrLayer;
 
-    expect(announce(at(layer, 1, 0))).toBe('Position is column 1 of 4, row 2 of 3');
+    expect(announce(at(layer, 1, 0))).toBe('Position is column 2 of 3, row 1 of 4');
+    expect(announce(at({ ...layer, orientation: Orientation.VERTICAL } as MaidrLayer, 1, 0)))
+      .toBe('Position is column 1 of 4, row 2 of 3');
   });
 
-  test('of dumbbells is at a category of the categories and an end of the pair', () => {
-    // "row 3 of 2" before, on Malta's 1990 end: the category read as the row.
+  test('of dumbbells is at an end of the pair and a category of the categories', () => {
+    // "column 3 of 3, row 1 of 2" before, on Malta's 1990 end, the third
+    // dumbbell down the page.
     const layer = {
       id: 'dumbbell',
       type: TraceType.DUMBBELL,
@@ -278,8 +285,127 @@ describe('an interval chart drawn sideways', () => {
       },
     } as unknown as MaidrLayer;
 
-    expect(announce(at(layer, 0, 2))).toBe('Position is column 3 of 3, row 1 of 2');
-    expect(announce(at(layer, 1, 0))).toBe('Position is column 1 of 3, row 2 of 2');
+    expect(announce(at(layer, 0, 2))).toBe('Position is column 1 of 2, row 3 of 3');
+    expect(announce(at(layer, 1, 0))).toBe('Position is column 2 of 2, row 1 of 3');
+    expect(announce(at({ ...layer, orientation: Orientation.VERTICAL } as MaidrLayer, 0, 2)))
+      .toBe('Position is column 3 of 3, row 1 of 2');
+  });
+});
+
+describe('a chart whose categories run down the page', () => {
+  /**
+   * What `p` says after each key, on a trace the keys have entered.
+   *
+   * @param layer - The layer
+   * @param keys - The directions to move in, after the key that enters
+   * @returns The announcement after each
+   */
+  function walk(layer: MaidrLayer, keys: ('UPWARD' | 'DOWNWARD' | 'FORWARD' | 'BACKWARD')[]): string[] {
+    const trace = TraceFactory.create(layer);
+    trace.moveOnce('FORWARD');
+    return keys.map((key) => {
+      trace.moveOnce(key);
+      return announce(trace.state);
+    });
+  }
+
+  const pyramid = {
+    id: 'pyramid',
+    type: TraceType.DIVERGING,
+    orientation: Orientation.HORIZONTAL,
+    // Nothing is drawn to measure, so the layer says where its first band is.
+    firstCategory: 'top',
+    axes: { x: { label: 'People' }, y: { label: 'Age band' }, z: { label: 'Sex' } },
+    data: [
+      [{ x: -12, y: '0-14', z: 'Men' }, { x: -11, y: '15-29', z: 'Men' }, { x: -9, y: '30-44', z: 'Men' }],
+      [{ x: 11, y: '0-14', z: 'Women' }, { x: 10, y: '15-29', z: 'Women' }, { x: 9, y: '30-44', z: 'Women' }],
+    ],
+  } as unknown as MaidrLayer;
+
+  test('counts a row on with Down and a column on with Right, on a population pyramid', () => {
+    // "column 2 of 3, row 1 of 3" after Down and "column 2 of 3, row 2 of 3"
+    // after Right, before: the age band read as the column. The third place
+    // across is the balance the trace appends past the two sides.
+    expect(walk(pyramid, ['DOWNWARD', 'FORWARD', 'DOWNWARD'])).toEqual([
+      'Position is column 1 of 3, row 2 of 3',
+      'Position is column 2 of 3, row 2 of 3',
+      'Position is column 2 of 3, row 3 of 3',
+    ]);
+  });
+
+  test('keeps the band as the column on a Likert chart drawn upright', () => {
+    const upright = {
+      ...pyramid,
+      orientation: Orientation.VERTICAL,
+      axes: { x: { label: 'Age band' }, y: { label: 'People' }, z: { label: 'Sex' } },
+      data: (pyramid.data as { x: number; y: string; z: string }[][])
+        .map(side => side.map(({ x, y, z }) => ({ x: y, y: x, z }))),
+    } as unknown as MaidrLayer;
+
+    expect(walk(upright, ['FORWARD', 'UPWARD'])).toEqual([
+      'Position is column 2 of 3, row 1 of 3',
+      'Position is column 2 of 3, row 2 of 3',
+    ]);
+  });
+
+  test('reads a mosaic drawn on its side the same way', () => {
+    const mosaic = {
+      id: 'mosaic',
+      type: TraceType.MOSAIC,
+      orientation: Orientation.HORIZONTAL,
+      firstCategory: 'top',
+      axes: { x: { label: 'Proportion' }, y: { label: 'Class' }, z: { label: 'Outcome' } },
+      data: [
+        [{ x: 120, y: 'First', z: 'Died' }, { x: 160, y: 'Second', z: 'Died' }, { x: 520, y: 'Third', z: 'Died' }],
+        [{ x: 200, y: 'First', z: 'Survived' }, { x: 110, y: 'Second', z: 'Survived' }, { x: 180, y: 'Third', z: 'Survived' }],
+      ],
+    } as unknown as MaidrLayer;
+
+    const [down, right] = walk(mosaic, ['DOWNWARD', 'FORWARD']);
+
+    expect(down).toMatch(/^Position is column 1 of \d, row 2 of 3$/);
+    expect(right).toMatch(/^Position is column 2 of \d, row 2 of 3$/);
+    expect(announce(at(mosaic, 0, 2), 'terse')).toMatch(/^0%, 100%$/);
+  });
+
+  test('reads a stacked area drawn on its side by the position up the band and the band across', () => {
+    const bands = {
+      id: 'bands',
+      type: TraceType.STACKED_AREA,
+      orientation: Orientation.HORIZONTAL,
+      firstCategory: 'top',
+      axes: { x: { label: 'Depth (m)' }, y: { label: 'Temperature' } },
+      data: [
+        [{ x: 0, y: 10 }, { x: 10, y: 12 }, { x: 20, y: 9 }, { x: 30, y: 7 }],
+        [{ x: 0, y: 3 }, { x: 10, y: 4 }, { x: 20, y: 5 }, { x: 30, y: 2 }],
+      ],
+    } as unknown as MaidrLayer;
+
+    // "column 2 of 4, row 1 of 2" after Down, before.
+    expect(walk(bands, ['DOWNWARD', 'FORWARD'])).toEqual([
+      'Position is column 1 of 2, row 2 of 4',
+      'Position is column 2 of 2, row 2 of 4',
+    ]);
+    expect(walk({ ...bands, orientation: undefined } as MaidrLayer, ['FORWARD', 'UPWARD'])).toEqual([
+      'Position is column 2 of 4, row 1 of 2',
+      'Position is column 2 of 4, row 2 of 2',
+    ]);
+  });
+
+  test('leaves a horizontal stacked bar naming its bar and its series', () => {
+    const stacked = {
+      id: 'stacked',
+      type: TraceType.STACKED,
+      orientation: Orientation.HORIZONTAL,
+      firstCategory: 'top',
+      axes: { x: { label: 'Passengers' }, y: { label: 'Class' }, z: { label: 'Survived' } },
+      data: [
+        [{ x: 80, y: 'First', z: 'No' }, { x: 97, y: 'Second', z: 'No' }],
+        [{ x: 136, y: 'First', z: 'Yes' }, { x: 87, y: 'Second', z: 'Yes' }],
+      ],
+    } as unknown as MaidrLayer;
+
+    expect(walk(stacked, ['DOWNWARD'])).toEqual(['Position is 2 of 2, Survived is No']);
   });
 });
 
