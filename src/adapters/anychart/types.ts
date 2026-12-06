@@ -100,6 +100,12 @@ export interface AnyChartSeries {
   getPoint: (index: number) => AnyChartPoint;
   getStat: (key: string) => unknown;
   /**
+   * The x scale the series is drawn against. Read for its
+   * {@link AnyChartScale.getType}: on a `'date-time'` scale each row's `x` is
+   * an instant, whichever way the page wrote it.
+   */
+  xScale?: () => AnyChartScale | null;
+  /**
    * Marker configuration accessor.
    *
    * Only present on series types that support marker rendering

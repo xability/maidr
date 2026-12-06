@@ -59,6 +59,7 @@ import type {
   AnyChartInstance,
   AnyChartIterator,
   AnyChartsBinderOptions,
+  AnyChartScale,
   AnyChartSeries,
   AnyChartTitle,
   AnyChartTree,
@@ -66,6 +67,7 @@ import type {
 } from './types';
 import { isAngle, pieGeometry } from '@adapters/shared/pieGeometry';
 import { nextId } from '@adapters/shared/selectorUtil';
+import { readTimesOfDay } from '@adapters/shared/timeOfDay';
 import { readDeclarationSlot, resolveFieldRef, warnUnresolvedRef, warnWrongConstruct } from '@adapters/shared/traceDeclaration';
 import { Orientation, TraceType } from '@type/grammar';
 
@@ -370,7 +372,68 @@ export function extractRawRows(
   series: AnyChartSeries,
 ): Array<Record<string, unknown>> {
   const iterator: AnyChartIterator | undefined = resolveIterator(series);
-  return iterator ? readRows(iterator) : [];
+  const rows = iterator ? readRows(iterator) : [];
+  if (isDateTimeScale(series))
+    rows.forEach(readInstantX);
+  return rows;
+}
+
+/**
+ * Whether a chart's or a series' x scale counts time:
+ * `anychart.scales.dateTime()`.
+ *
+ * @param owner - The chart or the series, asked for its scale as a method
+ * @param owner.xScale - Its x scale accessor, when it has one
+ * @returns True for a date-time scale
+ */
+function isDateTimeScale(owner: { xScale?: () => AnyChartScale | null }): boolean {
+  try {
+    return owner.xScale?.()?.getType?.() === 'date-time';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A row's `x` on a date-time scale, as the milliseconds since 1970 the chart
+ * draws it at.
+ *
+ * AnyChart takes the position as a number, a `Date` or a date string, and
+ * draws all three at the same instant. AnyChart 9 hands the instant back from
+ * the iterator; 8.13 hands back what the page wrote, so a `Date` was announced
+ * as its `toString()`, a string as written, and a scatter, which reads its x
+ * as a number, put every point at 0. A string is parsed by the page's own
+ * `anychart.format.parseDateTime`, which follows the page's
+ * `inputDateTimeFormat`, and by `Date.parse` where there is none.
+ *
+ * @param row - One row, changed in place
+ */
+function readInstantX(row: Record<string, unknown>): void {
+  const value = row.x;
+  let instant = typeof value === 'string' && !Number.isFinite(Number(value))
+    ? parseWithAnyChart(value)
+    : Number.NaN;
+  if (!Number.isFinite(instant))
+    instant = toTimestamp(value);
+  if (Number.isFinite(instant))
+    row.x = instant;
+}
+
+/**
+ * A date string read as the page's AnyChart reads it.
+ *
+ * @param value - The string
+ * @returns The instant, or `NaN` when AnyChart cannot be asked or reads none
+ */
+function parseWithAnyChart(value: string): number {
+  try {
+    const parsed = (globalThis as {
+      anychart?: { format?: { parseDateTime?: (value: string) => unknown } };
+    }).anychart?.format?.parseDateTime?.(value);
+    return toTimestamp(parsed);
+  } catch {
+    return Number.NaN;
+  }
 }
 
 /**
@@ -7123,7 +7186,10 @@ function buildSubplot(
     layer.axes = axes;
   };
 
-  const finalize = (layers: MaidrLayer[]): MaidrSubplot => {
+  const finalize = (built: MaidrLayer[]): MaidrSubplot => {
+    const layers = isDateTimeScale(chart)
+      ? built.map(layer => withDateTimeAxis(layer))
+      : built;
     if (panel) {
       for (const layer of layers) {
         // Layer ids must be unique across the WHOLE figure, not just within
@@ -7828,7 +7894,9 @@ export function anyChartToMaidr(
   return {
     id,
     ...(title ? { title } : {}),
-    subplots: [[subplot]],
+    // A date-time axis names the time of day where two of a layer's points
+    // are less than a day apart.
+    subplots: readTimesOfDay([[subplot]]),
   };
 }
 
@@ -8099,6 +8167,92 @@ function normalizeChartGrid(
   return grid;
 }
 
+/**
+ * The layer types whose positions along the x scale are read off it: in `x`,
+ * or in `y` on a layer drawn sideways.
+ */
+const DATED_LAYER_TYPES: ReadonlySet<string> = new Set<string>([
+  TraceType.LINE,
+  TraceType.STEP,
+  TraceType.AREA,
+  TraceType.STACKED_AREA,
+  TraceType.NORMALIZED_AREA,
+  TraceType.SCATTER,
+  TraceType.BAR,
+  TraceType.STACKED,
+  TraceType.DODGED,
+  TraceType.NORMALIZED,
+]);
+
+/**
+ * A layer drawn against a date-time x scale, with its positions carried as
+ * milliseconds since 1970 and announced as dates, in the zone AnyChart draws
+ * its ticks in.
+ *
+ * The rows already hold instants ({@link readInstantX}). A bar keeps its
+ * category as text, so its positions are made numbers again here. A layer one
+ * of whose positions is no instant is left as it was.
+ *
+ * @param layer - The layer as it was built
+ * @returns The layer, read in dates
+ */
+function withDateTimeAxis(layer: MaidrLayer): MaidrLayer {
+  if (!DATED_LAYER_TYPES.has(layer.type))
+    return layer;
+  const key = layer.orientation === Orientation.HORIZONTAL ? 'y' : 'x';
+  const timeZone = drawnTimeZone();
+  if (timeZone === undefined)
+    return layer;
+
+  let dated = true;
+  const instant = (point: unknown): unknown => {
+    if (point === null || typeof point !== 'object' || Array.isArray(point))
+      return point;
+    const value = (point as Record<string, unknown>)[key];
+    const time = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+    if (typeof time !== 'number' || !Number.isFinite(time)) {
+      dated = false;
+      return point;
+    }
+    return { ...point, [key]: time };
+  };
+  const data = (layer.data as unknown[]).map(entry =>
+    Array.isArray(entry) ? entry.map(instant) : instant(entry));
+  if (!dated)
+    return layer;
+
+  return {
+    ...layer,
+    data,
+    axes: { ...layer.axes, [key]: { ...layer.axes?.[key], format: { type: 'date', dateOptions: { timeZone } } } },
+  } as MaidrLayer;
+}
+
+/**
+ * The zone AnyChart draws its dates in, named for `Intl`: UTC, or the fixed
+ * offset `anychart.format.outputTimezone()` sets. A whole number of hours has
+ * a name (`Etc/GMT+5` is five hours behind UTC); any other offset is named as
+ * one (`+05:30`), which older browsers cannot read.
+ *
+ * @returns The zone, or undefined when this browser cannot name it
+ */
+function drawnTimeZone(): string | undefined {
+  const offset = readOutputTimezoneOffset();
+  const minutes = Math.abs(offset);
+  const zone = offset === 0
+    ? 'UTC'
+    : minutes % 60 === 0
+      ? `Etc/GMT${offset > 0 ? '+' : '-'}${minutes / 60}`
+      : `${offset > 0 ? '-' : '+'}${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  try {
+    // eslint-disable-next-line no-new
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return zone;
+  } catch {
+    return undefined;
+  }
+}
+
 /** One panel's chart + token, produced by {@link buildMaidrFromGrid}. */
 interface PanelBinding {
   chart: AnyChartInstance;
@@ -8154,7 +8308,7 @@ function buildMaidrFromGrid(
   const maidr: Maidr = {
     id,
     ...(options?.title ? { title: options.title } : {}),
-    subplots,
+    subplots: readTimesOfDay(subplots),
   };
   return { maidr, panels };
 }
