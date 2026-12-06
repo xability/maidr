@@ -21,7 +21,7 @@
  * lays nothing out, so the positions are stubbed.
  */
 import type { VegaLiteSpec, VegaView } from '@adapters/vegalite/types';
-import type { HeatmapData, Maidr } from '@type/grammar';
+import type { HeatmapData, Maidr, MaidrLayer } from '@type/grammar';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { initMaidrOnElement } from '@util/initMaidr';
 import { bindVegaLite } from '../../../src/vegalite-entry';
@@ -141,7 +141,7 @@ function bind(
   drawing: Drawing,
   x = 'day',
   y = 'hour',
-): { data: HeatmapData; dom: string[] } {
+): { data: HeatmapData; dom: string[]; selectors: MaidrLayer['selectors'] } {
   const view = chart(rows, drawing, x, y);
   bindVegaLite(view, specFor(rows, x, y));
   const maidr = initMock.mock.calls[0]?.[0] as Maidr | undefined;
@@ -150,7 +150,21 @@ function bind(
     throw new Error('no layer emitted');
   const container = view.container() as HTMLElement;
   const dom = Array.from(container.querySelectorAll('path')).map(path => path.getAttribute('aria-label') ?? '');
-  return { data: layer.data as HeatmapData, dom };
+  return { data: layer.data as HeatmapData, dom, selectors: layer.selectors };
+}
+
+/**
+ * The drawn cell each place of a bound grid names, top row first, as
+ * `Heatmap` pairs them: a selector grid's rows run bottom first.
+ * @param selectors - The bound layer's selectors
+ * @returns Each place's cell by its label, or `null` where none is named
+ */
+function outlined(selectors: MaidrLayer['selectors']): (string | null)[][] {
+  if (!Array.isArray(selectors))
+    throw new Error('the layer has no selector grid');
+  return [...selectors as (string | null)[][]].reverse().map(row => row.map(
+    selector => (selector === null ? null : document.querySelector(selector)?.getAttribute('aria-label') ?? 'no element'),
+  ));
 }
 
 /**
@@ -348,5 +362,102 @@ describe('a vega-lite heatmap whose marks carry no bound row', () => {
       '2024-01-01 Morning',
       '2024-01-02 Morning',
     ]);
+  });
+});
+
+describe('a vega-lite heatmap that draws fewer cells than its grid has places', () => {
+  beforeEach(() => {
+    initMock.mockClear();
+    document.body.innerHTML = '';
+  });
+
+  // Days by weather and temperature: it never rained at 20 and was never
+  // sunny at 18, so Vega draws four rectangles on a grid of six places.
+  const DAYS: Row[] = [
+    { w: 'sun', temp: 20, value: 2 },
+    { w: 'rain', temp: 18, value: 1 },
+    { w: 'sun', temp: 19, value: 4 },
+    { w: 'rain', temp: 19, value: 3 },
+  ];
+  const drawing: Drawing = {
+    columns: ['rain', 'sun'],
+    rows: ['18', '19', '20'],
+    domains: { x: ['rain', 'sun'], y: ['18', '19', '20'] },
+  };
+
+  it('names each drawn cell at its place and leaves an empty place unnamed', () => {
+    const { selectors } = bind(DAYS, drawing, 'w', 'temp');
+
+    // Before the fix the layer kept the one selector matching four elements
+    // for six places, which `Heatmap` pairs with nothing.
+    expect(outlined(selectors)).toEqual([
+      ['rain 18', null],
+      ['rain 19', 'sun 19'],
+      [null, 'sun 20'],
+    ]);
+  });
+
+  it('reads the grid as drawn, with the empty places absent', () => {
+    const { data } = bind(DAYS, drawing, 'w', 'temp');
+
+    expect(data).toEqual({
+      x: ['rain', 'sun'],
+      y: ['18', '19', '20'],
+      points: [[1, null], [3, 4], [null, 2]],
+    });
+  });
+
+  it('leaves the drawn cells where Vega put them in the DOM', () => {
+    const { dom } = bind(DAYS, drawing, 'w', 'temp');
+
+    expect(dom).toEqual(['sun 20', 'rain 18', 'sun 19', 'rain 19']);
+  });
+
+  it('follows the drawing when a reversed scale draws the domain bottom up', () => {
+    const reversed: Drawing = { ...drawing, rows: ['20', '19', '18'] };
+
+    const { data, selectors } = bind(DAYS, reversed, 'w', 'temp');
+
+    expect(data.y).toEqual(['20', '19', '18']);
+    expect(data.points).toEqual([[null, 2], [3, 4], [1, null]]);
+    expect(outlined(selectors)).toEqual([
+      [null, 'sun 20'],
+      ['rain 19', 'sun 19'],
+      ['rain 18', null],
+    ]);
+  });
+
+  it('pairs the cells by where they sit when the marks carry no bound row', () => {
+    const { data, selectors } = bind(DAYS, { ...drawing, bound: false }, 'w', 'temp');
+
+    expect(data.points).toEqual([[1, null], [3, 4], [null, 2]]);
+    expect(outlined(selectors)).toEqual([
+      ['rain 18', null],
+      ['rain 19', 'sun 19'],
+      [null, 'sun 20'],
+    ]);
+  });
+
+  it('keeps the one selector when a whole row of the grid is not drawn', () => {
+    // A row whose colour is null is in the data and not in the drawing. With
+    // no cell on its line there is nothing to say where the line is.
+    const rows: Row[] = [...DAYS, { w: 'sun', temp: 21, value: null as unknown as number }];
+    const view = chart(DAYS, { ...drawing, rows: ['18', '19', '20', '21'], domains: { x: ['rain', 'sun'], y: ['18', '19', '20', '21'] } }, 'w', 'temp');
+
+    bindVegaLite(view, specFor(rows, 'w', 'temp'));
+
+    const layer = (initMock.mock.calls[0]?.[0] as Maidr).subplots[0][0].layers[0];
+    expect(typeof layer.selectors).toBe('string');
+    expect((layer.data as HeatmapData).y).toEqual(['18', '19', '20', '21']);
+  });
+
+  it('keeps a full grid on its one selector', () => {
+    const { selectors } = bind(ROWS, {
+      columns: ['Mon', 'Tue'],
+      rows: ['Afternoon', 'Evening', 'Morning'],
+      domains: { x: ['Mon', 'Tue'], y: ['Afternoon', 'Evening', 'Morning'] },
+    });
+
+    expect(typeof selectors).toBe('string');
   });
 });

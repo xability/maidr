@@ -1107,6 +1107,130 @@ function axisField(
 }
 
 /**
+ * The lines of a heatmap's grid along one direction: the drawn cells grouped
+ * by where they sit, in the order the lines are drawn.
+ *
+ * @param cells     - The drawn cells
+ * @param at        - A cell's centre along the direction
+ * @param tolerance - How far apart two centres on one line can be
+ * @returns The lines, first drawn first, each holding its cells
+ */
+function gridLines(
+  cells: readonly DrawnCell[],
+  at: (cell: DrawnCell) => number,
+  tolerance: number,
+): DrawnCell[][] {
+  const lines: DrawnCell[][] = [];
+  for (const cell of [...cells].sort((a, b) => at(a) - at(b))) {
+    const last = lines[lines.length - 1];
+    if (last && Math.abs(at(last[0]) - at(cell)) < tolerance) {
+      last.push(cell);
+    } else {
+      lines.push([cell]);
+    }
+  }
+  return lines;
+}
+
+/**
+ * Pair the cells of a heatmap that draws fewer of them than its grid has
+ * places, and give the layer a selector per place.
+ *
+ * Vega draws one rectangle per row of the data. A pair of categories no row
+ * names has none, and neither has a row whose colour is null, so the grid has
+ * empty places: weather against temperature, coloured by the count of days,
+ * has none for a temperature it never rained at. The count of elements then
+ * differs from rows times columns, which is the one thing a single selector
+ * is paired by, and the layer was announced with no cell outlined.
+ *
+ * Each drawn cell is put on its row and its column by where it sits. Every
+ * label of an axis comes from a row of the data, so every row and every
+ * column of the grid holds at least one cell, and the lines found have to
+ * number what the axes do. The rows and columns are then named from the rows
+ * Vega bound to the cells, as a full grid's are, and each cell is stamped
+ * with its place. The layer's selectors become a grid naming the stamps,
+ * `null` where nothing is drawn, which `Heatmap` reads as a place to announce
+ * and not to outline (#1174).
+ *
+ * Left alone when the cells do not fall on that many lines, or when two of
+ * them share a place.
+ *
+ * @param layer          - The heatmap layer, whose data and selectors are rewritten
+ * @param data           - The layer's grid, as the converter read it
+ * @param cells          - The drawn cells
+ * @param cellWidth      - The width of a cell
+ * @param cellHeight     - The height of a cell
+ * @param containerScope - The chart container's selector prefix
+ */
+function pairSparseHeatmapCells(
+  layer: MaidrLayer,
+  data: HeatmapData,
+  cells: DrawnCell[],
+  cellWidth: number,
+  cellHeight: number,
+  containerScope: string,
+): void {
+  const rows = gridLines(cells, cell => cell.cy, cellHeight / 2);
+  const columns = gridLines(cells, cell => cell.cx, cellWidth / 2);
+  if (rows.length !== data.y.length || columns.length !== data.x.length) {
+    debugLog(
+      `heatmap layer "${layer.id}": ${cells.length} cells on ${rows.length} rows and `
+      + `${columns.length} columns do not fill a grid of ${data.y.length} by ${data.x.length}`,
+    );
+    return;
+  }
+  rows.forEach((line, r) => line.forEach((cell) => {
+    cell.row = r;
+  }));
+  columns.forEach((line, c) => line.forEach((cell) => {
+    cell.col = c;
+  }));
+
+  const drawn: (DrawnCell | null)[][] = rows.map(() => columns.map(() => null));
+  for (const cell of cells) {
+    if (drawn[cell.row][cell.col]) {
+      debugLog(`heatmap layer "${layer.id}": two cells are drawn at one place`);
+      return;
+    }
+    drawn[cell.row][cell.col] = cell;
+  }
+
+  // Name the rows and columns from the rows Vega bound to the cells. Without
+  // them the converter's grid stands, in the order of the scales' domains.
+  const xField = axisField(cells, data.x, cell => cell.col);
+  const yField = axisField(cells, data.y, cell => cell.row);
+  if (xField !== undefined && yField !== undefined) {
+    const xIndex = new Map(data.x.map((label, i) => [label, i]));
+    const yIndex = new Map(data.y.map((label, i) => [label, i]));
+    const x = columns.map(line => String(line[0].datum?.[xField] ?? ''));
+    const y = rows.map(line => String(line[0].datum?.[yField] ?? ''));
+    const points = y.map((rowLabel) => {
+      const yi = yIndex.get(rowLabel);
+      return x.map((columnLabel) => {
+        const xi = xIndex.get(columnLabel);
+        return yi === undefined || xi === undefined ? null : data.points[yi]?.[xi] ?? null;
+      });
+    });
+    layer.data = { x, y, points };
+  } else {
+    debugLog(`heatmap layer "${layer.id}": no bound rows, keeping the converter's grid`);
+  }
+
+  // Quotes and backslashes would end or escape the attribute value.
+  const owner = String(layer.id).replace(/["\\]/g, '_');
+  const selectors = drawn.map((line, r) => line.map((cell, c) => {
+    if (!cell) {
+      return null;
+    }
+    const stamp = `${owner}/${r}/${c}`;
+    cell.element.setAttribute('data-maidr-heat-cell', stamp);
+    return `${containerScope} ${cell.element.tagName.toLowerCase()}[data-maidr-heat-cell="${stamp}"]`;
+  }));
+  // A selector grid's rows run bottom first, the reverse of `data.points`.
+  layer.selectors = selectors.reverse();
+}
+
+/**
  * For HEATMAP layers, reconcile the data layout (`HeatmapData.x`,
  * `.y`, `.points`) and the DOM emission order with the **visual grid
  * layout** that Vega-Lite renders.
@@ -1149,10 +1273,19 @@ function axisField(
  * The model's existing reverse on `y` and `points` then makes
  * navigation row 0 = visual bottom, which is what sighted users
  * expect (Cartesian "first" = bottom).
+ *
+ * A grid with fewer drawn cells than it has places is paired a cell at a
+ * time instead ({@link pairSparseHeatmapCells}): its DOM cannot be put in
+ * an order that says which places are empty.
+ *
+ * @param svg - The chart's SVG
+ * @param layers - Every layer of the chart
+ * @param containerScope - The chart container's selector prefix
  */
 function sortHeatmapCellsByVisualOrder(
   svg: SVGSVGElement,
   layers: MaidrLayer[],
+  containerScope: string,
 ): void {
   for (const layer of layers) {
     if (layer.type !== TraceType.HEATMAP) {
@@ -1183,7 +1316,7 @@ function sortHeatmapCellsByVisualOrder(
       svg.querySelectorAll<SVGGraphicsElement>(layer.selectors),
     );
 
-    if (elements.length !== expected) {
+    if (elements.length === 0 || elements.length > expected) {
       continue;
     }
 
@@ -1209,18 +1342,16 @@ function sortHeatmapCellsByVisualOrder(
       };
     });
 
-    // 1. Sort by visual y, then cluster into rows by y proximity.
-    const tolerance = cellHeight / 2;
-    const byCy = [...cells].sort((a, b) => a.cy - b.cy);
-    const rows: DrawnCell[][] = [];
-    for (const cell of byCy) {
-      const last = rows[rows.length - 1];
-      if (last && Math.abs(last[0].cy - cell.cy) < tolerance) {
-        last.push(cell);
-      } else {
-        rows.push([cell]);
-      }
+    // Fewer cells than places: Vega draws no rectangle where the data has no
+    // row, or where the row's colour is null.
+    if (elements.length < expected) {
+      const cellWidth = first.width || first.height || 1;
+      pairSparseHeatmapCells(layer, data, cells, cellWidth, cellHeight, containerScope);
+      continue;
     }
+
+    // 1. Sort by visual y, then cluster into rows by y proximity.
+    const rows = gridLines(cells, cell => cell.cy, cellHeight / 2);
 
     // Sort each row left-to-right; verify uniform width.
     for (const row of rows) {
@@ -2607,7 +2738,7 @@ export function bindVegaLite(
   // `points[yi][xi]` matrix, and DOM emission order with the actual
   // visual grid layout. Fixes "highlight on wrong cell" when Vega
   // emits marks in dataset row order rather than scale-domain order.
-  sortHeatmapCellsByVisualOrder(svg as SVGSVGElement, layers);
+  sortHeatmapCellsByVisualOrder(svg as SVGSVGElement, layers, containerScope);
 
   // For LINE layers, align each series' data with the visual x-axis
   // tick order. Fixes "highlight column != announced x-value" when
