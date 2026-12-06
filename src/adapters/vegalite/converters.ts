@@ -192,8 +192,17 @@ export function vegaLiteToMaidr(
   }
 
   // Single view. One drawn with a path overlay is a layer of it, named as
-  // the top level is, its path keeping the view's name (`markViews`).
-  const layer = convertLayerSpec(spec, 0, view, undefined, false, domOrder, { view: name, scopes: unitScopes(name, '', []) });
+  // the top level is, its path keeping the view's name (`markViews`). One
+  // whose marks are drawn with no item, every row filtered out, is read as
+  // the empty layer it is drawn as, not from its data. Its marks are those
+  // of whichever of its names is drawn: every one drawn must be empty.
+  const drawn = view === undefined
+    ? []
+    : markViews(spec, name)
+        .map(unit => drawnMarkRows(view, unit, { view: name, scopes: [name], path: [] }))
+        .filter((rows): rows is Record<string, unknown>[] => rows !== undefined);
+  const unitDrawsNothing = drawn.length > 0 && drawn.every(rows => rows.length === 0);
+  const layer = convertLayerSpec(spec, 0, view, undefined, false, domOrder, { view: name, scopes: unitScopes(name, '', []) }, unitDrawsNothing ? [] : undefined);
   if (!layer) {
     return buildMaidr(id, title, subtitle, caption, [[{ layers: [] }]]);
   }
@@ -340,15 +349,20 @@ function inPanelScope(selector: string, place: LayerPlace): string {
  * where a composite child draws its marks inside its group. In a facet, those
  * drawn inside the panel's cell (see `resolveSceneMarkData`).
  *
+ * Marks drawn with no item give no rows: a filter of the layer's own, or one
+ * that waits for a selection, leaves it nothing to draw. Their rows are read
+ * from the scenegraph, which holds the marks once the view has run.
+ *
  * @param view - The compiled view
  * @param unit - The unit view's compiled name
  * @param place - Where its layered spec is drawn
- * @returns The rows in drawn order, or `undefined` when no such marks are drawn
+ * @returns The rows in drawn order, none when its marks are drawn with no
+ * item, or `undefined` when no such marks are drawn
  */
 function drawnMarkRows(view: VegaView, unit: string, place: LayerPlace): Record<string, unknown>[] | undefined {
   if (place.cellFilters)
     return resolveSceneMarkData(view, unit, place.cellFilters, place.cellGroup);
-  return resolveMarkItemData(view, compiledName(unit, 'marks')) ?? resolveSceneMarkData(view, unit);
+  return resolveMarkItemData(view, compiledName(unit, 'marks')) ?? resolveSceneMarkData(view, unit, undefined, undefined, true);
 }
 
 /**
@@ -356,11 +370,10 @@ function drawnMarkRows(view: VegaView, unit: string, place: LayerPlace): Record<
  * else its guessed pipeline's, or without a view its own data, narrowed to a
  * facet panel's.
  *
- * Marks that draw no item in a facet's panel leave the layer no rows there:
- * a panel's cell is drawn only once the view has run, so its marks drew
- * nothing because the layer's own filter keeps it out of the panel. Outside
- * a facet, marks that draw no item give no rows to read, as those of a view
- * not yet run do, and the layer is read from its data.
+ * Marks drawn with no item leave the layer no rows: in a facet's panel, the
+ * layer's own filter keeps it out of the panel; anywhere, a filter leaves it
+ * nothing to draw, as one waiting for a selection does until something is
+ * selected. Reading its data instead read rows the chart does not draw.
  *
  * @param spec - The layer
  * @param index - Its position among its siblings
@@ -379,7 +392,7 @@ function pairedLayerRows(
   requiredFields?: readonly string[],
 ): Record<string, unknown>[] {
   const drawn = view ? drawnMarkRows(view, unit, place) : undefined;
-  if (drawn?.length === 0 && place.cellFilters)
+  if (drawn?.length === 0)
     return drawn;
   if (drawn && drawn.length > 0 && rowsCarryFields(drawn, requiredFields))
     return drawn;
@@ -430,6 +443,15 @@ function convertLayers(
   const overlays = labelOverlays(layerSpecs, parent.encoding);
   const fans = convertDeclaredFans(layerSpecs, view, parent.encoding, place);
   const fanBands = new Set([...fans.values()].flatMap(fan => fan.bands));
+  // Outside a facet, a layer whose marks are drawn with no item -- a filter
+  // left it nothing, or waits for a selection -- is left out while another
+  // layer draws something, where its data was read as points the chart does
+  // not draw. When none draws anything, every layer is kept, empty, so the
+  // chart is still bound and says it has no data.
+  const drawsNothing = (i: number): boolean => !place.cellFilters && view !== undefined && !layerSpecs[i].layer
+    && drawnMarkRows(view, layerUnitPlace(layerSpecs, i, place).view, place)?.length === 0;
+  const empty = layerSpecs.map((_, i) => drawsNothing(i));
+  const noneDrawn = empty.length > 0 && empty.every(Boolean);
   const rawLayers: ConvertedLayer[] = [];
   const pushed = (layer: MaidrLayer, i: number): void => {
     layer.id = idOf(i);
@@ -478,14 +500,17 @@ function convertLayers(
     // A facet panel's layer is read from the panel's rows: those its caller
     // read for it, or, for a layer of a nested layer, those its marks are
     // drawn from inside the panel's cell. A layer with none in the panel is
-    // left out of it, since a layer of no points cannot be read.
+    // left out of it, since a layer of no points cannot be read. Outside a
+    // facet, one that draws nothing is left out or read empty (`empty`).
     const unit = layerUnitPlace(layerSpecs, i, place);
     let rows = place.rowsOf?.(i);
     if (!rows && place.cellFilters) {
       const drawn = view ? panelMarkRows(view, unit.view, place.cellFilters, place.cellGroup) : undefined;
       rows = drawn ?? inPanel(resolveData(layerSpecs[i], i), place);
     }
-    if (rows?.length === 0) {
+    if (empty[i] && noneDrawn) {
+      rows = [];
+    } else if (rows?.length === 0 || empty[i]) {
       i += 1;
       continue;
     }
@@ -2414,6 +2439,8 @@ interface SceneMark {
  * @param panel - A facet panel's values, field by field, to read its marks alone
  * @param cellGroup - The compiled name of the group whose items are the
  * facet's panels
+ * @param emptyWhenDrawn - Whether marks drawn with no item give no rows
+ * rather than `undefined`, as they always do in a facet's panel
  * @returns The rows in drawn order, or `undefined` when no mark of that name
  * is drawn or one of its items carries no row
  */
@@ -2422,6 +2449,7 @@ function resolveSceneMarkData(
   unit: string,
   panel?: ReadonlyArray<readonly [field: string, key: string]>,
   cellGroup = 'cell',
+  emptyWhenDrawn = panel !== undefined,
 ): Record<string, unknown>[] | undefined {
   let root: unknown;
   try {
@@ -2466,7 +2494,7 @@ function resolveSceneMarkData(
   }
   // A mark drawn in a facet's panel with no item draws nothing there, which
   // a filter of its layer's own does to the panels it keeps out.
-  if (panel && (found.length > 0 || seriesGroups > 0))
+  if (emptyWhenDrawn && (found.length > 0 || seriesGroups > 0))
     return rows;
   return rows.length > 0 ? rows : undefined;
 }
