@@ -192,3 +192,63 @@ describe('an anychart heat map whose rows do not fill the grid', () => {
     cleanUp(container);
   });
 });
+
+describe('an anychart heat map on a scale turned round', () => {
+  /** Two rows of two: the heat names the cell, `10 * row + column`. */
+  const GRID: Row[] = [
+    { x: 'X1', y: 'Y1', heat: 0 },
+    { x: 'X2', y: 'Y1', heat: 1 },
+    { x: 'X1', y: 'Y2', heat: 10 },
+    { x: 'X2', y: 'Y2', heat: 11 },
+  ];
+
+  /**
+   * Binds the chart with the scales answering `inverted()` as given.
+   * @param id - The container's id
+   * @param yInverted - What the y scale answers
+   * @param xInverted - What the x scale answers
+   * @returns The layer, and the container to clean up
+   */
+  function bindWith(id: string, yInverted: boolean, xInverted: boolean): { layer: MaidrLayer; container: HTMLElement } {
+    const { chart, container } = createHeatChart(GRID, id);
+    Object.assign(chart, {
+      yScale: () => ({ inverted: () => yInverted }),
+      xScale: () => ({ inverted: () => xInverted }),
+    });
+    const maidr = bindAnyChart(chart);
+    return { layer: maidr?.subplots[0][0].layers[0] as MaidrLayer, container };
+  }
+
+  it('reads the first row at the top, as the heat map\'s own inverted y scale draws it', () => {
+    const { layer, container } = bindWith('heat-default', true, false);
+
+    expect(layer.data).toEqual({ x: ['X1', 'X2'], y: ['Y1', 'Y2'], points: [[0, 1], [10, 11]] });
+
+    cleanUp(container);
+  });
+
+  it('turns the rows over when the y scale is not inverted', () => {
+    // Measured on AnyChart 8.13.0: `yScale().inverted(false)` draws the first
+    // row at the bottom. Read as the default, ArrowUp moved down the page.
+    const { layer, container } = bindWith('heat-upright', false, false);
+    const grid = layer.selectors as (string | null)[][];
+
+    expect(layer.data).toEqual({ x: ['X1', 'X2'], y: ['Y2', 'Y1'], points: [[10, 11], [0, 1]] });
+    // The selector grid runs bottom-first: the first row the data named.
+    expect(grid.map(row => row.map(heatAt))).toEqual([['0', '1'], ['10', '11']]);
+
+    cleanUp(container);
+  });
+
+  it('turns the columns round when the x scale is inverted', () => {
+    // Measured on AnyChart 8.13.0: `xScale().inverted(true)` draws the first
+    // column at the right, and ArrowRight moved left.
+    const { layer, container } = bindWith('heat-mirrored', true, true);
+    const grid = layer.selectors as (string | null)[][];
+
+    expect(layer.data).toEqual({ x: ['X2', 'X1'], y: ['Y1', 'Y2'], points: [[1, 0], [11, 10]] });
+    expect(grid.map(row => row.map(heatAt))).toEqual([['11', '10'], ['1', '0']]);
+
+    cleanUp(container);
+  });
+});
