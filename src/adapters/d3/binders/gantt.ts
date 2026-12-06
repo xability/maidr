@@ -244,7 +244,7 @@ export function buildGanttLayer(root: Element, config: D3GanttConfig, panel?: D3
     console.warn(
       `[maidr/d3] gantt "${selector}": unit "${unit}" is ignored because the `
       + `ends are dates; a length between dates is read as a span of time `
-      + `("1 day"). Leave \`unit\` out for a schedule of dates.`,
+      + `(e.g. "1 day"). Leave \`unit\` out for a schedule of dates.`,
     );
   }
   const lengthUnit = dated ? MILLISECONDS : unit;

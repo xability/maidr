@@ -198,6 +198,20 @@ describe('bindD3Gantt', () => {
     expect(warn.mock.calls[0][0]).toMatch(/unit "days" is ignored because the ends are dates/);
   });
 
+  test('ignores a unit, with a warning, over epoch numbers declared dates', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const svg = buildGanttSvg([{ x: 'Design', start: 1705330800000, end: 1705417200000 }]);
+
+    const result = bindD3Gantt(svg, {
+      selector: 'rect.task',
+      axes: { x: { label: 'When', format: { type: 'date' } }, y: 'Phase' },
+      unit: 'days',
+    });
+
+    expect((result.layer.data as GanttData).unit).toBe('ms');
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
   test('takes `unit: \'ms\'` over dates without a warning', () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const svg = buildGanttSvg(DAILY);
