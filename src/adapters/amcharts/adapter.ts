@@ -24,6 +24,7 @@
  */
 
 import type {
+  AxisConfig,
   BarPoint,
   CandlestickPoint,
   ChoroplethPoint,
@@ -52,6 +53,7 @@ import type {
 } from './types';
 import { toSegmentedShares } from '@adapters/shared/normalize';
 import { clockFromClockwiseOf3, isAngle, pieGeometry } from '@adapters/shared/pieGeometry';
+import { readTimesOfDay } from '@adapters/shared/timeOfDay';
 import { Orientation, TraceType } from '@type/grammar';
 import {
   choroplethFields,
@@ -69,9 +71,11 @@ import {
 } from './declaration';
 import {
   classifySeriesKind,
+  columnFields,
   extractBarPoints,
   extractCandlestickPoints,
   extractChoroplethPoints,
+  extractDateAxisFormat,
   extractDumbbellPoints,
   extractFlowPoints,
   extractGanttData,
@@ -522,7 +526,31 @@ function buildChartLayers(
     }
   }
 
-  return layers;
+  // A date axis is read as dates ({@link seriesAxes}), with the time of day
+  // where two of a layer's points are less than a day apart.
+  return readTimesOfDay([[{ layers }]])[0][0].layers;
+}
+
+/**
+ * The two axes of a layer read off a series: the chart's labels, and a date
+ * format on whichever of the series' axes is a date axis.
+ *
+ * A horizontal layer needs no exchange here. amCharts puts a sideways
+ * column's magnitude on its x axis, which is where MAIDR's `x` holds it, so
+ * each MAIDR axis is the amCharts axis of the same name.
+ *
+ * @param series - The series the layer is read off, or the first of them
+ * @param xLabel - The x axis label
+ * @param yLabel - The y axis label
+ * @returns The layer's axes
+ */
+function seriesAxes(series: AmXYSeries, xLabel: string, yLabel: string): { x: AxisConfig; y: AxisConfig } {
+  const xFormat = extractDateAxisFormat(series, 'xAxis');
+  const yFormat = extractDateAxisFormat(series, 'yAxis');
+  return {
+    x: { label: xLabel, ...(xFormat ? { format: xFormat } : {}) },
+    y: { label: yLabel, ...(yFormat ? { format: yFormat } : {}) },
+  };
 }
 
 /** Append the merged layer for one bucket, unless the bucket stayed empty. */
@@ -900,7 +928,7 @@ function buildBarLayer(
   yLabel: string,
   containerEl: HTMLElement,
 ): MaidrLayer {
-  const isHorizontal = typeof series.get('categoryYField') === 'string';
+  const isHorizontal = columnFields(series).horizontal;
   const selector = buildColumnSelector(series, containerEl);
 
   return {
@@ -909,7 +937,7 @@ function buildBarLayer(
     name: seriesName(series),
     ...(selector ? { selectors: selector } : {}),
     ...(isHorizontal ? { orientation: Orientation.HORIZONTAL } : {}),
-    axes: { x: { label: xLabel }, y: { label: yLabel } },
+    axes: seriesAxes(series, xLabel, yLabel),
     data,
   };
 }
@@ -955,7 +983,7 @@ function buildSegmentedLayer(
   if (data.length === 0)
     return null;
 
-  const isHorizontal = typeof barSeriesList[0].get('categoryYField') === 'string';
+  const isHorizontal = columnFields(barSeriesList[0]).horizontal;
   const combinedSelector = selectorParts.length > 0
     ? selectorParts.join(', ')
     : undefined;
@@ -965,7 +993,7 @@ function buildSegmentedLayer(
     type: traceType,
     ...(combinedSelector ? { selectors: combinedSelector } : {}),
     ...(isHorizontal ? { orientation: Orientation.HORIZONTAL } : {}),
-    axes: { x: { label: xLabel }, y: { label: yLabel } },
+    axes: seriesAxes(barSeriesList[0], xLabel, yLabel),
     // `valueYShow: 'valueYTotalPercent'` is amCharts' instruction to itself to
     // draw the percent of total; the data items keep the raw value, and
     // `detectStackMode` above already reads that setting. The core divides
@@ -1540,6 +1568,11 @@ interface MergedSeries {
   names: string[];
   /** Highlight selectors, for the series whose path could be resolved. */
   selectors?: string[];
+  /**
+   * The first series gathered, which the layer's axes are read off: the
+   * series of one layer are drawn against the same axes.
+   */
+  first?: AmXYSeries;
 }
 
 function emptyMergedSeries(): MergedSeries {
@@ -1556,6 +1589,7 @@ function collectSeries(
   containerEl: HTMLElement,
 ): void {
   merged.data.push(points);
+  merged.first ??= series;
 
   const name = seriesName(series);
   if (name)
@@ -1598,7 +1632,9 @@ function buildLineLayer(
     type,
     ...(name ? { name } : {}),
     ...(selectors && selectors.length > 0 ? { selectors } : {}),
-    axes: { x: { label: xLabel }, y: { label: yLabel } },
+    axes: merged.first
+      ? seriesAxes(merged.first, xLabel, yLabel)
+      : { x: { label: xLabel }, y: { label: yLabel } },
     data: merged.data,
     ...drawn,
   };

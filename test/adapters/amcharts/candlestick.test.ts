@@ -40,16 +40,24 @@ import { describe, expect, it } from '@jest/globals';
 import { TraceType } from '@type/grammar';
 import { fakeChart, fakeContainerEl, fakeSeries, itemOf } from './helpers';
 
-/** The date an item sits at, in the form the payload announces it. */
+/**
+ * The date an item sits at, in the form the payload announces it: the day in
+ * the reader's own zone, which is where a root that names no zone draws it.
+ */
 function formatDate(value: unknown): string {
-  return new Date(Number(value)).toISOString().slice(0, 10);
+  const date = new Date(Number(value));
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-/** Three days, measured: two up and one down, so a Bear cannot hide. */
+/**
+ * Three days, measured: two up and one down, so a Bear cannot hide. Each is
+ * local midnight, the day the chart draws it on in every zone.
+ */
 const DAYS = [
-  { date: Date.UTC(2024, 0, 1), open: 10, high: 14, low: 9, close: 12 },
-  { date: Date.UTC(2024, 0, 2), open: 12, high: 16, low: 11, close: 15 },
-  { date: Date.UTC(2024, 0, 3), open: 15, high: 15, low: 12, close: 13 },
+  { date: new Date(2024, 0, 1).getTime(), open: 10, high: 14, low: 9, close: 12 },
+  { date: new Date(2024, 0, 2).getTime(), open: 12, high: 16, low: 11, close: 15 },
+  { date: new Date(2024, 0, 3).getTime(), open: 15, high: 15, low: 12, close: 13 },
 ];
 
 /**
@@ -118,7 +126,7 @@ describe('amcharts candlestick', () => {
   });
 
   it('calls a candle that closes where it opened neither bull nor bear', () => {
-    const flat = [{ date: Date.UTC(2024, 0, 1), open: 10, high: 12, low: 8, close: 10 }];
+    const flat = [{ date: new Date(2024, 0, 1).getTime(), open: 10, high: 12, low: 8, close: 10 }];
     expect(candlesOf('CandlestickSeries', flat)[0].trend).toBe('Neutral');
   });
 
@@ -160,9 +168,9 @@ describe('amcharts candlestick', () => {
         lowValueYField: 'low',
       },
       data: [
-        { valueX: Date.UTC(2024, 0, 1), valueY: 12, openValueY: 10, highValueY: 14, lowValueY: 9 },
-        { valueX: Date.UTC(2024, 0, 2), valueY: 15, openValueY: 12, highValueY: 16 },
-        { valueX: Date.UTC(2024, 0, 3), valueY: 13, openValueY: 15, highValueY: 15, lowValueY: 12 },
+        { valueX: new Date(2024, 0, 1).getTime(), valueY: 12, openValueY: 10, highValueY: 14, lowValueY: 9 },
+        { valueX: new Date(2024, 0, 2).getTime(), valueY: 15, openValueY: 12, highValueY: 16 },
+        { valueX: new Date(2024, 0, 3).getTime(), valueY: 13, openValueY: 15, highValueY: 15, lowValueY: 12 },
       ],
     });
     const chart = fakeChart({ series: [series] });

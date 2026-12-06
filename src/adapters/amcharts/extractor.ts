@@ -93,6 +93,76 @@ export function hasCategoryY(series: AmXYSeries): boolean {
 }
 
 /**
+ * Whether an axis counts time: a `DateAxis` or a `GaplessDateAxis`, which
+ * alone carry a base interval. Its positions are milliseconds since 1970.
+ *
+ * @param axis - Whatever a series names as one of its axes
+ * @returns True for a date axis
+ */
+export function isDateAxis(axis: unknown): axis is AmAxis {
+  const interval = settingOf(axis, 'baseInterval');
+  return interval != null
+    && typeof interval === 'object'
+    && typeof (interval as { timeUnit?: unknown }).timeUnit === 'string';
+}
+
+/**
+ * The format one of a series' axes is announced in when it is a date axis: a
+ * date, in the time zone the root draws its dates in.
+ *
+ * A date axis keeps each position as milliseconds since 1970, and a point
+ * announced as it is kept read "1,705,298,400,000" under a tick that says
+ * "Jan 15". The root draws in the reader's own zone unless its `utc` or its
+ * `timezone` says otherwise, and then the zone is named, so that a reader
+ * hears the day and hour the chart shows wherever they are.
+ *
+ * @param series - The series
+ * @param axis - Which of its axes
+ * @returns The format, or undefined on an axis that counts no time
+ */
+export function extractDateAxisFormat(series: AmXYSeries, axis: 'xAxis' | 'yAxis'): AxisFormat | undefined {
+  const entity = series.get(axis);
+  if (!isDateAxis(entity))
+    return undefined;
+  const timeZone = drawnTimeZone(entity);
+  return timeZone === undefined ? { type: 'date' } : { type: 'date', dateOptions: { timeZone } };
+}
+
+/** Where a column series keeps each column's position and its magnitude. */
+export interface ColumnFields {
+  /** The data item key the position along the category axis is under. */
+  category: 'categoryX' | 'categoryY' | 'valueX' | 'valueY';
+  /** The data item key the magnitude is under. */
+  value: 'valueX' | 'valueY';
+  /** Whether the columns run sideways, with the positions down the y axis. */
+  horizontal: boolean;
+}
+
+/**
+ * The pair of fields a column series is read from.
+ *
+ * A column sits at a category, or at a date: columns over a `DateAxis` are
+ * bound with `valueXField` and carry no category at all, so a chart of them
+ * had no marks the bar reader could find and was not bound ("no supported
+ * series with data"). The date is then the column's position, in the
+ * milliseconds the axis keeps it in.
+ *
+ * @param series - The column series
+ * @returns The fields, and which way the columns run
+ */
+export function columnFields(series: AmXYSeries): ColumnFields {
+  if (hasCategoryY(series))
+    return { category: 'categoryY', value: 'valueX', horizontal: true };
+  if (!hasCategoryX(series)) {
+    if (isDateAxis(series.get('xAxis')))
+      return { category: 'valueX', value: 'valueY', horizontal: false };
+    if (isDateAxis(series.get('yAxis')))
+      return { category: 'valueY', value: 'valueX', horizontal: true };
+  }
+  return { category: 'categoryX', value: 'valueY', horizontal: false };
+}
+
+/**
  * Hand over a series' data items in the order amCharts drew them.
  *
  * amCharts hands `dataItems` over in the axis' declared order whichever way
@@ -122,7 +192,7 @@ export function hasCategoryY(series: AmXYSeries): boolean {
  * @returns The items in drawn order -- the same array when nothing moved
  */
 export function orderedDataItems(series: AmXYSeries): AmDataItem[] {
-  const along = hasCategoryY(series) ? 'yAxis' : 'xAxis';
+  const along = columnFields(series).horizontal ? 'yAxis' : 'xAxis';
   return isInversedAxis(series, along)
     ? [...series.dataItems].reverse()
     : series.dataItems;
@@ -256,9 +326,7 @@ interface CategoryValue {
  * the mark it addresses.
  */
 function readCategoryValues(series: AmXYSeries): CategoryValue[] {
-  const isHorizontal = hasCategoryY(series);
-  const categoryField = isHorizontal ? 'categoryY' : 'categoryX';
-  const valueField = isHorizontal ? 'valueX' : 'valueY';
+  const { category: categoryField, value: valueField } = columnFields(series);
 
   const marks: CategoryValue[] = [];
   for (const item of orderedDataItems(series)) {
@@ -285,7 +353,7 @@ function readCategoryValues(series: AmXYSeries): CategoryValue[] {
  * category and value and differ only in what the chart is called.
  */
 export function extractBarPoints(series: AmXYSeries): BarPoint[] {
-  const isHorizontal = hasCategoryY(series);
+  const isHorizontal = columnFields(series).horizontal;
 
   return readCategoryValues(series).map(mark => ({
     x: isHorizontal ? mark.value : mark.category,
@@ -306,7 +374,7 @@ export function extractBarPoints(series: AmXYSeries): BarPoint[] {
  */
 export function extractSegmentedPoints(series: AmXYSeries): SegmentedPoint[] {
   const fill = (series.get('name') as string | undefined) ?? '';
-  const isHorizontal = hasCategoryY(series);
+  const isHorizontal = columnFields(series).horizontal;
 
   return readCategoryValues(series).map(mark => ({
     x: isHorizontal ? mark.value : mark.category,
@@ -491,20 +559,68 @@ const FINANCIAL_CLASSES = new Set([
 ]);
 
 /**
- * A candle's position, as a reader should hear it.
+ * How a candle's position is written, for the candles of one series.
  *
  * A date axis hands its position over as epoch milliseconds, which is a number
  * nobody can place -- the same problem `formatCandlestickValue` solves for
  * Chart.js, and solved the same way and at the same threshold so the two
  * adapters do not disagree about what a date looks like.
  *
- * @param value - The position `readXValue` recovered
- * @returns The label to announce
+ * The date is the one in the zone the root draws its dates in: the reader's
+ * own unless the root's `utc` or `timezone` says otherwise. `toISOString()`
+ * gave the UTC date instead, so a candle at local midnight was announced as
+ * the day before anywhere east of Greenwich. Where some candle is off
+ * midnight in that zone, as on an hourly chart, the time of day follows the
+ * date, or every candle of one day would be announced alike.
+ *
+ * @param series - The financial series, for the axis its candles sit along
+ * @param positions - Every candle's position, as `readXValue` recovered it
+ * @returns What to announce for one position
  */
-function formatCandlePosition(value: unknown): string {
-  if (typeof value === 'number' && Number.isFinite(value) && value > 1e11)
-    return new Date(value).toISOString().slice(0, 10);
-  return String(value);
+function candlePositionWriter(series: AmXYSeries, positions: unknown[]): (value: unknown) => string {
+  const stamps = positions.filter(isEpochMilliseconds);
+  if (stamps.length === 0)
+    return value => String(value);
+
+  const axis = series.get('xAxis');
+  const timeZone = isDateAxis(axis) ? drawnTimeZone(axis) : undefined;
+  const timed = !allAtMidnight(stamps, timeZone);
+  let clock: Intl.DateTimeFormat;
+  try {
+    clock = new Intl.DateTimeFormat('en-US', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZone,
+    });
+  } catch {
+    // A zone this browser cannot name: the reader's own is the best there is.
+    clock = new Intl.DateTimeFormat('en-US', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+  }
+
+  return (value) => {
+    if (!isEpochMilliseconds(value))
+      return String(value);
+    const parts = new Map(clock.formatToParts(new Date(value)).map(part => [part.type, part.value]));
+    const part = (type: Intl.DateTimeFormatPartTypes): string => parts.get(type) ?? '';
+    const day = `${part('year')}-${part('month')}-${part('day')}`;
+    return timed ? `${day} ${part('hour')}:${part('minute')}` : day;
+  };
+}
+
+/** Whether a position is an instant rather than a small number or a name. */
+function isEpochMilliseconds(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 1e11;
 }
 
 /**
@@ -536,8 +652,10 @@ function formatCandlePosition(value: unknown): string {
  */
 export function extractCandlestickPoints(series: AmXYSeries): CandlestickPoint[] {
   const points: CandlestickPoint[] = [];
+  const items = orderedDataItems(series);
+  const written = candlePositionWriter(series, items.map(item => readXValue(item, series)));
 
-  for (const item of orderedDataItems(series)) {
+  for (const item of items) {
     const open = toNumber(item.get('openValueY'));
     const high = toNumber(item.get('highValueY'));
     const low = toNumber(item.get('lowValueY'));
@@ -546,7 +664,7 @@ export function extractCandlestickPoints(series: AmXYSeries): CandlestickPoint[]
       continue;
 
     points.push({
-      value: formatCandlePosition(readXValue(item, series)),
+      value: written(readXValue(item, series)),
       open,
       high,
       low,
