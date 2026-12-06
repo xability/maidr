@@ -300,8 +300,8 @@ export const defaultLabelFormat: FormatFunction = (value: number | string): stri
  *
  * A fractional number is rounded as {@link defaultLabelFormat} describes.
  * The separators are those of the language MAIDR speaks: `12,345.68` in
- * English, `12.345,68` in German, `12 345,68` in French. A declared format
- * keeps its own, `en-US` unless it names a `locale`.
+ * English, `12.345,68` in German, `12 345,68` in French. A declared `number`
+ * or `currency` format keeps its own, `en-US` unless it names a `locale`.
  *
  * @param value - The value to format
  * @returns String representation of the value
@@ -361,6 +361,17 @@ function asFiniteNumber(value: number | string): number | null {
   const text = String(value).trim();
   const num = DECIMAL_NUMBER.test(text) ? Number(text) : Number.NaN;
   return Number.isFinite(num) ? num : null;
+}
+
+/**
+ * The locale a date format without one reads in: the language MAIDR speaks,
+ * and `en-US` for English, the locale such a format has always read in.
+ *
+ * @returns A BCP 47 locale
+ */
+function readingDateLocale(): string {
+  const locale = speakingLocale();
+  return locale === DEFAULT_LOCALE ? 'en-US' : locale;
 }
 
 /**
@@ -436,22 +447,35 @@ export const formatters = {
    * zone, or in the `timeZone` the options name. A date written without a time
    * of day, such as `'2023-01-15'`, is read as that day in every zone.
    *
+   * Without a `locale`, a date reads in the language MAIDR speaks at the time
+   * it is read: `Jan 15` in English (`en-US`), `15. Jan.` in German.
+   *
    * @param options - Intl.DateTimeFormat options
-   * @param locale - BCP 47 locale string (default: 'en-US')
+   * @param locale - BCP 47 locale string (default: the language MAIDR speaks)
    * @returns Format function that formats values as dates
    *
    * @example
    * formatters.date({ month: 'short', day: 'numeric' })('2023-01-15') // "Jan 15"
    * formatters.date({ year: 'numeric', month: 'long', timeZone: 'UTC' })(1704067200000) // "January 2024"
    */
-  date: (options?: Intl.DateTimeFormatOptions, locale = 'en-US'): FormatFunction => {
-    // See `currency`: one Intl object per axis, built on first use.
-    let formatter: Intl.DateTimeFormat | undefined;
+  date: (options?: Intl.DateTimeFormatOptions, locale?: string): FormatFunction => {
+    // See `currency`: one Intl object per axis and language, built on first
+    // use. Without a `locale` the language can change while the chart is
+    // open, so there may be one per language the reader has used.
+    const built = new Map<string, Intl.DateTimeFormat>();
     // JavaScript parses a date without a time of day as that day's midnight
     // in UTC. In the reader's own zone, that midnight falls on the day before
     // anywhere west of Greenwich, so "2023-01-15" was read "Jan 14" in
     // Chicago. Read in UTC, it is the day it names, whatever the zone.
-    let calendar: Intl.DateTimeFormat | undefined;
+    const formatterFor = (language: string, calendarDay: boolean): Intl.DateTimeFormat => {
+      const key = `${calendarDay ? 'day' : 'instant'} ${language}`;
+      let formatter = built.get(key);
+      if (formatter === undefined) {
+        formatter = new Intl.DateTimeFormat(language, calendarDay ? { ...options, timeZone: 'UTC' } : options);
+        built.set(key, formatter);
+      }
+      return formatter;
+    };
     return (value: number | string): string => {
       // `Intl.DateTimeFormat.format` *throws* a RangeError on an invalid
       // date rather than returning a NaN-ish string, and nothing between
@@ -461,12 +485,8 @@ export const formatters = {
       if (Number.isNaN(date.getTime())) {
         return String(value);
       }
-      if (typeof value === 'string' && DATE_ONLY.test(value)) {
-        calendar ??= new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' });
-        return calendar.format(date);
-      }
-      formatter ??= new Intl.DateTimeFormat(locale, options);
-      return formatter.format(date);
+      const calendarDay = typeof value === 'string' && DATE_ONLY.test(value);
+      return formatterFor(locale ?? readingDateLocale(), calendarDay).format(date);
     };
   },
 
@@ -598,7 +618,7 @@ export abstract class FormatUtil {
       case 'number':
         return formatters.number(decimals ?? TYPE_DECIMALS.number, locale ?? 'en-US');
       case 'date':
-        return formatters.date(dateOptions, locale ?? 'en-US');
+        return formatters.date(dateOptions, locale);
       case 'scientific':
         return formatters.scientific(decimals ?? TYPE_DECIMALS.scientific);
       default:
