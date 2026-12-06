@@ -8,8 +8,6 @@ import type { Edge, LineRequest, WhiskerRequest } from '@util/svg';
 import type { Dimension, NearestPoint } from './abstract';
 import { BoxplotSection, boxSectionLabel } from '@type/boxplotSection';
 import { Orientation } from '@type/grammar';
-import { Constant } from '@util/constant';
-import { insertCopy } from '@util/copyPlacement';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { Svg } from '@util/svg';
@@ -793,18 +791,12 @@ export class BoxTrace extends AbstractTrace {
 
     // Phase 2: Clone and create elements from originals (DOM queries complete)
     originals.forEach((original, boxIdx) => {
-      const lowerOutliers = original.lowerOutliers.map((el) => {
-        const clone = Svg.markOwned(el.cloneNode(true) as SVGElement);
-        clone.setAttribute(Constant.VISIBILITY, Constant.HIDDEN);
-        insertCopy(el, clone);
-        return clone;
-      });
-      const upperOutliers = original.upperOutliers.map((el) => {
-        const clone = Svg.markOwned(el.cloneNode(true) as SVGElement);
-        clone.setAttribute(Constant.VISIBILITY, Constant.HIDDEN);
-        insertCopy(el, clone);
-        return clone;
-      });
+      // Through `Svg.cloneHidden`, which records each copy with its mark, so
+      // the outline follows a mark the chart moves after it is read: a
+      // responsive Plotly box redrawn at another width kept its outliers
+      // outlined where they had been.
+      const lowerOutliers = original.lowerOutliers.map(el => Svg.cloneHidden(el));
+      const upperOutliers = original.upperOutliers.map(el => Svg.cloneHidden(el));
 
       const min = this.cloneElementOrEmpty(original.min);
       const max = this.cloneElementOrEmpty(original.max);
@@ -919,10 +911,7 @@ export class BoxTrace extends AbstractTrace {
     if (!original) {
       return Svg.createEmptyElement();
     }
-    const clone = Svg.markOwned(original.cloneNode(true) as SVGElement);
-    clone.setAttribute(Constant.VISIBILITY, Constant.HIDDEN);
-    insertCopy(original, clone);
-    return clone;
+    return Svg.cloneHidden(original);
   }
 
   /**
