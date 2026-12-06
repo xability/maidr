@@ -5,8 +5,14 @@ import { TraceType } from '@type/grammar';
 import { densitySpec, densityViewDatasets } from './fixtures/altairLayeredDensity';
 import { makeView } from './fixtures/testView';
 
-/** Convenience: the single layer a merged multi-series line spec produces. */
-function onlyLayer(spec: VegaLiteSpec, view?: ReturnType<typeof makeView>): MaidrLayer {
+/**
+ * Convenience: the single layer a merged multi-series line spec produces.
+ *
+ * Converted with a view holding no table, so the rows are read from the
+ * spec: the layers' filters name series their rows do not hold, and without
+ * any view a filter is applied to the rows and leaves them none (#1863).
+ */
+function onlyLayer(spec: VegaLiteSpec, view: ReturnType<typeof makeView> = makeView({})): MaidrLayer {
   const layers = vegaLiteToMaidr(spec, view).subplots[0][0].layers;
   expect(layers).toHaveLength(1);
   return layers[0];
