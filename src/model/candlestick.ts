@@ -830,9 +830,15 @@ export class Candlestick extends AbstractTrace {
       // candle, and what a listener otherwise has to walk to the first candle
       // for, remember, jump to the last and subtract. The trend tallies do
       // not answer it -- a series can close lower over more up days than down.
+      // Each end through the period axis's own format, as the announcement
+      // and the table read a period: a chart of dates read "Period covered:
+      // 2024-01-15T06:00:00.000Z to 2024-01-19T06:00:00.000Z" over candles
+      // announced as "1/15/2024".
+      const periodAxis: AxisType = this.orientation === Orientation.HORIZONTAL ? 'y' : 'x';
+      const formatPeriod = this.authoredFormat(periodAxis) ?? defaultFormat;
       stats.push({
         label: t('model.statPeriodCovered'),
-        value: t('model.spanRange', { min: first.value, max: last.value }),
+        value: t('model.spanRange', { min: formatPeriod(first.value), max: formatPeriod(last.value) }),
       });
       if (Number.isFinite(first.close) && Number.isFinite(last.close)) {
         const change = Number((last.close - first.close).toPrecision(12));
