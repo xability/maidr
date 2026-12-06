@@ -1,7 +1,9 @@
 import type { FrappeChart, FrappeChartType, FrappePanel } from '@adapters/frappe/types';
+import type { AbstractTrace } from '@model/abstract';
 import type { BarPoint, LinePoint, MaidrLayer, PiePoint, ScatterPoint, SegmentedPoint } from '@type/grammar';
 import { createMaidrFromFrappeChart, createMaidrFromFrappeCharts } from '@adapters/frappe/converters';
 import { afterAll, beforeEach, jest } from '@jest/globals';
+import { TraceFactory } from '@model/factory';
 import { Orientation, PieDirection, TraceType } from '@type/grammar';
 import { JSDOM } from 'jsdom';
 
@@ -770,10 +772,89 @@ describe('createMaidrFromFrappeChart (percentage)', () => {
     expect((layer.data as SegmentedPoint[][]).map(band => band[0].x)).toEqual([25, 75]);
   });
 
-  it('names the share and the column when the caller supplies no axis labels', () => {
+  it('names the bands, the bar and the share when the caller supplies no axis labels', () => {
     const layer = percentageLayer(makePercentageChart([['Direct', 400]]));
 
-    expect(layer.axes).toEqual({ x: { label: 'Share' }, y: { label: 'Total' } });
+    // A pie with no labels reads "Label is Direct, Value is 400"; the bar is
+    // named the same way, rather than "Total is Total, ..., Series is Direct".
+    expect(layer.axes).toEqual({
+      x: { label: 'Share' },
+      y: { label: 'Value' },
+      z: { label: 'Label' },
+    });
+  });
+
+  it('reads the labels a pie takes as a pie reads them', () => {
+    // `axes.x` names what the labels are and `axes.y` what the values are, in
+    // a pie and in every other chart this adapter reads. A percentage chart
+    // given the same labels read "Sold is Total, Fruit is 10.34": the labels'
+    // name on the share.
+    const layer = percentageLayer(
+      makePercentageChart([['Apples', 3], ['Pears', 7]]),
+      { x: 'Fruit', y: 'Sold' },
+    );
+
+    expect(layer.axes).toEqual({
+      x: { label: 'Share' },
+      y: { label: 'Sold' },
+      z: { label: 'Fruit' },
+    });
+  });
+
+  it('takes the old reading whenever z names the bands, x and y included', () => {
+    // `axes.z` is what selects the old mapping, so a call that adds it to the
+    // pie's x and y has its x read as the share's name.
+    const layer = percentageLayer(
+      makePercentageChart([['Apples', 3]]),
+      { x: 'Fruit', y: 'Sold', z: 'Fruit' },
+    );
+
+    expect(layer.axes).toEqual({
+      x: { label: 'Fruit' },
+      y: { label: 'Sold' },
+      z: { label: 'Fruit' },
+    });
+  });
+
+  it('names the bar Value when the caller names only the bands', () => {
+    const layer = percentageLayer(makePercentageChart([['Direct', 400]]), { x: 'Channel' });
+
+    expect(layer.axes).toEqual({
+      x: { label: 'Share' },
+      y: { label: 'Value' },
+      z: { label: 'Channel' },
+    });
+  });
+
+  it('names the bands Label when the caller names only the bar', () => {
+    const layer = percentageLayer(makePercentageChart([['Direct', 400]]), { y: 'Sessions' });
+
+    expect(layer.axes).toEqual({
+      x: { label: 'Share' },
+      y: { label: 'Sessions' },
+      z: { label: 'Label' },
+    });
+  });
+
+  it('announces each band by its name and its share', () => {
+    const layer = percentageLayer(
+      makePercentageChart([['Apples', 3], ['Pears', 7]]),
+      { x: 'Fruit', y: 'Sold' },
+    );
+    // No DOM here, so nothing to highlight; the reading is what is checked.
+    const { selectors: _selectors, ...unhighlighted } = layer;
+    const trace = TraceFactory.create(unhighlighted) as AbstractTrace;
+
+    trace.moveToIndex(0, 0);
+    const state = trace.state;
+
+    expect(state.empty).toBe(false);
+    if (state.empty) {
+      return;
+    }
+    expect(state.text.main).toEqual(expect.objectContaining({ label: 'Sold', value: 'Total' }));
+    expect(state.text.cross).toEqual(expect.objectContaining({ label: 'Share', value: 30 }));
+    expect(state.text.z).toEqual({ label: 'Fruit', value: 'Apples' });
   });
 
   it('keeps caller-supplied axis labels, including the one naming the bands', () => {

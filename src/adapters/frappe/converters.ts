@@ -62,7 +62,9 @@ export interface FrappeChartAdapterOptions {
   /**
    * Axis labels. `z` names the dimension the series themselves vary along —
    * the two sides of a `'diverging'` chart, for instance — and is ignored by
-   * the types that have no third dimension.
+   * the types that have no third dimension. In a `'pie'`, `'donut'` or
+   * `'percentage'` chart, `x` names what the labels are and `y` what the
+   * values are.
    */
   axes?: { x?: string; y?: string; z?: string };
 }
@@ -962,7 +964,8 @@ function aggregateSlices(data: LabelledData, maxSlices: number): PiePoint[] {
 }
 
 /**
- * What a percentage chart's dimensions are called when the caller names none.
+ * What a percentage chart's dimensions are called when the caller names them
+ * the old way, with `axes.z` for the bands (see {@link percentageAxes}).
  *
  * `x` is the magnitude because the chart is read horizontally, and it is a
  * share* rather than a value: the layer emits percentages, not the counts the
@@ -970,6 +973,41 @@ function aggregateSlices(data: LabelledData, maxSlices: number): PiePoint[] {
  * and labels nowhere.
  */
 const PERCENTAGE_AXIS_FALLBACKS = { x: 'Share', y: 'Total' };
+
+/** What a band's percentage of the bar is called. */
+const SHARE_LABEL = 'Share';
+
+/**
+ * The axis labels of a percentage chart.
+ *
+ * Frappe draws a percentage chart from the same `{ labels, datasets }` as a
+ * pie, and every other chart type of this adapter takes `axes.x` as what the
+ * labels are and `axes.y` as what the values are. Read the other way round, a
+ * page that named its chart as it names a pie heard "Value is Total, When is
+ * 10.34, Series is Mon Jan 15 ...": the values' name on the column, the
+ * labels' name on the share, and the band under the trace's own "Series".
+ *
+ * So `axes.x` names the bands, as it names a pie's slices, and `axes.y` the
+ * whole bar, whose bands are shares of those values: "Sold is Total, Share is
+ * 10.34, Fruit is Apples". A caller who names the bands with `axes.z`, as
+ * these docs used to ask, keeps the reading it has: `x` names the share and
+ * `y` the bar.
+ *
+ * @param options - Adapter options, for the axis labels
+ * @returns The layer's axes
+ */
+function percentageAxes(
+  options: FrappeChartAdapterOptions,
+): { x?: AxisConfig; y?: AxisConfig; z?: AxisConfig } {
+  if (options.axes?.z !== undefined) {
+    return buildAxes(options, PERCENTAGE_AXIS_FALLBACKS);
+  }
+  return {
+    x: { label: SHARE_LABEL },
+    y: { label: options.axes?.y ?? PIE_AXIS_FALLBACKS.y },
+    z: { label: options.axes?.x ?? PIE_AXIS_FALLBACKS.x },
+  };
+}
 
 /**
  * The single column's name — what the whole bar stands for.
@@ -1029,7 +1067,7 @@ function buildPercentageLayer(
     // the last bar rather than the first, even though there is only one column.
     selectors: percentageBarSelector(containerId),
     domMapping: { order: 'row' },
-    axes: buildAxes(options, PERCENTAGE_AXIS_FALLBACKS),
+    axes: percentageAxes(options),
     data: toSegmentedShares(bands, true),
   };
 }
