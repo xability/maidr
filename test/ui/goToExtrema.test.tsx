@@ -14,16 +14,18 @@
 import type { CommandExecutor } from '@service/commandExecutor';
 import type { GoToExtremaViewModel } from '@state/viewModel/goToExtremaViewModel';
 import type { ExtremaTarget } from '@type/extrema';
-import { describe, expect, it, jest } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { MaidrContext } from '@state/context';
 import { createMaidrStore } from '@state/store';
 import { ViewModelRegistry } from '@state/viewModel/registry';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { GoToExtrema } from '@ui/components/GoToExtrema';
+import { setLocale } from '@util/i18n';
 import { Provider } from 'react-redux';
 // The `/jest-globals` entry point augments the imported `expect`; the bare
 // one only augments the ambient global.
 import '@testing-library/jest-dom/jest-globals';
+import '../../src/locale/de';
 
 /** The `GoToExtremaViewModel` surface `GoToExtrema` actually calls. */
 type GoToExtremaStub = Pick<
@@ -337,5 +339,26 @@ describe('go to dialog: the line each target is listed under', () => {
     renderDialog({ targets: [{ ...bare, label: 'Somewhere worth going' }] });
 
     expect(screen.getByLabelText('Somewhere worth going')).toBeInTheDocument();
+  });
+});
+
+describe('go to dialog: a reader in German', () => {
+  afterEach(() => {
+    // The dialog is still mounted here and re-renders on the change.
+    act(() => setLocale('en'));
+  });
+
+  it('should list a value with German separators and select the target with its number untouched', () => {
+    setLocale('de');
+    const target = createTarget('Höchster Balken', 'jun', 12345.678);
+    const { viewModel } = renderDialog({ targets: [target, createTarget('Niedrigster Balken', 'jan', 0.5)] });
+
+    expect(screen.getByLabelText('Höchster Balken Wert: 12.345,68 bei jun')).toBeInTheDocument();
+    expect(screen.getByLabelText('Niedrigster Balken Wert: 0,5 bei jan')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Höchster Balken Wert: 12.345,68 bei jun'));
+
+    expect(viewModel.selectTarget).toHaveBeenCalledWith(target);
+    expect((viewModel.selectTarget.mock.calls[0][0] as ExtremaTarget).value).toBe(12345.678);
   });
 });

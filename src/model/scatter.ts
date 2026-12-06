@@ -5,7 +5,7 @@ import type { GridNavigable, PointCloudAddressable, PointCloudHighlightable, Poi
 import type { AudioState, AxisType, BrailleState, DescriptionStat, DescriptionState, HighlightState, TextAside, TextState, TraceEmptyState, TraceState } from '@type/state';
 import type { MessageKey } from '@util/i18n';
 import type { Dimension, NearestPoint } from './abstract';
-import { defaultFormat } from '@util/format';
+import { defaultFormat, listSeparator, numberText } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { NAME_MATCHES } from '@util/navigation';
@@ -182,13 +182,13 @@ const MAX_COEFFICIENT_DECIMALS = 6;
  */
 function coefficientText(r: number): string {
   const rounded = defaultFormat(r);
-  if (Math.abs(r) === 1 || Math.abs(Number(rounded)) !== 1) {
+  if (Math.abs(r) === 1 || Math.abs(Number(r.toFixed(2))) !== 1) {
     return rounded;
   }
   for (let decimals = 3; decimals <= MAX_COEFFICIENT_DECIMALS; decimals++) {
-    const text = String(Number(r.toFixed(decimals)));
-    if (Math.abs(Number(text)) !== 1) {
-      return text;
+    const kept = Number(r.toFixed(decimals));
+    if (Math.abs(kept) !== 1) {
+      return numberText(kept);
     }
   }
   return rounded;
@@ -1531,7 +1531,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
             where: t(quadrant.where),
             share: shares[index],
           }))
-          .join(', '),
+          .join(listSeparator()),
       },
       {
         // In each axis's format, as the ranges above are: the split is a
@@ -3750,7 +3750,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    * @returns Each point's name or x, joined
    */
   private rowWhere(row: ScatterYPoint): string {
-    return row.x.map((x, index) => row.names[index] ?? row.xLabels[index] ?? defaultFormat(x)).join(', ');
+    return row.x.map((x, index) => row.names[index] ?? row.xLabels[index] ?? defaultFormat(x)).join(listSeparator());
   }
 
   /**

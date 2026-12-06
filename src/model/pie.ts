@@ -12,7 +12,7 @@ import type {
 } from '@type/state';
 import type { Dimension, NearestPoint } from './abstract';
 import { PieDirection } from '@type/grammar';
-import { defaultFormat } from '@util/format';
+import { defaultFormat, fixedText } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import {
@@ -85,7 +85,7 @@ function toPercentage(value: number, basis: number): string {
   if (basis === 0) {
     return '0%';
   }
-  return `${((Math.abs(value) / basis) * 100).toFixed(1)}%`;
+  return `${fixedText((Math.abs(value) / basis) * 100, 1)}%`;
 }
 
 /**
@@ -228,9 +228,6 @@ export class PieTrace extends AbstractTrace {
 
   /** Slice magnitudes, in the same single-row shape as {@link points}. */
   private readonly sliceValues: number[][];
-  /** Each slice's share of the whole, as display text. */
-  private readonly percentages: string[];
-
   private readonly min: number;
   private readonly max: number;
   private readonly total: number;
@@ -288,8 +285,8 @@ export class PieTrace extends AbstractTrace {
 
     // Derived once here, not per state read: the state getters are called on
     // every navigation step (and again by getStateAt for monitor mode), and
-    // they must stay cheap and side-effect free.
-    this.percentages = values.map(value => toPercentage(value, this.shareBasis));
+    // they must stay cheap and side-effect free. The percentages are written
+    // when read instead (see percentageAt), in the language of the reading.
     this.midAngles = toMidAngles(values, this.shareBasis, this.startAngle);
 
     // Through `selectorString`, so the list r-maidr 0.5.0's first builds put
@@ -300,14 +297,25 @@ export class PieTrace extends AbstractTrace {
   }
 
   /**
-   * Cleans up pie resources including points and percentages.
+   * A slice's share of the whole as display text, written in the language
+   * MAIDR speaks when it is read: `12.5%` in English, `12,5%` in German.
+   *
+   * @param col - The slice
+   * @returns The share, or the missing-value word for a slice the pie does
+   *   not have
+   */
+  private percentageAt(col: number): string {
+    return toPercentage(this.sliceValues[0]?.[col] ?? Number.NaN, this.shareBasis);
+  }
+
+  /**
+   * Cleans up pie resources.
    *
    * {@link sliceValues} is deliberately left alone: {@link dimension} reads it,
    * and a disposed trace can still be asked for an out-of-bounds state.
    */
   public override dispose(): void {
     this.points.length = 0;
-    this.percentages.length = 0;
 
     super.dispose();
   }
@@ -414,7 +422,7 @@ export class PieTrace extends AbstractTrace {
     return {
       main: { label: this.xAxis, value: point.x },
       cross: { label: this.yAxis, value: this.sliceValues[this.row][this.col] },
-      z: { label: percentageLabel(), value: this.percentages[this.col] },
+      z: { label: percentageLabel(), value: this.percentageAt(this.col) },
       mainAxis: 'x',
       crossAxis: 'y',
     };
@@ -488,7 +496,7 @@ export class PieTrace extends AbstractTrace {
     const rows: (string | number)[][] = this.points[0].map((point, col) => [
       point.x,
       isMeasured(this.sliceValues[0][col]) ? this.sliceValues[0][col] : missingText(),
-      this.percentages[col],
+      this.percentageAt(col),
     ]);
 
     // The label column sits on x and the magnitude on y, the two axes the
@@ -522,7 +530,7 @@ export class PieTrace extends AbstractTrace {
     return t('model.pieSliceSummary', {
       name: this.points[0][col].x,
       value: defaultFormat(value),
-      share: this.percentages[col],
+      share: this.percentageAt(col),
     });
   }
 
@@ -567,7 +575,7 @@ export class PieTrace extends AbstractTrace {
         ...(measured ? { value: { label: this.yAxis, value, axis: 'y' } } : {}),
         detail: t('dialogs.objectDetail', {
           label: percentageLabel(),
-          value: this.percentages[col],
+          value: this.percentageAt(col),
         }),
         row: 0,
         col,

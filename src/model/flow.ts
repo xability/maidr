@@ -11,7 +11,7 @@ import type {
 } from '@type/objectList';
 import type { AudioState, BrailleState, DescriptionState, HighlightState, TextState } from '@type/state';
 import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
-import { defaultFormat } from '@util/format';
+import { defaultFormat, fixedText } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import {
@@ -136,7 +136,7 @@ interface FlowNode {
 
 /** Formats a fraction as a percentage, to one decimal place. */
 function asPercent(fraction: number): string {
-  return `${(fraction * 100).toFixed(1)}%`;
+  return `${fixedText(fraction * 100, 1)}%`;
 }
 
 /**

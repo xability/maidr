@@ -3,7 +3,7 @@ import type { MaidrLayer, ViolinKdePoint } from '@type/grammar';
 import type { Movable, MovableDirection } from '@type/movable';
 import type { AudioState, BrailleState, DescriptionState, TextState } from '@type/state';
 import type { Dimension, NearestPoint } from './abstract';
-import { defaultFormat } from '@util/format';
+import { defaultFormat, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { Svg } from '@util/svg';
@@ -502,7 +502,7 @@ export class RidgelineTrace extends AbstractTrace {
             name: this.groupNameAt(group),
             value: defaultFormat(mode.at),
           }))
-          .join(', '),
+          .join(listSeparator()),
       });
 
       // Two groups whose peaks sit at the same place have the same typical

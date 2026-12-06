@@ -4,7 +4,7 @@ import type { Movable, MovableDirection } from '@type/movable';
 import type { AudioState, BrailleState, DescriptionState, TextAside, TextState } from '@type/state';
 import type { Dimension, NearestPoint } from './abstract';
 import { Orientation } from '@type/grammar';
-import { defaultFormat } from '@util/format';
+import { defaultFormat, listSeparator, numberText } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { Svg } from '@util/svg';
@@ -123,7 +123,7 @@ export function percentileLabel(fraction: number): string {
   const fromEnd = Math.min(percent, 100 - percent);
   const decimals = fromEnd > 0 ? Math.max(0, 2 - Math.floor(Math.log10(fromEnd))) : 0;
   const rounded = Number(percent.toFixed(decimals));
-  return t('model.boxenPercentile', { percent: rounded.toString(), suffix: englishOrdinalSuffix(rounded) });
+  return t('model.boxenPercentile', { percent: numberText(rounded), suffix: englishOrdinalSuffix(rounded) });
 }
 
 const ENGLISH_ORDINAL = new Intl.PluralRules('en', { type: 'ordinal' });
@@ -1264,7 +1264,7 @@ export class BoxenTrace extends AbstractTrace {
               }),
             value: defaultFormat(median),
           }))
-          .join(', '),
+          .join(listSeparator()),
       });
     }
 

@@ -1,7 +1,7 @@
 import type { ExtremaTarget } from '@type/extrema';
 import type { MaidrLayer, RocPoint } from '@type/grammar';
 import type { DescriptionState, TextState, TraceState } from '@type/state';
-import { defaultFormat } from '@util/format';
+import { defaultFormat, fixedText, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { isMeasured, missingText } from './bar';
@@ -210,7 +210,7 @@ export class RocTrace extends RateCurveTrace {
     // and `pROC` both print it so -- where the dialog's own rounding would
     // give two and turn 0.896 into 0.9.
     const areaText = (row: number): string =>
-      isMeasured(this.areas[row]) ? this.areas[row].toFixed(3) : missingText();
+      isMeasured(this.areas[row]) ? fixedText(this.areas[row], 3) : missingText();
 
     if (isMultiCurve) {
       stats.push({
@@ -220,7 +220,7 @@ export class RocTrace extends RateCurveTrace {
             name: this.groupNameAt(row),
             value: areaText(row),
           }))
-          .join(', '),
+          .join(listSeparator()),
       });
 
       // Which classifier to prefer, which is the question a chart of several

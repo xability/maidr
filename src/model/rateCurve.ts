@@ -1,7 +1,7 @@
 import type { LinePoint, MaidrLayer } from '@type/grammar';
 import type { MovableDirection } from '@type/movable';
 import type { AudioState, DescriptionState } from '@type/state';
-import { defaultFormat } from '@util/format';
+import { defaultFormat, numberText } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { isMeasured } from './bar';
@@ -211,11 +211,11 @@ export abstract class RateCurveTrace extends LineTrace {
     if (neighbours.every(other => defaultFormat(other) !== rounded)) {
       return rounded;
     }
-    const toDigits = (value: number, digits: number): string => String(Number(value.toPrecision(digits)));
+    const toDigits = (value: number, digits: number): number => Number(value.toPrecision(digits));
     for (let digits = 3; digits <= MAX_THRESHOLD_DIGITS; digits++) {
-      const text = toDigits(threshold, digits);
-      if (neighbours.every(other => toDigits(other, digits) !== text)) {
-        return text;
+      const kept = toDigits(threshold, digits);
+      if (neighbours.every(other => toDigits(other, digits) !== kept)) {
+        return numberText(kept);
       }
     }
     return rounded;

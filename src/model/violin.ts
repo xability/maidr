@@ -5,7 +5,7 @@ import type { XValue } from '@type/navigation';
 import type { AudioState, AutoplayState, BrailleState, DescriptionState, TextState } from '@type/state';
 import type { Dimension, NearestPoint } from './abstract';
 import { Orientation } from '@type/grammar';
-import { defaultFormat } from '@util/format';
+import { defaultFormat, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { Svg } from '@util/svg';
@@ -266,7 +266,7 @@ export class ViolinKdeTrace extends AbstractTrace {
             name: violinNames[violin],
             value: defaultFormat(mode),
           }))
-          .join(', '),
+          .join(listSeparator()),
       });
     }
     const allY = this.yValues.flat().filter(Number.isFinite);

@@ -2,7 +2,7 @@ import type { MaidrLayer, SurvivalPoint } from '@type/grammar';
 import type { MovableDirection } from '@type/movable';
 import type { DescriptionState, TextState, TraceState } from '@type/state';
 import type { RotorFilterUnit } from './abstract';
-import { defaultFormat } from '@util/format';
+import { defaultFormat, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { StepTrace } from './step';
 
@@ -441,7 +441,7 @@ export class SurvivalTrace extends StepTrace {
                 arm: this.groupNameAt(arm),
                 value: reads(median),
               }))
-              .join(', '),
+              .join(listSeparator()),
       });
     }
 

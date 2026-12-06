@@ -1,6 +1,7 @@
 import type { MaidrLayer, MosaicPoint } from '@type/grammar';
 import type { DescriptionState, TextState } from '@type/state';
 import { Orientation } from '@type/grammar';
+import { fixedText, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { SegmentedTrace } from './segmented';
 
@@ -17,7 +18,7 @@ const MAX_LISTED_SHARES = 6;
  * @returns The percentage, as text
  */
 function asPercent(fraction: number): string {
-  return `${(fraction * 100).toFixed(1)}%`;
+  return `${fixedText(fraction * 100, 1)}%`;
 }
 
 /**
@@ -167,7 +168,7 @@ export class MosaicTrace extends SegmentedTrace {
                 name: this.categoryNameAt(col),
                 share: asPercent(width),
               }))
-              .join(', ')
+              .join(listSeparator())
           : t('model.mosaicSeeTable', { count: named.length }),
       });
 

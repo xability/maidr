@@ -2,7 +2,7 @@ import type { AxisFormat, FormatFunction, FormatType, HeatmapData, HistogramPoin
 import type { AxisType } from '@type/state';
 import { Orientation, TraceType } from '@type/grammar';
 import { heatmapBins, segmentedBin } from '@util/binEdges';
-import { t } from '@util/i18n';
+import { DEFAULT_LOCALE, speakingLocale, t } from '@util/i18n';
 import { resolveOrientation } from '@util/orientation';
 
 /**
@@ -104,6 +104,159 @@ function groupThousands(value: number, text: string): string {
 }
 
 /**
+ * How one language writes a number: whole, and grouped into thousands.
+ */
+interface NumberWriters {
+  readonly plain: Intl.NumberFormat;
+  readonly grouped: Intl.NumberFormat;
+  /** The decimal separator, for a number JavaScript writes with an exponent. */
+  readonly decimal: string;
+}
+
+/**
+ * Options every number writer shares: the digits a double carries, and the
+ * digits 0 to 9 whatever the language. Some languages write their own digits
+ * by default (Persian `۱۲٬۳۴۵`, Bengali `১২,৩৪৫`); braille and the rest of a
+ * reading use 0 to 9, so a pack for such a language does not change them.
+ */
+const LATIN_DIGITS = { maximumFractionDigits: 20, numberingSystem: 'latn' } as const;
+
+/** One {@link NumberWriters} per language, built the first time it is used. */
+const numberWriters = new Map<string, NumberWriters>();
+
+/**
+ * How a language writes a number, built once per language.
+ *
+ * Twenty fraction digits is the most every engine takes, and more than a
+ * double carries: the writers print a number with the digits it has, as
+ * JavaScript's own `String(number)` does, so the rounding stays the caller's.
+ * See {@link LATIN_DIGITS}.
+ *
+ * @param locale - The language
+ * @returns Its writers
+ */
+function writersFor(locale: string): NumberWriters {
+  let writers = numberWriters.get(locale);
+  if (writers === undefined) {
+    const plain = new Intl.NumberFormat(locale, { ...LATIN_DIGITS, useGrouping: false });
+    writers = {
+      plain,
+      grouped: new Intl.NumberFormat(locale, { ...LATIN_DIGITS, useGrouping: true }),
+      decimal: plain.formatToParts(1.5).find(part => part.type === 'decimal')?.value ?? '.',
+    };
+    numberWriters.set(locale, writers);
+  }
+  return writers;
+}
+
+/**
+ * A number written out in full, in the language MAIDR speaks: `0.5` in
+ * English, `0,5` in German. A number of {@link DEFAULT_GROUPING_THRESHOLD} or
+ * more is grouped into thousands where `group` is set, the way that language
+ * groups them: `12,345.68`, `12.345,68`, `12 345,68`.
+ *
+ * English reads as it always has, through `String(number)`. A number
+ * JavaScript writes with an exponent (`1.5e+21`, `1e-7`) keeps it in every
+ * language, with that language's decimal separator.
+ *
+ * @param value - A finite number, already rounded as it is to be read
+ * @param group - Whether to group a large number into thousands
+ * @returns The number as it is read
+ */
+function writeNumber(value: number, group: boolean): string {
+  // `0` for a negative zero, as `String(-0)` writes it; Intl writes `-0`.
+  const number = value === 0 ? 0 : value;
+  const text = `${number}`;
+  const locale = speakingLocale();
+  if (locale === DEFAULT_LOCALE) {
+    return group ? groupThousands(number, text) : text;
+  }
+  const writers = writersFor(locale);
+  if (/e/i.test(text)) {
+    return text.replace('.', writers.decimal);
+  }
+  const grouping = group && Math.abs(number) >= DEFAULT_GROUPING_THRESHOLD;
+  return (grouping ? writers.grouped : writers.plain).format(number);
+}
+
+/**
+ * A number written out in full, without rounding or grouping, in the
+ * language MAIDR speaks: `0.995` in English, `0,995` in German.
+ *
+ * For a number whose caller has chosen its precision, such as a correlation
+ * coefficient kept short of one.
+ *
+ * @param value - A finite number
+ * @returns The number as it is read
+ */
+export function numberText(value: number): string {
+  return writeNumber(value, false);
+}
+
+/**
+ * The decimal separator of the language MAIDR speaks: `.` in English, `,` in
+ * German.
+ *
+ * @returns The separator
+ */
+function decimalSeparator(): string {
+  const locale = speakingLocale();
+  return locale === DEFAULT_LOCALE ? '.' : writersFor(locale).decimal;
+}
+
+/**
+ * A number with a fixed count of decimals, rounded as `toFixed` rounds it,
+ * in the language MAIDR speaks: `12.5` in English, `12,5` in German.
+ *
+ * For a share or a score that always reads with the same decimals, such as
+ * a slice's `12.5%` of a pie.
+ *
+ * @param value - A finite number
+ * @param decimals - The decimals to keep
+ * @returns The number as it is read
+ */
+export function fixedText(value: number, decimals: number): string {
+  const text = value.toFixed(decimals);
+  const decimal = decimalSeparator();
+  return decimal === '.' ? text : text.replace('.', decimal);
+}
+
+/**
+ * What separates the items of a list whose items can end in a number:
+ * `, ` in English, `; ` in a language whose decimal separator is a comma,
+ * where `0,5, 1,5` cannot be told from `0, 5, 1, 5`.
+ *
+ * @returns The separator
+ */
+export function listSeparator(): string {
+  return decimalSeparator() === ',' ? '; ' : ', ';
+}
+
+/**
+ * A fractional number rounded as the default format reads it: to
+ * {@link DEFAULT_MAX_DECIMALS} places, or below
+ * {@link SIGNIFICANT_DIGITS_BELOW} to {@link DEFAULT_SIGNIFICANT_DIGITS}
+ * significant digits.
+ *
+ * Significant digits for a small value, and not only for one two decimals
+ * would erase: rounding 0.0052 to "0.01" doubles it as surely as rounding
+ * 0.0004 to "0" removes it. A small negative never reaches `toFixed`, which
+ * would have rounded it to a signed zero.
+ *
+ * @param value - A finite number
+ * @returns The rounded number
+ */
+function roundForReading(value: number): number {
+  if (Number.isInteger(value)) {
+    return value;
+  }
+  if (Math.abs(value) < SIGNIFICANT_DIGITS_BELOW) {
+    return Number(value.toPrecision(DEFAULT_SIGNIFICANT_DIGITS));
+  }
+  return Number(value.toFixed(DEFAULT_MAX_DECIMALS));
+}
+
+/**
  * {@link defaultFormat} without the thousands grouping, for a number that
  * names something rather than measures it: a series called `12345`, or a
  * category drawn on an axis that mixes names and numbers. An id reads as
@@ -120,6 +273,9 @@ function groupThousands(value: number, text: string): string {
  * (`0.0366`, `0.00522`), so a small value never rounds to `0` and neighbouring
  * small values read at the same precision.
  *
+ * The decimal separator is the one of the language MAIDR speaks: `0.5` in
+ * English, `0,5` in German.
+ *
  * Rounding stops at the announcement. Sonification, braille, and extrema all
  * read the underlying numbers, so the pitch of a bar and the position of a
  * braille cell are unchanged; only the spoken text is shortened. An author who
@@ -130,40 +286,31 @@ function groupThousands(value: number, text: string): string {
  * @returns String representation of the value
  */
 export const defaultLabelFormat: FormatFunction = (value: number | string): string => {
-  if (typeof value !== 'number' || !Number.isFinite(value) || Number.isInteger(value)) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
     return `${value}`;
   }
-
-  // Significant digits for a small value, and not only for one two decimals
-  // would erase: rounding 0.0052 to "0.01" doubles it as surely as rounding
-  // 0.0004 to "0" removes it. A small negative never reaches `toFixed`, which
-  // would have rounded it to a signed zero.
-  if (Math.abs(value) < SIGNIFICANT_DIGITS_BELOW) {
-    return `${Number(value.toPrecision(DEFAULT_SIGNIFICANT_DIGITS))}`;
-  }
-  return `${Number(value.toFixed(DEFAULT_MAX_DECIMALS))}`;
+  return writeNumber(roundForReading(value), false);
 };
 
 /**
  * Default format function - converts value to string.
  * Strings pass through unchanged. A number of {@link DEFAULT_GROUPING_THRESHOLD}
- * or more has its digits grouped in threes with commas (`12,345`), the default
- * for every axis that declares no `format`; a declared format replaces it.
+ * or more has its digits grouped in threes (`12,345`), the default for every
+ * axis that declares no `format`; a declared format replaces it.
  *
  * A fractional number is rounded as {@link defaultLabelFormat} describes.
- * The commas are always `,` with `.` for decimals, whatever the reader's
- * language, matching the decimal point this format has always used; an author
- * whose readers expect another convention declares a `number` format with a
- * `locale`.
+ * The separators are those of the language MAIDR speaks: `12,345.68` in
+ * English, `12.345,68` in German, `12 345,68` in French. A declared format
+ * keeps its own, `en-US` unless it names a `locale`.
  *
  * @param value - The value to format
  * @returns String representation of the value
  */
 export const defaultFormat: FormatFunction = (value: number | string): string => {
-  const text = defaultLabelFormat(value);
-  return typeof value === 'number' && Number.isFinite(value)
-    ? groupThousands(Number(text), text)
-    : text;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return `${value}`;
+  }
+  return writeNumber(roundForReading(value), true);
 };
 
 /** A whole string that is one decimal number, with an optional exponent. */
