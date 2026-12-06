@@ -801,6 +801,26 @@ describe('createMaidrFromFrappeChart (percentage)', () => {
     });
   });
 
+  it('names the bar Value when the caller names only the bands', () => {
+    const layer = percentageLayer(makePercentageChart([['Direct', 400]]), { x: 'Channel' });
+
+    expect(layer.axes).toEqual({
+      x: { label: 'Share' },
+      y: { label: 'Value' },
+      z: { label: 'Channel' },
+    });
+  });
+
+  it('names the bands Label when the caller names only the bar', () => {
+    const layer = percentageLayer(makePercentageChart([['Direct', 400]]), { y: 'Sessions' });
+
+    expect(layer.axes).toEqual({
+      x: { label: 'Share' },
+      y: { label: 'Sessions' },
+      z: { label: 'Label' },
+    });
+  });
+
   it('announces each band by its name and its share', () => {
     const layer = percentageLayer(
       makePercentageChart([['Apples', 3], ['Pears', 7]]),
