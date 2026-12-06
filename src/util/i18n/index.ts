@@ -118,6 +118,19 @@ export function getLocale(): Locale {
 }
 
 /**
+ * The language {@link t} renders in now: the active locale once its pack has
+ * registered, and English until then.
+ *
+ * Numbers and dates are written for this language rather than for the active
+ * locale, so that a reader whose pack has not arrived hears English words
+ * with English numbers, not English words with German ones.
+ * @returns The locale messages render in
+ */
+export function speakingLocale(): Locale {
+  return MESSAGES[activeLocale] === undefined ? DEFAULT_LOCALE : activeLocale;
+}
+
+/**
  * Switches the language every later {@link t} call renders in.
  *
  * Listeners registered with {@link onLocaleChange}, and the page through a

@@ -1,7 +1,7 @@
 import type { ExtremaTarget } from '@type/extrema';
 import type { LinePoint, MaidrLayer, PercentileBandPoint } from '@type/grammar';
 import type { DescriptionState, TextState, TraceState } from '@type/state';
-import { defaultLabelFormat, FormatUtil } from '@util/format';
+import { defaultLabelFormat, FormatUtil, numberText } from '@util/format';
 import { t } from '@util/i18n';
 import { Svg } from '@util/svg';
 import { MAX_DESCRIPTION_TABLE_ROWS } from './abstract';
@@ -163,7 +163,7 @@ function levelName(level: number): string {
 function sharePercent(share: number): string {
   const percent = share * 100;
   const whole = Math.round(percent);
-  return whole === 0 || whole === 100 ? String(Number(percent.toFixed(1))) : String(whole);
+  return whole === 0 || whole === 100 ? numberText(Number(percent.toFixed(1))) : String(whole);
 }
 
 /**

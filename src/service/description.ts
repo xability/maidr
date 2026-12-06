@@ -7,7 +7,7 @@ import type { FormatFunction } from '@type/grammar';
 import type { DescriptionStat, DescriptionState, DisplayDescriptionState } from '@type/state';
 import { AbstractTrace } from '@model/abstract';
 import { Scope } from '@type/event';
-import { defaultFormat } from '@util/format';
+import { defaultFormat, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 
 /**
@@ -39,7 +39,7 @@ function roundCell(value: string | number | number[]): string | number {
     // cell claim one outlier where the trace reported two, with nothing to say
     // the other had been removed. `missing` is the word the announcements
     // already use for a value that is not there, so the two agree.
-    return value.map(entry => roundNonFinite(entry) ?? defaultFormat(entry)).join(', ');
+    return value.map(entry => roundNonFinite(entry) ?? defaultFormat(entry)).join(listSeparator());
   }
   if (typeof value === 'number' && !Number.isFinite(value)) {
     // An infinity is a bound the chart really has, so it is named. A NaN is
@@ -79,7 +79,7 @@ function formattedCell(
     if (value.length === 0) {
       return '';
     }
-    return value.map(entry => roundNonFinite(entry) ?? format(entry)).join(', ');
+    return value.map(entry => roundNonFinite(entry) ?? format(entry)).join(listSeparator());
   }
   if (typeof value === 'string' && value.trim() === '') {
     return value;
