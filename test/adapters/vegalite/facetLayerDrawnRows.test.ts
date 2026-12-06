@@ -225,10 +225,12 @@ describe('a vega-lite pair outside a facet whose marks draw no item', () => {
     expect(read(chart)).toEqual([[TraceType.LOLLIPOP, [10, 30, 20]]]);
   });
 
-  it('leaves the pair out in a view run, as in a facet\'s panel', () => {
+  it('reads the pair as the empty layer it draws in a view run', () => {
     const [[chart]] = vegaLiteToMaidr(spec as unknown as VegaLiteSpec, run).subplots;
 
-    // Before: the lollipop of every row, which the page does not draw.
-    expect(read(chart)).toEqual([]);
+    // Before: the lollipop of every row, which the page does not draw. With
+    // no layer drawing anything, the layers are kept, empty, and the rule
+    // is read as no layer, as it is alone.
+    expect(read(chart)).toEqual([[TraceType.DOT, []]]);
   });
 });

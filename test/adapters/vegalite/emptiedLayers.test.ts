@@ -1,6 +1,6 @@
 /**
- * A layer that a filter leaves nothing to draw is not read, outside a facet
- * as in one.
+ * A layer that a filter leaves nothing to draw is not read from its data,
+ * outside a facet as in one.
  *
  * A lollipop drawn over bars only for the bar a reader selects is a `rule`
  * and a `point` layer behind a filter on the selection: until something is
@@ -9,6 +9,11 @@
  * filter had not touched: the chart was announced as bars and a lollipop of
  * every row, a lollipop the page does not draw, with nothing outlined on it.
  * A facet's panel already left such a layer out.
+ *
+ * Where no layer draws anything, the layers are kept, empty, rather than
+ * left out: a chart of no layers is not bound, and one drawn on the page
+ * that cannot be focused tells a reader less than one that says it has no
+ * data.
  *
  * The views below imitate what vega-lite 6.5.0 compiles: the marks of each
  * layer are in the scenegraph, the filtered ones with no item, and the
@@ -101,6 +106,15 @@ function single(name: string): VegaView {
 }
 
 /**
+ * The type and data of each of the first panel's layers.
+ * @param maidr - The converted chart
+ * @returns Each layer's type and data
+ */
+function layersOf(maidr: Maidr): Array<[string, unknown]> {
+  return maidr.subplots[0][0].layers.map(layer => [layer.type, layer.data]);
+}
+
+/**
  * The types of the first panel's layers.
  * @param maidr - The converted chart
  * @returns The types
@@ -127,25 +141,28 @@ describe('layers a filter leaves nothing to draw', () => {
     expect(types(maidr)).toEqual(['bar']);
   });
 
-  it('leave a chart of one such layer with none, as an unsupported chart is', () => {
+  it('leave a chart of one such layer bound, its layer empty', () => {
     const one = { data: { values: ROWS }, layer: [{ transform: NO_ROWS, mark: 'bar', encoding: { x: DAY, y: { field: 'b', type: 'quantitative' } } }] };
 
     const maidr = vegaLiteToMaidr(one as VegaLiteSpec, single('layer_0_marks'));
 
-    // Before: a bar layer of every row, which the page does not draw. The
-    // binding skips a chart of no layers, with a console warning.
-    expect(maidr.subplots).toEqual([[{ layers: [] }]]);
+    // Before: a bar layer of every row, which the page does not draw. A
+    // chart of no layers is not bound, so the layer is kept, empty: the
+    // chart can still be focused and says it has no data.
+    expect(layersOf(maidr)).toEqual([['bar', []]]);
   });
 
-  it('leave a chart all of whose layers draw nothing with none', () => {
-    expect(vegaLiteToMaidr(spec as VegaLiteSpec, view('', [], [])).subplots).toEqual([[{ layers: [] }]]);
+  it('leave a chart all of whose layers draw nothing bound, each layer empty', () => {
+    // Before: bars of every row and a lollipop of every row. The rule is
+    // read as no layer, as it is when it draws something.
+    expect(layersOf(vegaLiteToMaidr(spec as VegaLiteSpec, view('', [], [])))).toEqual([['bar', []], ['dot', []]]);
   });
 
-  it('leave a single view whose filter keeps every row out with none', () => {
+  it('leave a single view whose filter keeps every row out bound, empty', () => {
     const unit = { data: { values: ROWS }, transform: NO_ROWS, mark: 'bar', encoding: { x: DAY, y: { field: 'b', type: 'quantitative' } } };
 
     // Before: a bar layer of every row.
-    expect(vegaLiteToMaidr(unit as VegaLiteSpec, single('marks')).subplots).toEqual([[{ layers: [] }]]);
+    expect(layersOf(vegaLiteToMaidr(unit as VegaLiteSpec, single('marks')))).toEqual([['bar', []]]);
   });
 
   it('are read once they draw something', () => {

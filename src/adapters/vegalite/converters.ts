@@ -193,11 +193,11 @@ export function vegaLiteToMaidr(
 
   // Single view. One drawn with a path overlay is a layer of it, named as
   // the top level is, its path keeping the view's name (`markViews`). One
-  // whose marks are drawn with no item, every row filtered out, has nothing
-  // to read, as a layer of a layered spec has none (`convertLayers`).
+  // whose marks are drawn with no item, every row filtered out, is read as
+  // the empty layer it is drawn as, not from its data.
   const drawsNothing = view !== undefined
     && markViews(spec, name).some(unit => drawnMarkRows(view, unit, { view: name, scopes: [name], path: [] })?.length === 0);
-  const layer = drawsNothing ? null : convertLayerSpec(spec, 0, view, undefined, false, domOrder, { view: name, scopes: unitScopes(name, '', []) });
+  const layer = convertLayerSpec(spec, 0, view, undefined, false, domOrder, { view: name, scopes: unitScopes(name, '', []) }, drawsNothing ? [] : undefined);
   if (!layer) {
     return buildMaidr(id, title, subtitle, caption, [[{ layers: [] }]]);
   }
@@ -438,6 +438,15 @@ function convertLayers(
   const overlays = labelOverlays(layerSpecs, parent.encoding);
   const fans = convertDeclaredFans(layerSpecs, view, parent.encoding, place);
   const fanBands = new Set([...fans.values()].flatMap(fan => fan.bands));
+  // Outside a facet, a layer whose marks are drawn with no item -- a filter
+  // left it nothing, or waits for a selection -- is left out while another
+  // layer draws something, where its data was read as points the chart does
+  // not draw. When none draws anything, every layer is kept, empty, so the
+  // chart is still bound and says it has no data.
+  const drawsNothing = (i: number): boolean => !place.cellFilters && view !== undefined && !layerSpecs[i].layer
+    && drawnMarkRows(view, layerUnitPlace(layerSpecs, i, place).view, place)?.length === 0;
+  const empty = layerSpecs.map((_, i) => drawsNothing(i));
+  const noneDrawn = empty.length > 0 && empty.every(Boolean);
   const rawLayers: ConvertedLayer[] = [];
   const pushed = (layer: MaidrLayer, i: number): void => {
     layer.id = idOf(i);
@@ -487,17 +496,16 @@ function convertLayers(
     // read for it, or, for a layer of a nested layer, those its marks are
     // drawn from inside the panel's cell. A layer with none in the panel is
     // left out of it, since a layer of no points cannot be read. Outside a
-    // facet, a layer whose marks are drawn with no item -- a filter left it
-    // nothing, or waits for a selection -- is left out the same way, where
-    // its data was read as points the chart does not draw.
+    // facet, one that draws nothing is left out or read empty (`empty`).
     const unit = layerUnitPlace(layerSpecs, i, place);
     let rows = place.rowsOf?.(i);
     if (!rows && place.cellFilters) {
       const drawn = view ? panelMarkRows(view, unit.view, place.cellFilters, place.cellGroup) : undefined;
       rows = drawn ?? inPanel(resolveData(layerSpecs[i], i), place);
     }
-    const drawsNothing = !place.cellFilters && view !== undefined && drawnMarkRows(view, unit.view, place)?.length === 0;
-    if (rows?.length === 0 || drawsNothing) {
+    if (empty[i] && noneDrawn) {
+      rows = [];
+    } else if (rows?.length === 0 || empty[i]) {
       i += 1;
       continue;
     }
