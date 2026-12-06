@@ -8,8 +8,6 @@ import type { Edge, LineRequest, MarkerPaint, WhiskerRequest } from '@util/svg';
 import type { Dimension, NearestPoint } from './abstract';
 import { BoxplotSection, boxSectionLabel } from '@type/boxplotSection';
 import { Orientation } from '@type/grammar';
-import { Constant } from '@util/constant';
-import { insertCopy } from '@util/copyPlacement';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { Svg } from '@util/svg';
@@ -1065,10 +1063,7 @@ export class ViolinBoxTrace extends AbstractTrace {
     if (!original) {
       return Svg.createEmptyElement();
     }
-    const clone = Svg.markOwned(original.cloneNode(true) as SVGElement);
-    clone.setAttribute(Constant.VISIBILITY, Constant.HIDDEN);
-    insertCopy(original, clone);
-    return clone;
+    return Svg.cloneHidden(original);
   }
 
   protected mapSvgElementsToCenters():
