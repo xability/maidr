@@ -1914,7 +1914,7 @@ function convertSeries(
     case 'boxplot':
       return convertBoxSeries(series, chart, containerId);
     case 'heatmap':
-      return convertHeatmapSeries(series, containerId);
+      return convertHeatmapSeries(series, chart, containerId);
     // The Highmaps choropleth. It is the one deferred trace type that needs no
     // declaration at all: `map` is a series type of its own.
     case 'map':
@@ -1941,7 +1941,7 @@ function convertSeries(
     // row so the tiles tessellate — a lattice, which is what a hexbin is.
     case 'tilemap':
       return series.options.tileShape === 'square'
-        ? convertHeatmapSeries(series, containerId)
+        ? convertHeatmapSeries(series, chart, containerId)
         : convertHexbinSeries(series, containerId);
     case 'histogram':
       return convertHistogramSeries(series, chart, containerId);
@@ -5711,6 +5711,7 @@ function subpathMidpoint(subpath: string): { x: number; y: number } | null {
 
 function convertHeatmapSeries(
   series: HighchartsSeries,
+  chart: HighchartsChart,
   containerId: string,
 ): MaidrLayer {
   // Read categories from the series' OWN axes (not chart.xAxis[0]/yAxis[0])
@@ -5776,8 +5777,21 @@ function convertHeatmapSeries(
   // round the payload wants, and it is the *reversed* x that has to move
   // (#1008). Asking both here rather than one at each site is what stops the
   // second axis being forgotten, which is how #1008 outlived #973.
-  const topFirst = isReversedAxis(series.yAxis);
-  const leftFirst = !isReversedAxis(series.xAxis);
+  //
+  // `chart.inverted` swaps which axis runs which way: the x axis goes down the
+  // page and the y axis across it. Measured on Highcharts 13.1.1, a 2x3 grid
+  // on an inverted chart drew x index 0 at the top -- an inverted chart
+  // reverses its x axis by default -- and y index 0 at the left. Read as an
+  // upright grid, ArrowUp moved right and ArrowRight moved up. So the rows are
+  // the axis drawn down the page and the columns the one drawn across it, and
+  // the question above is asked of each: a vertical axis that is reversed
+  // draws index 0 at the top, a horizontal one that is not draws it at the
+  // left.
+  const inverted = isInvertedChart(chart);
+  const vertical = inverted ? series.xAxis : series.yAxis;
+  const horizontal = inverted ? series.yAxis : series.xAxis;
+  const topFirst = isReversedAxis(vertical);
+  const leftFirst = !isReversedAxis(horizontal);
 
   const xLabels = xCategories.length > 0
     ? xCategories
@@ -5786,29 +5800,38 @@ function convertHeatmapSeries(
     ? yCategories
     : Array.from({ length: rows }, (_, i) => String(i));
 
-  const byRow: (number | null)[][] = topFirst ? points : [...points].reverse();
+  // The grid as drawn on the page's axes: `grid[v][h]` is the cell at index
+  // `v` of the vertical axis and `h` of the horizontal one.
+  const grid = inverted
+    ? xLabels.map((_, xIdx) => yLabels.map((_, yIdx) => points[yIdx][xIdx]))
+    : points;
+  const rowLabels = inverted ? xLabels : yLabels;
+  const columnLabels = inverted ? yLabels : xLabels;
+
+  const byRow: (number | null)[][] = topFirst ? grid : [...grid].reverse();
 
   const data: HeatmapData = {
-    x: leftFirst ? xLabels : [...xLabels].reverse(),
-    y: topFirst ? yLabels : [...yLabels].reverse(),
+    x: leftFirst ? columnLabels : [...columnLabels].reverse(),
+    y: topFirst ? rowLabels : [...rowLabels].reverse(),
     points: leftFirst ? byRow : byRow.map(row => [...row].reverse()),
   };
 
   // Stamp `data-maidr-row` / `data-maidr-col` onto each rendered cell using
-  // the user-supplied (x, y) grid indices. This makes the selector→cell
-  // mapping independent of Highcharts' DOM insertion order (which may be
-  // row- or column-major depending on how `series.data` was provided).
-  stampHeatmapIndices(series);
+  // its index on the vertical and the horizontal axis. This makes the
+  // selector→cell mapping independent of Highcharts' DOM insertion order
+  // (which may be row- or column-major depending on how `series.data` was
+  // provided).
+  stampHeatmapIndices(series, inverted);
   const valueLabel = cellValueLabel(series);
 
   return {
     id: String(series.index),
     type: TraceType.HEATMAP,
     name: seriesName(series),
-    selectors: heatmapSelectors(containerId, series.index, rows, cols, topFirst, leftFirst),
+    selectors: heatmapSelectors(containerId, series.index, rowLabels.length, columnLabels.length, topFirst, leftFirst),
     axes: {
-      x: axisTitle(series, 'x'),
-      y: axisTitle(series, 'y'),
+      x: axisTitle(series, inverted ? 'y' : 'x'),
+      y: axisTitle(series, inverted ? 'x' : 'y'),
       ...(valueLabel === undefined ? {} : { z: { label: valueLabel } }),
     },
     data,
@@ -5849,7 +5872,7 @@ function cellValueLabel(series: HighchartsSeries): string | undefined {
  *
  * Idempotent: re-stamping overwrites existing attributes.
  */
-function stampHeatmapIndices(series: HighchartsSeries): void {
+function stampHeatmapIndices(series: HighchartsSeries, inverted: boolean): void {
   for (const point of series.data) {
     const element = point.graphic?.element;
     if (!element) {
@@ -5860,8 +5883,10 @@ function stampHeatmapIndices(series: HighchartsSeries): void {
     if (yIdx === null) {
       continue;
     }
-    element.setAttribute('data-maidr-col', String(xIdx));
-    element.setAttribute('data-maidr-row', String(yIdx));
+    // The row is the index on the axis drawn down the page, which is the x
+    // axis of an inverted chart.
+    element.setAttribute('data-maidr-col', String(inverted ? yIdx : xIdx));
+    element.setAttribute('data-maidr-row', String(inverted ? xIdx : yIdx));
   }
 }
 
