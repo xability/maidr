@@ -2952,19 +2952,7 @@ function extractHistogramData(
   const countChannel = isHorizontal ? encoding.x : encoding.y;
   const countField = isHorizontal ? xField : yField;
 
-  // Vega compiles binned data with `bin_maxbins_N_<field>` and
-  // `bin_maxbins_N_<field>_end` fields.  The maxbins value varies
-  // so we detect the actual field names from the first row.
-  let binStart: string | undefined;
-  let binEnd: string | undefined;
-  if (rows.length > 0) {
-    const keys = Object.keys(rows[0]);
-    const binPrefix = `bin_`;
-    const binSuffix = `_${binField}`;
-    const endSuffix = `_${binField}_end`;
-    binStart = keys.find(k => k.startsWith(binPrefix) && k.endsWith(binSuffix) && !k.endsWith(endSuffix));
-    binEnd = keys.find(k => k.startsWith(binPrefix) && k.endsWith(endSuffix));
-  }
+  const { start: binStart, end: binEnd } = binColumns(rows, binField);
 
   return rows.map((row) => {
     const binMin = Number((binStart ? row[binStart] : undefined) ?? row[binField] ?? 0);
@@ -2994,6 +2982,33 @@ function extractHistogramData(
           yMax: count,
         };
   });
+}
+
+/**
+ * The columns a binned field's bins are under in the compiled rows.
+ *
+ * Vega-Lite compiles a binned field to two columns named after the bin's
+ * parameters, `bin_maxbins_10_<field>` and `bin_maxbins_10_<field>_end` by
+ * default, and drops the field itself from an aggregated row. The parameters
+ * vary, so the names are found from the first row's keys.
+ *
+ * @param rows - The layer's rows
+ * @param field - The binned field
+ * @returns The start and end columns, each `undefined` when no row has it
+ */
+function binColumns(
+  rows: Record<string, unknown>[],
+  field: string,
+): { start?: string; end?: string } {
+  if (rows.length === 0)
+    return {};
+  const keys = Object.keys(rows[0]);
+  const startSuffix = `_${field}`;
+  const endSuffix = `_${field}_end`;
+  return {
+    start: keys.find(k => k.startsWith('bin_') && k.endsWith(startSuffix) && !k.endsWith(endSuffix)),
+    end: keys.find(k => k.startsWith('bin_') && k.endsWith(endSuffix)),
+  };
 }
 
 /**
@@ -3604,25 +3619,120 @@ function orderedHeatmapAxis(
   return ordered.length === seen.length ? ordered : seen;
 }
 
+/** One axis of a heatmap: its labels in drawn order, and each row's label. */
+interface HeatmapAxis {
+  labels: string[];
+  labelOf: (row: Record<string, unknown>) => string;
+}
+
+/**
+ * The name of one bin, in the words the histogram layer reads a bin in.
+ *
+ * @param start - The bin's lower edge
+ * @param end - The bin's upper edge
+ * @returns The bin's name, "4 through 6"
+ */
+function binName(start: number, end: number): string {
+  return `${withoutFloatNoise(start)} through ${withoutFloatNoise(end)}`;
+}
+
+/**
+ * The bins of a binned heatmap axis, in the order the chart draws them.
+ *
+ * A binned field is drawn on a continuous scale, whose domain is the extent
+ * of the bins rather than a list of them, so {@link orderedHeatmapAxis} has
+ * nothing to match the labels against. Each bin is placed instead where the
+ * compiled scale draws its lower edge: left to right on x, and top to bottom
+ * on y, which runs the highest bin first unless the scale is reversed.
+ * Without a scale the bins are put in Vega-Lite's default order.
+ *
+ * @param view - The compiled view, when one was supplied
+ * @param channel - The positional channel, `'x'` or `'y'`
+ * @param scopes - The compiled names of the views whose scales the layer can
+ * read, its own first
+ * @param starts - Each bin's name and its lower edge
+ * @returns The bins' names in drawn order
+ */
+function orderedBins(
+  view: VegaView | undefined,
+  channel: 'x' | 'y',
+  scopes: readonly string[],
+  starts: Map<string, number>,
+): string[] {
+  // A compiled scale is also a function from a value to where it is drawn.
+  // Without one every position is NaN, and the bins take the default order.
+  const scale: unknown = readScale(view, channel, scopes);
+  const drawnAt = typeof scale === 'function' ? scale as (value: number) => unknown : undefined;
+  const bins = [...starts].map(([name, start]) => ({ name, start, at: Number(drawnAt?.(start)) }));
+  if (bins.every(bin => Number.isFinite(bin.at)))
+    return bins.sort((a, b) => a.at - b.at).map(bin => bin.name);
+  bins.sort((a, b) => a.start - b.start);
+  return (channel === 'y' ? bins.reverse() : bins).map(bin => bin.name);
+}
+
+/**
+ * One heatmap axis: the labels its rows carry, in drawn order.
+ *
+ * A binned channel's rows carry no value under its field, only the bin's
+ * edges under the columns Vega-Lite compiles them to, so each bin is named by
+ * its edges. Read by the field, every row of such a chart was one label, the
+ * empty one (#1749).
+ *
+ * @param rows - The layer's rows
+ * @param channel - The positional channel's definition
+ * @param axis - Which channel, `'x'` or `'y'`
+ * @param view - The compiled view, when one was supplied
+ * @param scopes - The compiled names of the views whose scales the layer can
+ * read, its own first
+ * @returns The axis' labels and how a row is labelled
+ */
+function heatmapAxis(
+  rows: Record<string, unknown>[],
+  channel: VegaLiteChannelDef | undefined,
+  axis: 'x' | 'y',
+  view: VegaView | undefined,
+  scopes: readonly string[],
+): HeatmapAxis {
+  const field = channel?.field ?? axis;
+  const binned = channel?.bin != null && channel.bin !== false;
+  const { start, end } = binned ? binColumns(rows, field) : {};
+  if (start !== undefined && end !== undefined) {
+    // A null edge is not a bin: `Number(null)` would name it "0 through 0".
+    // Its row is labelled with nothing and so is left off the grid.
+    const edge = (value: unknown): number =>
+      (value === null || value === undefined || value === '' ? Number.NaN : Number(value));
+    const labelOf = (row: Record<string, unknown>): string => {
+      const low = edge(row[start]);
+      const high = edge(row[end]);
+      return Number.isFinite(low) && Number.isFinite(high) ? binName(low, high) : '';
+    };
+    const starts = new Map<string, number>();
+    for (const row of rows) {
+      const label = labelOf(row);
+      if (label !== '')
+        starts.set(label, edge(row[start]));
+    }
+    return { labels: orderedBins(view, axis, scopes, starts), labelOf };
+  }
+
+  const labelOf = (row: Record<string, unknown>): string => String(row[field] ?? '');
+  const seen = [...new Set(rows.map(labelOf))];
+  return { labels: orderedHeatmapAxis(view, axis, scopes, seen), labelOf };
+}
+
 function extractHeatmapData(
   rows: Record<string, unknown>[],
   encoding: VegaLiteEncoding,
   view: VegaView | undefined,
   scopes: readonly string[],
 ): HeatmapData {
-  const xField = encoding.x?.field ?? 'x';
-  const yField = encoding.y?.field ?? 'y';
   const shade = encoding.color ?? encoding.fill;
   const colorField = shade?.field ?? 'value';
 
-  const xLabelsSet = new Set<string>();
-  const yLabelsSet = new Set<string>();
-  for (const row of rows) {
-    xLabelsSet.add(String(row[xField] ?? ''));
-    yLabelsSet.add(String(row[yField] ?? ''));
-  }
-  const xLabels = orderedHeatmapAxis(view, 'x', scopes, [...xLabelsSet]);
-  const yLabels = orderedHeatmapAxis(view, 'y', scopes, [...yLabelsSet]);
+  const xAxis = heatmapAxis(rows, encoding.x, 'x', view, scopes);
+  const yAxis = heatmapAxis(rows, encoding.y, 'y', view, scopes);
+  const xLabels = xAxis.labels;
+  const yLabels = yAxis.labels;
 
   const xIndex = new Map(xLabels.map((l, i) => [l, i]));
   const yIndex = new Map(yLabels.map((l, i) => [l, i]));
@@ -3632,8 +3742,8 @@ function extractHeatmapData(
   const points: (number | null)[][] = yLabels.map(() => xLabels.map(() => null));
 
   for (const row of rows) {
-    const xi = xIndex.get(String(row[xField] ?? ''));
-    const yi = yIndex.get(String(row[yField] ?? ''));
+    const xi = xIndex.get(xAxis.labelOf(row));
+    const yi = yIndex.get(yAxis.labelOf(row));
     if (xi !== undefined && yi !== undefined) {
       // An aggregated colour is under the column Vega-Lite compiles it to
       // (`mean_temp`, or `__count`), not under its field: read by the field,
