@@ -238,3 +238,47 @@ describe('bins of dates', () => {
     expect(read(grid, new Heatmap(grid), [[0, 1]])[0]).toMatch(/^When is 10:00\sAM through 12:00\sPM, /);
   });
 });
+
+describe('the description\'s data table', () => {
+  test('names each stacked bar by its bin, in the reader\'s language', () => {
+    const layer = stacked(true);
+
+    const english = new SegmentedTrace(layer).description.dataTable;
+    setLocale('de');
+    const german = new SegmentedTrace(layer).description.dataTable;
+
+    expect(english.headers).toEqual(['Score', 'Count', 'Series']);
+    expect(english.columnAxes).toEqual([undefined, 'y', 'z']);
+    expect(english.rows[0]).toEqual(['-2 through -1', 3, 'ann']);
+    // The sum row, which takes the first series' bin.
+    expect(english.rows[english.rows.length - 1]).toEqual(['-1 through 0.5', 7, 'Sum']);
+    expect(german.rows[0]).toEqual(['-2 bis -1', 3, 'ann']);
+  });
+
+  test('reads a stacked bar\'s bin edges in the binned axis\'s format', () => {
+    const layer = stacked(true, { type: 'fixed', decimals: 1 });
+
+    expect(new SegmentedTrace(layer).description.dataTable.rows[1][0]).toBe('-1.0 through 0.5');
+  });
+
+  test('keeps a stacked bar\'s columns as before where the points carry no bins', () => {
+    const layer = stacked(false);
+
+    expect(new SegmentedTrace(layer).description.dataTable.headers).toEqual(['Score', 'Count', 'Series']);
+  });
+
+  test('heads a 2D histogram\'s columns and rows by their bins, in the reader\'s language', () => {
+    const layer = heatmap({ xEdges: [0, 5, 10], yEdges: [20, 10, 0] });
+
+    const english = new Heatmap(layer).description;
+    setLocale('de');
+    const german = new Heatmap(layer).description;
+
+    expect(english.dataTable.headers).toEqual(['Score', '0 through 5', '5 through 10']);
+    expect(english.dataTable.rows.map(row => row[0])).toEqual(['10 through 20', '0 through 10']);
+    expect(english.dataTable.columnAxes?.[0]).toBeUndefined();
+    expect(english.stats).toContainEqual(expect.objectContaining({ value: expect.stringContaining('0 through 5') }));
+    expect(german.dataTable.headers).toEqual(['Score', '0 bis 5', '5 bis 10']);
+    expect(german.dataTable.rows.map(row => row[0])).toEqual(['10 bis 20', '0 bis 10']);
+  });
+});
