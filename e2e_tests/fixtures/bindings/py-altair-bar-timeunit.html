@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+  </head>
+  <body>
+    <div>
+      <script src="https://cdn.jsdelivr.net/npm/vega@6"></script>
+      <script src="https://cdn.jsdelivr.net/npm/vega-lite@6"></script>
+      <script src="https://cdn.jsdelivr.net/npm/vega-embed@7"></script>
+      <script src="../../../dist/vegalite.js"></script>
+      <div id="maidr-altair-572cbfac-756e-40be-a019-9021bfcc6dee"></div>
+      <script type="text/javascript">
+        (function () {
+          function showError(msg) {
+            var el = document.getElementById('maidr-altair-572cbfac-756e-40be-a019-9021bfcc6dee');
+            if (!el) return;
+            el.innerHTML = '';
+            var pre = document.createElement('pre');
+            pre.style.cssText =
+              'color:#b00020;background:#fdecea;' +
+              'border:1px solid #f5c2c0;padding:8px;' +
+              'font:12px/1.4 monospace;white-space:pre-wrap;';
+            pre.textContent = '[maidr] ' + msg;
+            el.appendChild(pre);
+          }
+          function bootstrap() {
+            if (!window.maidrVegaLite || typeof window.maidrVegaLite.embed !== 'function') {
+              showError('maidrVegaLite.embed is unavailable. ' + 'Check that vegalite.js loaded successfully.');
+              return;
+            }
+            var spec;
+            try {
+              spec = JSON.parse(
+                '{"config":{"view":{"continuousWidth":300,"continuousHeight":300}},"data":{"name":"data-13b405c3f55a952cf2411f31457b66fb"},"mark":{"type":"bar"},"encoding":{"x":{"field":"date","timeUnit":"yearmonth","title":"Month","type":"temporal"},"y":{"aggregate":"sum","field":"sales","title":"Sales","type":"quantitative"}},"height":300,"title":"Sales by Month","width":400,"$schema":"https://vega.github.io/schema/vega-lite/v6.4.1.json","datasets":{"data-13b405c3f55a952cf2411f31457b66fb":[{"date":"2024-01-10T12:00:00","sales":10},{"date":"2024-01-20T12:00:00","sales":20},{"date":"2024-02-10T12:00:00","sales":25},{"date":"2024-02-20T12:00:00","sales":30},{"date":"2024-03-10T12:00:00","sales":5},{"date":"2024-03-20T12:00:00","sales":15}]}}',
+              );
+            } catch (e) {
+              showError('Failed to parse Vega-Lite spec: ' + e.message);
+              return;
+            }
+            try {
+              window.maidrVegaLite
+                .embed('#' + 'maidr-altair-572cbfac-756e-40be-a019-9021bfcc6dee', spec, {
+                  id: '572cbfac-756e-40be-a019-9021bfcc6dee',
+                })
+                .catch(function (err) {
+                  showError(String(err && err.message ? err.message : err));
+                });
+            } catch (err) {
+              showError(String(err && err.message ? err.message : err));
+            }
+          }
+          function startBootstrap() {
+            // Double rAF: first rAF fires before paint; second rAF
+            // fires after the browser has completed at least one
+            // layout+paint cycle, so getBoundingClientRect() returns
+            // real coordinates for SVG elements. This is required
+            // inside iframes where DOMContentLoaded fires before
+            // layout completes — the upstream visual-order sort
+            // functions (buildBoxPlotSelectorsFromDom,
+            // sortSimpleBarsByVisualOrder, sortHistogramBinsByVisualOrder,
+            // sortHeatmapCellsByVisualOrder,
+            // reorderSegmentedSeriesByVisualBottom) all bail out via
+            // isLaidOutForSort when bboxes are zero-dimensional.
+            requestAnimationFrame(function () {
+              requestAnimationFrame(bootstrap);
+            });
+          }
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', startBootstrap);
+          } else {
+            startBootstrap();
+          }
+        })();
+      </script>
+    </div>
+  </body>
+</html>

@@ -860,6 +860,8 @@ export class AnnouncePositionCommand extends AnnounceCommand {
         // Single smooth/violin plot: 1D position within the curve
         this.announceSmoothPosition(x, cols);
       }
+    } else if (traceType === TraceType.POLAR_AREA && state.dialAngle !== undefined) {
+      this.announcePolarAreaPosition(state, state.dialAngle, x, y, rows, cols);
     } else if (
       (traceType === TraceType.LINE
         || traceType === TraceType.STEP
@@ -1224,6 +1226,69 @@ export class AnnouncePositionCommand extends AnnounceCommand {
     } else {
       this.answer(t('text.positionOfTotalWith', { position, total, detail: where }));
     }
+  }
+
+  /**
+   * Announces where a polar area's wedge is: which wedge of how many, and the
+   * clock position it is centred at.
+   *
+   * A polar area's wedges all take the same share of the dial, so what
+   * places one is where it points, and the trace says that
+   * (`dialAngle`). The centre rather than the two edges a pie's slice is
+   * read by: a wedge of twelve is one hour wide and centred on its hour, and
+   * read by its edges, rounded to the hour, the wedge drawn at 12 o'clock
+   * was "from 12 o'clock to 1 o'clock". Rounded to the hour for the reason
+   * {@link announcePiePosition} gives: this is for finding the wedge, not
+   * for measuring it.
+   *
+   * A chart of several series names the series first, as a radar's
+   * announcement does. Terse keeps the series' name, or its ordinal when it
+   * has none, and the clock position, as a pie's terse reading keeps its
+   * own.
+   *
+   * @param state - The active trace state
+   * @param dialAngle - The wedge's centre, in degrees clockwise from 12 o'clock
+   * @param x - The wedge's index along its series
+   * @param y - The series' index
+   * @param rows - How many series
+   * @param cols - How many wedges the series has
+   */
+  private announcePolarAreaPosition(
+    state: NonEmptyTraceState,
+    dialAngle: number,
+    x: number,
+    y: number,
+    rows: number,
+    cols: number,
+  ): void {
+    // One wedge is the whole dial, and "at 12 o'clock" would call it a
+    // direction.
+    const where = cols === 1
+      ? t('text.wholeCircle')
+      : t('text.atClockHour', { hour: toClockHour(dialAngle / 360) });
+    const multiSeries = state.groupCount !== undefined && state.groupCount > 1;
+    const seriesPrefix = t('text.seriesOfTotal', {
+      noun: t('text.seriesNounSeries'),
+      index: y + 1,
+      total: rows,
+    });
+
+    if (this.textService.isTerse() || this.textService.isOff()) {
+      this.answer(multiSeries ? `${state.group ? state.group.value : seriesPrefix}, ${where}` : where);
+      return;
+    }
+
+    const place = t('text.positionOfTotalWith', { position: x + 1, total: cols, detail: where });
+    if (!multiSeries) {
+      this.answer(place);
+      return;
+    }
+    const clauses = [seriesPrefix];
+    if (state.group) {
+      clauses.push(t('text.labelIsValue', { label: state.group.label, value: state.group.value }));
+    }
+    clauses.push(place);
+    this.answer(clauses.join(', '));
   }
 
   /**

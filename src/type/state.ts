@@ -171,6 +171,16 @@ export type TraceState
        * observation the reader is on. `index` is zero-based.
        */
       rugPosition?: { index: number; count: number };
+      /**
+       * Where on the dial the wedge under the cursor is centred, in degrees
+       * clockwise from 12 o'clock, from 0 up to 360. Present only for a polar
+       * area, whose wedges all take the same share of the circle from where
+       * the layer says its first one points (`MaidrLayer.startAngle`), so
+       * that the position announcement can say where the wedge is as well as
+       * which it is. A pie's wedges differ in width, and its announcement
+       * works their edges out from {@link startAngle} and its values.
+       */
+      dialAngle?: number;
     };
 
 /**

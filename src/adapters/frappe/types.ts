@@ -28,7 +28,11 @@ export interface FrappeDataset {
  * more datasets.
  */
 export interface FrappeData {
-  labels: Array<string | number>;
+  /**
+   * Frappe writes each label as text. A `Date` is drawn as its `toString()`;
+   * the adapter reads an axis of them as dates, in the reader's time zone.
+   */
+  labels: Array<string | number | Date>;
   datasets: FrappeDataset[];
 }
 
