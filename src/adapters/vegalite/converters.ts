@@ -7248,6 +7248,8 @@ function withoutPanelOutlines(subplots: MaidrSubplot[][]): void {
     for (const layer of subplot.layers) {
       outlined ||= layer.selectors !== undefined;
       delete layer.selectors;
+      // The groups are put in the layer's place by `readColourGroups`, in the
+      // `buildMaidr` call that follows, which reads this entry and no other.
       const groups = colourGroupLayers.get(layer);
       if (groups) {
         outlined ||= groups.some(group => group.layer.selectors !== undefined);

@@ -643,7 +643,7 @@ Each panel announces its facet value (e.g. "site: Crookston") or repeated field 
 Notes and current limitations:
 
 - Custom facet `sort` orders are honoured when the chart is bound with a compiled view (the normal `embed()` / `bindVegaLite()` paths); converting a spec standalone with `vegaLiteToMaidr(spec)` falls back to ascending value order.
-- A faceted spec converted standalone with `vegaLiteToMaidr(spec)` is read without an outline, and the console says so once: which drawn cell is which panel is known only once the chart is bound, so no selector is given rather than one naming another panel.
+- A faceted spec converted standalone with `vegaLiteToMaidr(spec)` is read without an outline, and the console says so once: which drawn cell is which panel is known only once the chart is bound, so no selector is given rather than one naming another panel. To have the panels outlined, render the chart with `embed()`, or with your own `vegaEmbed` call followed by `bindVegaLite(view, spec)`.
 - Panels with **independent scales** (`resolve: { scale: independent }`) navigate fine, but visual-order corrections for line charts assume shared axes.
 - For multi-**row** panel grids, MAIDR core measures each panel's rendered geometry (via the per-panel background selectors the adapter emits) to order panels visually and keep Up/Down arrows matching screen direction. If the chart is not laid out when it receives focus (e.g. inside a `display: none` tab), panel navigation falls back to data order.
 
