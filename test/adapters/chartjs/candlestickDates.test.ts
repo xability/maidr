@@ -25,11 +25,11 @@ import { FormatUtil } from '@util/format';
 /**
  * A candlestick chart on a time scale, one candle per `x`.
  *
- * @param xs - Each candle's `x`: epoch milliseconds, or what else a page gives
+ * @param xs - Each candle's `x`: epoch milliseconds, a `Date`, or what else a page gives
  * @param zone - The zone the scale's date adapter is told, when it is told one
  * @returns A chart shaped the way the extractor expects
  */
-function candlestickChart(xs: (number | string)[], zone?: string): ChartJsChart {
+function candlestickChart(xs: (number | string | Date)[], zone?: string): ChartJsChart {
   return {
     canvas: { id: 'test-chart' } as unknown as HTMLCanvasElement,
     data: {
@@ -103,6 +103,21 @@ describe('chart.js candlestick dates', () => {
     const chart = candlestickChart([Date.UTC(2024, 0, 15, 9), Date.UTC(2024, 0, 15, 10)], 'UTC');
 
     expect(readings(chart)).toEqual(['1/15/2024, 9:00 AM', '1/15/2024, 10:00 AM']);
+  });
+
+  it('reads candles whose x is a Date at the day and hour they are drawn', () => {
+    // The financial plugin does not parse `x`, and its time scale draws a
+    // `Date` at its instant. Each one was read as its `toString()` text:
+    // "Mon Jan 15 2024 09:00:00 GMT-0600 (Central Standard Time)".
+    const chart = candlestickChart([new Date(local(15, 9)), new Date(local(15, 10))]);
+
+    expect(readings(chart)).toEqual(['1/15/2024, 9:00 AM', '1/15/2024, 10:00 AM']);
+  });
+
+  it('reads a Date candle among candles that are not instants as its day', () => {
+    const chart = candlestickChart([new Date(local(15, 9)), 'Tue']);
+
+    expect((layerOf(chart).data as CandlestickPoint[]).map(candle => candle.value)).toEqual(['2024-01-15', 'Tue']);
   });
 
   it('leaves candles that are not all instants as they were written', () => {

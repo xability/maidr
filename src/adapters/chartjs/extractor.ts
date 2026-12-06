@@ -646,7 +646,7 @@ export function isPointValue(v: ChartJsDataValue): v is ChartJsPointValue {
   return v != null && typeof v === 'object' && 'x' in v && 'y' in v && !('o' in v) && !('v' in v) && !('median' in v);
 }
 
-function isCandlestickValue(v: ChartJsDataValue): v is { x: number | string; o: number; h: number; l: number; c: number } {
+function isCandlestickValue(v: ChartJsDataValue): v is { x: number | string | Date; o: number; h: number; l: number; c: number } {
   return v != null && typeof v === 'object' && 'o' in v && 'h' in v && 'l' in v && 'c' in v;
 }
 
@@ -670,8 +670,8 @@ function isCandlestickValue(v: ChartJsDataValue): v is { x: number | string; o: 
  * @returns The date, or the value as text when it is not an instant
  */
 function formatCandlestickValue(value: unknown, timeZone?: string): string {
-  if (typeof value === 'number' && Number.isFinite(value) && value > 1e11) {
-    const date = new Date(value);
+  if (isCandleInstant(value)) {
+    const date = new Date(value.valueOf());
     if (timeZone !== undefined) {
       const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
         .formatToParts(date);
@@ -3720,13 +3720,17 @@ function extractViolinLayers(
 // ---------------------------------------------------------------------------
 
 /**
- * Whether a candle's `x` is an instant: epoch milliseconds, which is what the
- * financial plugin's time scale draws at.
+ * Whether a candle's `x` is an instant the financial plugin's time scale draws
+ * at: epoch milliseconds, or a `Date`. The plugin does not parse `x`, and the
+ * scale places a `Date` at the instant it holds; a string it does not draw.
  *
  * @param value - The candle's x
- * @returns `true` for epoch milliseconds
+ * @returns `true` for epoch milliseconds or a valid `Date`
  */
-function isCandleInstant(value: unknown): value is number {
+function isCandleInstant(value: unknown): value is number | Date {
+  if (value instanceof Date) {
+    return Number.isFinite(value.valueOf());
+  }
   return typeof value === 'number' && Number.isFinite(value) && value > 1e11;
 }
 
@@ -3747,7 +3751,7 @@ function extractCandlestickLayers(
 
   for (const point of candles) {
     candlestickData.push({
-      value: instants ? new Date(point.x).toISOString() : formatCandlestickValue(point.x, timeZone),
+      value: instants ? new Date(point.x.valueOf()).toISOString() : formatCandlestickValue(point.x, timeZone),
       open: point.o,
       high: point.h,
       low: point.l,
