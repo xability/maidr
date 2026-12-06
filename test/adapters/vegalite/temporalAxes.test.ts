@@ -178,9 +178,26 @@ describe('vega-lite temporal channels', () => {
 
   it('leaves a temporal channel holding any text that is not an ISO date as it was', () => {
     const layer = chart('bar', ['2024-01-15', 'Jan 16, 2024']);
+    const unreal = chart('bar', ['2024-01-15', '2024-13-45']);
 
     expect(layer.axes?.x).toEqual({ label: 'When' });
     expect((layer.data as { x: string }[]).map(point => point.x)).toEqual(['2024-01-15', 'Jan 16, 2024']);
+    expect((unreal.data as { x: string }[]).map(point => point.x)).toEqual(['2024-01-15', '2024-13-45']);
+  });
+
+  it.each([
+    ['a layer', { layer: [{ mark: 'bar', encoding: { x: { field: 't', type: 'temporal' }, y: { field: 'v', type: 'quantitative' } } }] }],
+    ['a facet\'s panel', { facet: { column: { field: 'p' } }, spec: { mark: 'bar', encoding: { x: { field: 't', type: 'temporal' }, y: { field: 'v', type: 'quantitative' } } } }],
+  ])('keeps the parse its parent\'s data declares for %s', (_where, composite) => {
+    const values = [{ t: '2024-01-15', v: 1, p: 'A' }, { t: '2024-01-16', v: 2, p: 'B' }];
+    const written = (format: Record<string, unknown>): unknown[] => vegaLiteToMaidr({ data: { values, ...format }, ...composite } as unknown as VegaLiteSpec)
+      .subplots
+      .flat()
+      .flatMap(subplot => subplot.layers)
+      .flatMap(layer => (layer.data as { x: unknown }[]).map(point => point.x));
+
+    expect(written({ format: { parse: null } })).toEqual(['2024-01-15', '2024-01-16']);
+    expect(written({})).toEqual([Date.UTC(2024, 0, 15), Date.UTC(2024, 0, 16)]);
   });
 
   it.each(['bar', 'line'])('reads a year written as text on a %s chart as it is written', (mark) => {

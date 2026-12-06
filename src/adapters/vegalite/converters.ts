@@ -2172,13 +2172,15 @@ const ISO_DATE = /^[+-]?\d{4,6}-\d{2}(?:-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?
  * over as epoch milliseconds. A spec converted on its own hands over the
  * text its author wrote, so the same chart read "When is 2024-01-15" on its
  * own and "When is 1/15/2024" once embedded. Parsed here the way Vega
- * parses it, it reads the same both ways, on the same day: a date written
- * without a time is midnight UTC, as Vega takes it.
+ * parses it, it reads the same both ways, on the same day. `Date.parse`
+ * takes a date written without a time as midnight UTC, and a date and time
+ * written without a zone as the reader's local time, and so does Vega.
  *
  * A field is left as written when the data declares a parse of its own for
  * it (a `date:'%d/%m/%Y'` pattern, say), or none at all (`parse: null`), or
- * when any of its values is text that is not an ISO date. Rows from a
- * compiled view hold no such text and come back as they are.
+ * when any of its values is text that is not an ISO date, or not a real one
+ * (`2024-13-45`). Rows from a compiled view hold no such text and come back
+ * as they are.
  *
  * @param rows - The layer's rows
  * @param encoding - The layer's encoding
@@ -2205,16 +2207,17 @@ function withParsedDates(
       continue;
     fields.add(field);
   }
+  const instant = (value: unknown): number => typeof value === 'string' && ISO_DATE.test(value) ? Date.parse(value) : Number.NaN;
   const parsed = [...fields].filter(field =>
     rows.some(row => typeof row[field] === 'string')
-    && rows.every(row => typeof row[field] !== 'string' || ISO_DATE.test(row[field] as string)));
+    && rows.every(row => typeof row[field] !== 'string' || Number.isFinite(instant(row[field]))));
   if (parsed.length === 0)
     return rows;
   return rows.map((row) => {
     const next = { ...row };
     for (const field of parsed) {
       if (typeof row[field] === 'string')
-        next[field] = Date.parse(row[field] as string);
+        next[field] = instant(row[field]);
     }
     return next;
   });
