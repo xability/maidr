@@ -1,3 +1,97 @@
+# [5.0.0](https://github.com/xability/maidr/compare/v4.18.1...v5.0.0) (2026-12-07)
+
+
+### Bug Fixes
+
+* **adapters:** read the time of day on Observable Plot and Chart.js date axes ([#1726](https://github.com/xability/maidr/issues/1726)) ([da66cae](https://github.com/xability/maidr/commit/da66caee4e489bcf78927d61904e6aad171f9a65))
+* **amcharts:** read a date axis in dates, in the zone the root draws ([#1806](https://github.com/xability/maidr/issues/1806)) ([80cb012](https://github.com/xability/maidr/commit/80cb0120edd03781416e13aa82209e549f1c210a)), closes [#1779](https://github.com/xability/maidr/issues/1779)
+* **anychart:** read a date-time scale in dates, in the zone the chart draws ([#1807](https://github.com/xability/maidr/issues/1807)) ([1e7f3e4](https://github.com/xability/maidr/commit/1e7f3e49ee2e1ba00f823a5964a025593a1e02a2)), closes [#1780](https://github.com/xability/maidr/issues/1780)
+* **anychart:** read a heat map on a turned scale the way it is drawn ([#1858](https://github.com/xability/maidr/issues/1858)) ([b2061f8](https://github.com/xability/maidr/commit/b2061f85e9d2ea5b403f9c47f746329b62e675c7))
+* **boxen:** measure the pointer on all of a distribution's listed boxes ([#1793](https://github.com/xability/maidr/issues/1793)) ([03ae88b](https://github.com/xability/maidr/commit/03ae88b7fe2b6d25d07f411afce4e10accc33b3d))
+* **boxen:** outline each rung in Firefox, where a box's page rect takes in its stroke ([#1734](https://github.com/xability/maidr/issues/1734)) ([dfbbf7d](https://github.com/xability/maidr/commit/dfbbf7dc641a852b962cba19ab444862582d2ed3)), closes [#1691](https://github.com/xability/maidr/issues/1691)
+* **box:** record box and violin box copies so their outlines follow the marks ([#1871](https://github.com/xability/maidr/issues/1871)) ([f8228f4](https://github.com/xability/maidr/commit/f8228f41c8dc50dc6c82d80d22f6ab6fcb63c0ae)), closes [#1870](https://github.com/xability/maidr/issues/1870)
+* **candlestick:** resolve every selector before inserting any highlight copy ([#1865](https://github.com/xability/maidr/issues/1865)) ([537d670](https://github.com/xability/maidr/commit/537d6708603d637e2514b6c9ea3ebf3071288d6c)), closes [#749](https://github.com/xability/maidr/issues/749) [#1004](https://github.com/xability/maidr/issues/1004)
+* **candlestick:** write the period covered as the axis writes a period ([#1819](https://github.com/xability/maidr/issues/1819)) ([05c11eb](https://github.com/xability/maidr/commit/05c11eb4dd52ff236b27fcffd10824fdfb4c57fc)), closes [#1818](https://github.com/xability/maidr/issues/1818)
+* **chartjs:** order a matrix chart on number scales by value ([#1857](https://github.com/xability/maidr/issues/1857)) ([633298b](https://github.com/xability/maidr/commit/633298b4a0a246d79c0c2af263060cf51ca5dce2))
+* **chartjs:** read a candle whose x is a date object at its instant ([#1846](https://github.com/xability/maidr/issues/1846)) ([a9932ac](https://github.com/xability/maidr/commit/a9932ac041e5f24fcbd44099954e414d5929f113))
+* **chartjs:** read a scatter's time scale as dates ([#1738](https://github.com/xability/maidr/issues/1738)) ([52c6ef0](https://github.com/xability/maidr/commit/52c6ef0e2e19c2a881db77d5648a15cd6f7feb6e))
+* **chartjs:** read a time scale in the zone its date adapter draws in ([#1731](https://github.com/xability/maidr/issues/1731)) ([b970d02](https://github.com/xability/maidr/commit/b970d02854691145111a2cbb8cdf103294cbfd55))
+* **chartjs:** read the time of day of a financial chart's candles ([#1839](https://github.com/xability/maidr/issues/1839)) ([cc401db](https://github.com/xability/maidr/commit/cc401db799da169fa71acc2eb90f4c85b4740f67)), closes [#1827](https://github.com/xability/maidr/issues/1827)
+* **core:** name a category drawn as a row a row on P ([#1798](https://github.com/xability/maidr/issues/1798)) ([43e65bb](https://github.com/xability/maidr/commit/43e65bb413a6dab51a3c2e05aecf5c6e4b372378))
+* **core:** say on P where a polar area's wedge is on the dial ([#1790](https://github.com/xability/maidr/issues/1790)) ([f01767c](https://github.com/xability/maidr/commit/f01767ca6f652d172b4e162a9219244bdec90153))
+* **core:** walk every bar of a stacked or dodged series holding its extreme ([#1794](https://github.com/xability/maidr/issues/1794)) ([d4ea347](https://github.com/xability/maidr/commit/d4ea347fa6ef085ebe7c528dca13b7e2d5749cda))
+* **d3:** name the parts of a violin's box overlay for each stop ([#1861](https://github.com/xability/maidr/issues/1861)) ([634e9c0](https://github.com/xability/maidr/commit/634e9c0509fa265f5dc97a6a603653aec16f6a80))
+* **d3:** outline a violin's density samples where its path draws them ([#1867](https://github.com/xability/maidr/issues/1867)) ([515389a](https://github.com/xability/maidr/commit/515389a690d8e0ed5ad23e75203bb45d60426495))
+* **d3:** read a gantt's date ends as dates and its length as time ([#1838](https://github.com/xability/maidr/issues/1838)) ([0212554](https://github.com/xability/maidr/commit/02125547b27daf1a4d5269de0cfb94ef5f846d51)), closes [#1825](https://github.com/xability/maidr/issues/1825) [#1826](https://github.com/xability/maidr/issues/1826)
+* **d3:** read a gantt's length between dates as a span of time ([#1816](https://github.com/xability/maidr/issues/1816)) ([8573386](https://github.com/xability/maidr/commit/857338645cdc997c4a3bd31caaece46d9c50d811)), closes [#1815](https://github.com/xability/maidr/issues/1815)
+* **d3:** read a heatmap's rows and columns in the order they are drawn ([#1860](https://github.com/xability/maidr/issues/1860)) ([893fe4d](https://github.com/xability/maidr/commit/893fe4db841b89d588fda0f197593786366b0c4f))
+* **d3:** read Date positions as the dates a time scale draws ([#1800](https://github.com/xability/maidr/issues/1800)) ([c5dab67](https://github.com/xability/maidr/commit/c5dab672cb89cd803e30750c89f73b8053d28c66))
+* **echarts:** read a heatmap on an inverse axis the way it is drawn ([#1856](https://github.com/xability/maidr/issues/1856)) ([c71ed1b](https://github.com/xability/maidr/commit/c71ed1bd0daa40fa61cecc21066a41eccbdb10b8))
+* **format:** leave a string that only starts with a number unformatted ([#1728](https://github.com/xability/maidr/issues/1728)) ([a371478](https://github.com/xability/maidr/commit/a371478335ae30a24474f2a62cf94554f0e89d9b)), closes [#930](https://github.com/xability/maidr/issues/930)
+* **format:** write default numbers with the separators of the reader's language ([#1876](https://github.com/xability/maidr/issues/1876)) ([f8074b1](https://github.com/xability/maidr/commit/f8074b163ca34766a8a4f205079fd3e3c3fd115f)), closes [#1874](https://github.com/xability/maidr/issues/1874)
+* **frappe:** name a percentage chart's bands and bar as a pie names them ([#1822](https://github.com/xability/maidr/issues/1822)) ([27d98d8](https://github.com/xability/maidr/commit/27d98d80b65e5ca0a8c23a85c8526c8a768e8d5a)), closes [#1821](https://github.com/xability/maidr/issues/1821)
+* **frappe:** read Date labels as the dates frappe draws ([#1786](https://github.com/xability/maidr/issues/1786)) ([2611b4b](https://github.com/xability/maidr/commit/2611b4bb2f472b63440bbaf4dffd194f83161d77))
+* **gantt:** read a length given in milliseconds as a span of time ([#1737](https://github.com/xability/maidr/issues/1737)) ([cc84ef5](https://github.com/xability/maidr/commit/cc84ef5986638a641294166238fea0066973eb8e))
+* **highcharts:** read a datetime axis in dates, in the zone the chart draws ([#1804](https://github.com/xability/maidr/issues/1804)) ([e6d562c](https://github.com/xability/maidr/commit/e6d562c7d7877b839879d06547afe7b27571e1e4)), closes [#1778](https://github.com/xability/maidr/issues/1778)
+* **highcharts:** read a heatmap on an inverted chart along the axes it draws ([#1859](https://github.com/xability/maidr/issues/1859)) ([7efda86](https://github.com/xability/maidr/commit/7efda860e477f689073b7d0d4513fe61bdd4c8b9))
+* **highlight:** move the outline with a mark the chart is still animating ([#1840](https://github.com/xability/maidr/issues/1840)) ([dfa34c3](https://github.com/xability/maidr/commit/dfa34c3dc098c019f54b4bf6213a09a960d587b1)), closes [#1809](https://github.com/xability/maidr/issues/1809)
+* **keybinding:** act on a key pressed before the focus-in has built the controller ([#1851](https://github.com/xability/maidr/issues/1851)) ([6fa5041](https://github.com/xability/maidr/commit/6fa50416b6adb00dd1204d1f40bdc5a9c3b3476e)), closes [#1850](https://github.com/xability/maidr/issues/1850)
+* **lightweight-charts:** read times with the chart's own timeFormatter ([#1791](https://github.com/xability/maidr/issues/1791)) ([a921543](https://github.com/xability/maidr/commit/a921543604eddeac3b10ac0b34c94d5cab404f85)), closes [#1783](https://github.com/xability/maidr/issues/1783)
+* **line:** leave a marker template in defs out of a line's marks ([#1866](https://github.com/xability/maidr/issues/1866)) ([3b9e73e](https://github.com/xability/maidr/commit/3b9e73ea4d79ee8b8463542246e5583d025f228a))
+* **mui-x-charts:** read a heatmap's date labels in the zone they are drawn in ([#1787](https://github.com/xability/maidr/issues/1787)) ([53fe202](https://github.com/xability/maidr/commit/53fe202b97fbfb4ef37d21e01fca917ac90d0456)), closes [#1755](https://github.com/xability/maidr/issues/1755)
+* **mui-x-charts:** read an axis of dates in the zone it is drawn in ([#1739](https://github.com/xability/maidr/issues/1739)) ([f36947d](https://github.com/xability/maidr/commit/f36947d757e9700f9f4125eba5904b45bf56d04e))
+* **navigation:** step from the entered subplot on the first arrow key after escape ([#1835](https://github.com/xability/maidr/issues/1835)) ([5bc33ae](https://github.com/xability/maidr/commit/5bc33ae53d379a443b8bd8dc6cfefbde9f647a44)), closes [#1824](https://github.com/xability/maidr/issues/1824)
+* **nivo:** read a line on a time scale in the zone the scale draws it in ([#1744](https://github.com/xability/maidr/issues/1744)) ([68de912](https://github.com/xability/maidr/commit/68de912bf6154952a38fa3a8c16aaa7a7d45c74a))
+* **plotly:** read an auto-detected chart again after plotly redraws it ([#1792](https://github.com/xability/maidr/issues/1792)) ([436c0cf](https://github.com/xability/maidr/commit/436c0cf33d5c32614be2e291135932c339e297db)), closes [#1756](https://github.com/xability/maidr/issues/1756)
+* **plotly:** read Date objects and a timeline's dates as the axis draws them ([#1740](https://github.com/xability/maidr/issues/1740)) ([5e7c2a1](https://github.com/xability/maidr/commit/5e7c2a17b9427e24a18a9cffdf084d58ae6a97b8))
+* **recharts:** leave out the boxen boxes a flat segment moves ([#1848](https://github.com/xability/maidr/issues/1848)) ([2f13cb6](https://github.com/xability/maidr/commit/2f13cb69430c6cf3a02bb19d9877e205a8e7cd85)), closes [#1847](https://github.com/xability/maidr/issues/1847)
+* **uplot:** keep a daily series reading dates across the start of daylight saving time ([#1727](https://github.com/xability/maidr/issues/1727)) ([49e3ee7](https://github.com/xability/maidr/commit/49e3ee75e0413090177b33f85dd0f15f86391f6c))
+* **vegalite:** apply a spec's filters to its rows without a view ([#1868](https://github.com/xability/maidr/issues/1868)) ([9328b75](https://github.com/xability/maidr/commit/9328b75681350626ac0808cc96c4aa73035dfe6a))
+* **vegalite:** give a facet converted without a view no selectors ([#1844](https://github.com/xability/maidr/issues/1844)) ([5831b6d](https://github.com/xability/maidr/commit/5831b6d6e141ed3a98a6ddea541bc3f8fa353e4c))
+* **vegalite:** keep a binned heatmap bin with no rows on its axis ([#1836](https://github.com/xability/maidr/issues/1836)) ([13c95bb](https://github.com/xability/maidr/commit/13c95bbcc3d137e60145916c2a2c3ce8da1ec9e3))
+* **vegalite:** leave a composite mark out of a facet panel it draws nothing in ([#1812](https://github.com/xability/maidr/issues/1812)) ([8008482](https://github.com/xability/maidr/commit/8008482dd26ad3064b21df3bec06ddd6ca11cd93))
+* **vegalite:** leave out a layer reading a transformed field without a view ([#1862](https://github.com/xability/maidr/issues/1862)) ([5f998c4](https://github.com/xability/maidr/commit/5f998c492c038ef1a31b2a8d17e10bdc67062473))
+* **vegalite:** leave out layers a filter leaves nothing to draw ([#1811](https://github.com/xability/maidr/issues/1811)) ([22e24c2](https://github.com/xability/maidr/commit/22e24c21cf9ada4809a8ebab707e8624c6f9687b))
+* **vegalite:** list a facet's panels as drawn and pair each with its cell by value ([#1853](https://github.com/xability/maidr/issues/1853)) ([99397b6](https://github.com/xability/maidr/commit/99397b6cfe0bb4953d18d3750ed0e9650bb73dde))
+* **vegalite:** name a facet panel over a date by its date ([#1864](https://github.com/xability/maidr/issues/1864)) ([da32a07](https://github.com/xability/maidr/commit/da32a0730e218f2008d8e72433f1d63c04dccd46))
+* **vegalite:** name the bins of a heatmap's binned axis ([#1802](https://github.com/xability/maidr/issues/1802)) ([0e6e378](https://github.com/xability/maidr/commit/0e6e37843821ab2f3db1128bcd80bdc3c9730427)), closes [#1814](https://github.com/xability/maidr/issues/1814) [#1749](https://github.com/xability/maidr/issues/1749)
+* **vegalite:** outline a pointed line in a named repeat ([#1810](https://github.com/xability/maidr/issues/1810)) ([6018160](https://github.com/xability/maidr/commit/60181602909d1a73d3103a0348c76fb745495fd2))
+* **vegalite:** outline the colour groups of a spec converted without a view ([#1813](https://github.com/xability/maidr/issues/1813)) ([4dca007](https://github.com/xability/maidr/commit/4dca007434e41047a7462ca0cc0a855ee67dfe9e))
+* **vegalite:** outline the drawn cells of a heatmap with empty cells ([#1795](https://github.com/xability/maidr/issues/1795)) ([e72fb36](https://github.com/xability/maidr/commit/e72fb36dca668746c9689cfea9d62c5b68131ade)), closes [#1750](https://github.com/xability/maidr/issues/1750)
+* **vegalite:** read a channel with a time unit from the unit's column ([#1748](https://github.com/xability/maidr/issues/1748)) ([73b9167](https://github.com/xability/maidr/commit/73b91676aa31fa2c47d609030606403c12ec8cd0))
+* **vegalite:** read a chart again after its view draws other rows ([#1842](https://github.com/xability/maidr/issues/1842)) ([8006ffc](https://github.com/xability/maidr/commit/8006ffcc50423b4024e125731e232df3e94f0853))
+* **vegalite:** read a concat child's inherited data without a view ([#1843](https://github.com/xability/maidr/issues/1843)) ([f8b78c8](https://github.com/xability/maidr/commit/f8b78c87fe4868a3189cbbea00e93b4b222bde4d))
+* **vegalite:** read a heatmap whose colour is an aggregate ([#1747](https://github.com/xability/maidr/issues/1747)) ([a83036a](https://github.com/xability/maidr/commit/a83036a0d61e9b94e24372326d08d329ef31222d))
+* **vegalite:** read a layered spec with a row or column channel as one chart ([#1801](https://github.com/xability/maidr/issues/1801)) ([dc1799b](https://github.com/xability/maidr/commit/dc1799b96c289ff5aad6f2d9bff63307b08959e5))
+* **vegalite:** read a repeat inside a concat ([#1797](https://github.com/xability/maidr/issues/1797)) ([9fb45ab](https://github.com/xability/maidr/commit/9fb45ab46e1eb108a5751547cf75549fc552b36e))
+* **vegalite:** read a spec's iso dates without a view as vega parses them ([#1803](https://github.com/xability/maidr/issues/1803)) ([f2d85fb](https://github.com/xability/maidr/commit/f2d85fb9cc7e2c77894e80a268e65ee49d53f382))
+* **vegalite:** read a temporal channel in dates ([#1746](https://github.com/xability/maidr/issues/1746)) ([de675f0](https://github.com/xability/maidr/commit/de675f0ad482f4cda3062f6f5143630f047c1b23))
+* **vegalite:** read an errorband's bounds in a facet panel and give it no selector ([#1841](https://github.com/xability/maidr/issues/1841)) ([80a5730](https://github.com/xability/maidr/commit/80a57300af2a6d20972450861fcfd9e6bfabde56))
+* **victory:** read an axis of dates as dates ([#1741](https://github.com/xability/maidr/issues/1741)) ([0fd7577](https://github.com/xability/maidr/commit/0fd757704a14983075bb0fa044fc68bf56ef1542))
+
+
+### chore
+
+* relicense under MIT ([#1667](https://github.com/xability/maidr/issues/1667)) ([0c76bbb](https://github.com/xability/maidr/commit/0c76bbb70728a50900bcad312245bc99b676ae8d))
+
+
+### Features
+
+* **audio:** play a short cue when a click or tap activates the chart ([#1745](https://github.com/xability/maidr/issues/1745)) ([94e5f98](https://github.com/xability/maidr/commit/94e5f9860d75e556a30fb9767a4847746a32d73d))
+* **recharts:** name a category by what the axis's tickFormatter prints ([#1799](https://github.com/xability/maidr/issues/1799)) ([c4fe4f3](https://github.com/xability/maidr/commit/c4fe4f320b18c72e9dc8bd92b2132743cbbc0cb0))
+* **recharts:** outline a boxen outlier's own point, not the middle box ([#1808](https://github.com/xability/maidr/issues/1808)) ([308e497](https://github.com/xability/maidr/commit/308e497de2c910cb9bc93138f973d0305c55605a))
+* **recharts:** read a time series in dates ([#1742](https://github.com/xability/maidr/issues/1742)) ([ebde8dc](https://github.com/xability/maidr/commit/ebde8dc23dadfe32829f77fbefaf223228ef23ee))
+* **tactile:** connect the tactile display from the chart with ctrl+d ([#1733](https://github.com/xability/maidr/issues/1733)) ([be07b1d](https://github.com/xability/maidr/commit/be07b1dbd7faae4b3142f860c2c27ff1a6958afc))
+* **tactile:** pin DotPad SDK 3.0.5 and point its braille engine at its files ([#1668](https://github.com/xability/maidr/issues/1668)) ([b32cf41](https://github.com/xability/maidr/commit/b32cf41e9c6e1e7ae78d90dbc29583ed160700c7)), closes [#1486](https://github.com/xability/maidr/issues/1486)
+* **uplot:** read a time axis in the zone the chart draws it in ([#1730](https://github.com/xability/maidr/issues/1730)) ([f79e3a8](https://github.com/xability/maidr/commit/f79e3a849dbefdf15cedd8484d7883d7ade7fd36))
+* **violin:** outline a violin box's quartiles from q1 and q3 selectors ([#1796](https://github.com/xability/maidr/issues/1796)) ([7ed93df](https://github.com/xability/maidr/commit/7ed93df926caa6ae11c31347c160c647e623c904)), closes [xability/py-maidr#978](https://github.com/xability/py-maidr/issues/978)
+* word stacked histogram and 2D histogram bins from numeric edges ([#1873](https://github.com/xability/maidr/issues/1873)) ([c4d5147](https://github.com/xability/maidr/commit/c4d5147b7819c28cf9da25c1e44bf97527f62ef0)), closes [#1872](https://github.com/xability/maidr/issues/1872)
+
+
+### BREAKING CHANGES
+
+* maidr is now licensed under the MIT License instead of GPL-3.0-or-later.
+
 ## [4.18.1](https://github.com/xability/maidr/compare/v4.18.0...v4.18.1) (2026-11-23)
 
 
