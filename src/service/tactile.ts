@@ -477,6 +477,9 @@ export class TactileService implements Observer<TactileStateUnion>, Disposable {
     // one-switch behaviour the reader is told about. It is a follower, not the
     // gate: see {@link toggle}.
     this.disposables.push(braille.onToggle((event) => {
+      if (event.enabled) {
+        this.rememberOverview(event.state);
+      }
       this.setShowing(event.enabled);
     }));
 
@@ -557,9 +560,34 @@ export class TactileService implements Observer<TactileStateUnion>, Disposable {
    *
    * So this exists to be called where braille declines, and the display comes
    * up on the chart's own geometry, which never needed a braille table.
+   *
+   * @param state - Current plot state, if available before navigation
    */
-  public toggle(): void {
+  public toggle(state?: TactileStateUnion): void {
+    if (!this.showing && state !== undefined) {
+      this.rememberOverview(state);
+    }
     this.setShowing(!this.showing);
+  }
+
+  /**
+   * Seeds the first frame from the chart under the reader before navigation
+   * has notified any observers. An initial trace has no highlighted mark,
+   * so this draws the chart as outlines instead of waiting for an arrow key.
+   *
+   * @param state - The plot state when tactile output is enabled
+   */
+  private rememberOverview(state: TactileStateUnion): void {
+    if (this.lastState !== null || state.empty) {
+      return;
+    }
+    if (state.type === 'trace' && !state.highlight.empty) {
+      return;
+    }
+    if (state.type === 'subplot' && !state.trace.empty) {
+      return;
+    }
+    this.lastState = state;
   }
 
   /**
@@ -1679,13 +1707,23 @@ export class TactileService implements Observer<TactileStateUnion>, Disposable {
     // in. The region is what gives one back.
     const markBounds = TactileService.boundsOf(allLayers);
     const verticalBounds = verticalLayers === null ? null : TactileService.boundsOf(verticalLayers);
-    const source = markBounds !== null && markBounds.width > 0 && markBounds.height > 0
+    let source = markBounds !== null && markBounds.width > 0 && markBounds.height > 0
       ? verticalBounds !== null && verticalBounds.height > 0
         ? { ...markBounds, top: verticalBounds.top, height: verticalBounds.height }
         : markBounds
       : TactileService.rectOf(region);
     if (source === null) {
       return null;
+    }
+    // Gantt's empty lanes are part of the drawing even though they have no
+    // marks to contribute to boundsOf(). Expand only the categorical axis.
+    const lanes = this.figure.activeSubplot.activeTrace?.getTactileLaneBounds?.();
+    if (lanes?.axis === 'y') {
+      const top = Math.min(source.top, lanes.min);
+      source = { ...source, top, height: Math.max(source.top + source.height, lanes.max) - top };
+    } else if (lanes?.axis === 'x') {
+      const left = Math.min(source.left, lanes.min);
+      source = { ...source, left, width: Math.max(source.left + source.width, lanes.max) - left };
     }
 
     // The lobby has no focused mark: its highlight is the whole panel, and

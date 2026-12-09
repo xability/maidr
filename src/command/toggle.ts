@@ -109,7 +109,7 @@ export class ToggleBrailleCommand implements Command {
     // things.
     const emptyTrace = state.type === 'trace' && state.empty;
     if (this.tactileService.canShow && !this.brailleService.isEnabled && !emptyTrace) {
-      this.tactileService.toggle();
+      this.tactileService.toggle(state);
       return;
     }
 

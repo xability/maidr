@@ -436,6 +436,10 @@ up when you switch, but you should not compare heights across different
 scales. An unlabeled layer is included in every scale's vertical extent, so
 its marks can still limit how much space the labeled layers use.
 
+On a Gantt chart, identifiable blank lanes at either edge are kept in the
+tactile view as empty space. Pressing <kbd>B</kbd> before moving to a data
+point draws the outlines; arrow keys then fill the active interval.
+
 ### Multi-panel plots
 
 A figure with several panels opens at a lobby, where the arrow keys move

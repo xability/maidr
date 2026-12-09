@@ -1312,6 +1312,9 @@ export interface Trace extends Movable, Observable<TraceState>, Disposable {
    */
   getGeometryElements?: () => SVGElement[];
 
+  /** Optional extent that keeps empty categorical lanes in the tactile viewport. */
+  getTactileLaneBounds?: () => { axis: 'x' | 'y'; min: number; max: number } | null;
+
   /**
    * Moves to the nearest point at (x, y) and returns directional guidance
    * toward the nearest data geometry in a single call. Combining the two

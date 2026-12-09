@@ -301,6 +301,70 @@ export class GanttTrace extends AbstractTrace {
     return this.lanes.map(lane => flat.slice(taken, taken += lane.length));
   }
 
+  /**
+   * Extends the tactile viewport to include empty lanes beyond the first or
+   * last drawn interval. Interior gaps are already present in the SVG marks.
+   * Measure in screen coordinates so reversed lane order and SVG transforms
+   * are reflected without drawing a placeholder interval.
+   */
+  public getTactileLaneBounds(): { axis: 'x' | 'y'; min: number; max: number } | null {
+    const lastIndex = this.lanes.length - 1;
+    const leading = this.lanes[0]?.length === 0;
+    const trailing = this.lanes[lastIndex]?.length === 0;
+    if ((!leading && !trailing) || this.highlightValues === null) {
+      return null;
+    }
+
+    const axis = this.orientation === Orientation.HORIZONTAL ? 'y' : 'x';
+    const measured: { index: number; min: number; max: number }[] = [];
+    this.highlightValues.forEach((lane, index) => {
+      let min = Number.POSITIVE_INFINITY;
+      let max = Number.NEGATIVE_INFINITY;
+      for (const element of lane) {
+        const box = element.getBoundingClientRect();
+        if (box.width === 0 && box.height === 0) {
+          continue;
+        }
+        const start = axis === 'y' ? box.top : box.left;
+        const end = axis === 'y' ? box.bottom : box.right;
+        if (Number.isFinite(start) && Number.isFinite(end)) {
+          min = Math.min(min, start);
+          max = Math.max(max, end);
+        }
+      }
+      if (Number.isFinite(min) && Number.isFinite(max)) {
+        measured.push({ index, min, max });
+      }
+    });
+
+    if (measured.length < 2) {
+      return null;
+    }
+
+    // Extrapolate from the two lanes nearest each empty edge, accounting
+    // for their index distance in case those lanes straddle an interior gap.
+    type Lane = typeof measured[number];
+    const center = (lane: Lane): number => (lane.min + lane.max) / 2;
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    const extend = (edge: Lane, next: Lane, index: number): void => {
+      const pitch = (center(next) - center(edge)) / (next.index - edge.index);
+      if (pitch === 0 || !Number.isFinite(pitch)) {
+        return;
+      }
+      const offset = pitch * (index - edge.index);
+      min = Math.min(min, edge.min + offset);
+      max = Math.max(max, edge.max + offset);
+    };
+    if (leading) {
+      extend(measured[0], measured[1], 0);
+    }
+    if (trailing) {
+      extend(measured[measured.length - 1], measured[measured.length - 2], lastIndex);
+    }
+    return Number.isFinite(min) && Number.isFinite(max) ? { axis, min, max } : null;
+  }
+
   protected get values(): number[][] {
     return this.lengths;
   }
