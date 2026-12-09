@@ -433,7 +433,8 @@ visibly shorter than one running 0 to 20. When the layers have explicitly
 different Y-axis labels, such as Price and Volume, the active layer uses the
 vertical extent of the layers on its scale. Horizontal positions still line
 up when you switch, but you should not compare heights across different
-scales.
+scales. An unlabeled layer is included in every scale's vertical extent, so
+its marks can still limit how much space the labeled layers use.
 
 ### Multi-panel plots
 
