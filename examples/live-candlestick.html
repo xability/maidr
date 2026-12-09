@@ -38,6 +38,7 @@
                 {
                   id: 'candle-layer',
                   type: 'candlestick',
+                  selectors: { body: '#candles > rect', wick: '#candles > line' },
                   title: 'Price (OHLC)',
                   axes: {
                     x: { label: 'Time' },
@@ -52,6 +53,7 @@
                 {
                   id: 'volume-layer',
                   type: 'bar',
+                  selectors: '#volumes > rect',
                   title: 'Volume',
                   axes: {
                     x: { label: 'Time' },
@@ -66,10 +68,11 @@
                 {
                   id: 'ma-layer',
                   type: 'line',
+                  selectors: '#ma-line',
                   title: 'Moving Average (3)',
                   axes: {
                     x: { label: 'Time' },
-                    y: { label: 'MA Price', format: { type: 'currency', decimals: 2 } },
+                    y: { label: 'Price', format: { type: 'currency', decimals: 2 } },
                   },
                   data: [
                     [
