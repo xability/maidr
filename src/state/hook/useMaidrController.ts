@@ -9,7 +9,7 @@ import { cloneMaidrData, liveDataManager } from '@service/liveData';
 import { applyStoredLanguage } from '@service/settings';
 import { LocalStorageService } from '@service/storage';
 import { acquireWebMcpTools } from '@service/webMcp';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Controller } from '../../controller';
 
 /** The most commands kept for a reader who is not in the chart. */
@@ -31,6 +31,48 @@ const DIALOG_SELECTOR = 'dialog, [role="dialog"], [role="alertdialog"]';
  * spacing an agent's own commands get, one per chart every 500 ms.
  */
 const KEPT_COMMAND_INTERVAL_MS = 500;
+
+// One capture listener per document, not one per chart. Native Tab moves
+// focus as the default action of keydown, including Shift+Tab. The short
+// window distinguishes that focus-in from unrelated programmatic focus.
+const tabEntries = new WeakMap<Document, {
+  readers: number;
+  pending: boolean;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  onKeyDown: (event: KeyboardEvent) => void;
+}>();
+
+function watchTabEntries(doc: Document): () => void {
+  let entries = tabEntries.get(doc);
+  if (entries === undefined) {
+    const state = {
+      readers: 0,
+      pending: false,
+      timer: undefined as ReturnType<typeof setTimeout> | undefined,
+      onKeyDown(event: KeyboardEvent): void {
+        clearTimeout(state.timer);
+        state.pending = event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey;
+        if (state.pending) {
+          state.timer = setTimeout(() => {
+            state.pending = false;
+          }, 0);
+        }
+      },
+    };
+    entries = state;
+    tabEntries.set(doc, entries);
+    doc.addEventListener('keydown', entries.onKeyDown, true);
+  }
+  const state = entries;
+  state.readers++;
+  return () => {
+    if (--state.readers === 0) {
+      doc.removeEventListener('keydown', state.onKeyDown, true);
+      clearTimeout(state.timer);
+      tabEntries.delete(doc);
+    }
+  };
+}
 
 /** A position kept for the reader's next focus-in, and who asked for it. */
 interface KeptTarget {
@@ -98,9 +140,9 @@ export function useMaidrController(data: MaidrData, store: AppStore): UseMaidrCo
   // True only while `activateByPointer` is focusing the plot, so the focus-in
   // that focus fires can tell a click or tap from a Tab.
   const pointerFocusRef = useRef(false);
-  // Set by a focus-in a click or tap started, and spent by the entry it leads
+  // Set by a user focus-in (pointer or Tab), and spent by the entry it leads
   // to: that entry plays the activation cue.
-  const pointerEntryRef = useRef(false);
+  const userEntryRef = useRef(false);
   const focusInTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusOutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const keptCommandTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -244,7 +286,7 @@ export function useMaidrController(data: MaidrData, store: AppStore): UseMaidrCo
     }
     setContextValue(null);
     hasAnnouncedRef.current = false;
-    pointerEntryRef.current = false;
+    userEntryRef.current = false;
   }, [stopKeptCommands]);
 
   // What a focus-in does once the events around it have settled: builds the
@@ -252,11 +294,9 @@ export function useMaidrController(data: MaidrData, store: AppStore): UseMaidrCo
   // the kept commands.
   const enterFigure = useCallback((): void => {
     focusInTimerRef.current = null;
-    // Spent here whatever follows: a pointer focus-in that lands on a chart
-    // already entered -- a focus moving within the figure -- plays nothing,
-    // and must not leave the mark for a later Tab in.
-    const byPointer = pointerEntryRef.current;
-    pointerEntryRef.current = false;
+    // Moving focus within an active figure isn't a new chart entry.
+    const byUser = userEntryRef.current;
+    userEntryRef.current = false;
     if (!controllerRef.current) {
       const ctrl = createControllerRef.current();
       if (!ctrl) {
@@ -269,10 +309,9 @@ export function useMaidrController(data: MaidrData, store: AppStore): UseMaidrCo
     }
     if (!hasAnnouncedRef.current) {
       hasAnnouncedRef.current = true;
-      // A click or tap gives no spoken sign that the chart now takes keys,
-      // so the entry it made says so with a short cue. Only the first entry:
-      // a click that moves focus within the chart is not an activation.
-      if (byPointer) {
+      // Confirm that a reader arriving by Tab, click or tap can now use the
+      // chart keys. Programmatic and agent-driven focus stay silent.
+      if (byUser) {
         controllerRef.current?.playActivationCue();
       }
       // A reader coming back hears the point they are on, not how to start.
@@ -300,9 +339,16 @@ export function useMaidrController(data: MaidrData, store: AppStore): UseMaidrCo
     }
   }, [runKeptCommands]);
 
+  useLayoutEffect(() => {
+    const doc = figureRef.current?.ownerDocument;
+    return doc === undefined ? undefined : watchTabEntries(doc);
+  }, []);
+
   const onFocusIn = useCallback((): void => {
-    if (pointerFocusRef.current) {
-      pointerEntryRef.current = true;
+    const doc = figureRef.current?.ownerDocument;
+    const byTab = doc !== undefined && tabEntries.get(doc)?.pending === true;
+    if (pointerFocusRef.current || byTab) {
+      userEntryRef.current = true;
     }
     // Cancel any pending focus-out to prevent dispose/create race.
     if (focusOutTimerRef.current) {
@@ -423,6 +469,7 @@ export function useMaidrController(data: MaidrData, store: AppStore): UseMaidrCo
   }, []);
 
   const onFocusOut = useCallback((): void => {
+    userEntryRef.current = false;
     // Cancel any pending focus-in to prevent a stale focus-in from firing
     // after focus has already left the figure.
     if (focusInTimerRef.current) {

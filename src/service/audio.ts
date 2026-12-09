@@ -56,8 +56,8 @@ const MENU_CLOSE_FREQUENCIES = [990, 660]; // falling: menu retracts
 // come back out to the figure lobby.
 const SUBPLOT_ENTER_FREQUENCIES = [523.25, 659.25, 783.99]; // C5-E5-G5 rising
 const SUBPLOT_EXIT_FREQUENCIES = [783.99, 659.25, 523.25]; // G5-E5-C5 falling
-// Chart activation cue: a rising octave (C5-C6), played when a click or tap
-// brings the reader into the chart. Two notes like the menu ticks, but an
+// Chart activation cue: a rising octave (C5-C6), played when Tab, a click or a
+// tap brings the reader into the chart. Two notes like the menu ticks, but an
 // octave apart rather than a fifth, so "the chart is on" is not mistaken for
 // a dialog opening.
 const CHART_ACTIVATE_FREQUENCIES = [523.25, 1046.5]; // C5-C6 rising
@@ -1403,10 +1403,9 @@ export class AudioService implements Observer<PlotState>, Disposable {
   }
 
   /**
-   * Plays the "chart activated" cue — a short rising octave — when a click or
-   * tap brings the reader into the chart, so a pointer user knows the chart
-   * is now taking keys. A navigational affordance, so it plays in any audio
-   * mode except OFF.
+   * Plays the "chart activated" cue — a short rising octave — when a
+   * Tab, click or tap brings the reader into a chart that now takes keys.
+   * This navigation cue respects the sound mode and volume.
    */
   public playChartActivateTone(): void {
     this.playMenuTone(CHART_ACTIVATE_FREQUENCIES);
