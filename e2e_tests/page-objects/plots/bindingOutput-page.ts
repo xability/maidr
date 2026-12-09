@@ -17,6 +17,9 @@ export interface Reading {
   readonly box: { x: number; y: number; width: number; height: number } | null;
 }
 
+/** Samples on an SVG path's centerline, in viewport coordinates. */
+type PathCenterline = { x: number; y: number }[] | null;
+
 /**
  * What high contrast mode paints behind the chart.
  */
@@ -104,28 +107,38 @@ export class BindingOutputPage extends BasePage {
   }
 
   /**
-   * Where the chart draws the elements a layer's selectors name, so a spec
-   * can tell which of them a highlight sits on.
-   * @param layerType - The layer's `type`; the first such layer is read
-   * @param keys - The keys of one `BoxSelector` to measure, e.g. `q1`
-   * @returns For each box, the page box of the element each key names, or
-   *   null where it names none
+   * Samples the first violin's expected quartile path and its visible outline,
+   * in viewport coordinates and independent of their stroke styles.
+   * @param key - The quartile selector to compare against the outline
+   * @returns The expected path and the visible outline paths, sampled along their centerlines
    */
-  public async measureBoxSelectors(
-    layerType: string,
-    keys: readonly string[],
-  ): Promise<Record<string, Reading['box']>[]> {
-    return this.page.evaluate(({ layerType, keys }) => {
-      const spec = JSON.parse(document.querySelector('[maidr]')?.getAttribute('maidr') ?? '{}');
+  public async readQuartilePaths(key: 'q1' | 'q2' | 'q3'): Promise<{
+    source: PathCenterline;
+    outlines: PathCenterline[];
+  }> {
+    return this.page.evaluate((key) => {
+      const svg = document.querySelector('svg[maidr]');
+      const spec = JSON.parse(svg?.getAttribute('maidr') ?? '{}');
       const layers: { type: string; selectors: Record<string, string>[] }[]
         = spec.subplots?.flat().flatMap((subplot: { layers: unknown[] }) => subplot.layers) ?? [];
-      const layer = layers.find(candidate => candidate.type === layerType);
-      return (layer?.selectors ?? []).map(selector => Object.fromEntries(keys.map((key) => {
-        const element = selector[key] ? document.querySelector(selector[key]) : null;
-        const box = element?.getBoundingClientRect();
-        return [key, box ? { x: box.x, y: box.y, width: box.width, height: box.height } : null];
-      })));
-    }, { layerType, keys });
+      const selector = layers.find(layer => layer.type === 'violin_box')?.selectors[0]?.[key];
+      function centerline(path: SVGPathElement | null): PathCenterline {
+        const matrix = path?.getScreenCTM();
+        if (!path || !matrix) {
+          return null;
+        }
+        const length = path.getTotalLength();
+        return [0, 0.5, 1].map((fraction) => {
+          const { x, y } = path.getPointAtLength(length * fraction).matrixTransform(matrix);
+          return { x, y };
+        });
+      }
+      const source = selector ? svg?.querySelector<SVGPathElement>(selector) : null;
+      const outlines = [...(svg?.querySelectorAll<SVGPathElement>('path[data-maidr-owned]') ?? [])]
+        .filter(path => getComputedStyle(path).visibility === 'visible')
+        .map(centerline);
+      return { source: centerline(source ?? null), outlines };
+    }, key);
   }
 
   /**
