@@ -582,8 +582,8 @@ export class Controller implements Disposable {
   }
 
   /**
-   * Plays the cue that tells a reader who clicked or tapped the chart that it
-   * is now active. Keyboard entry is announced by the screen reader already.
+   * Plays the cue that tells a reader who tabbed, clicked or tapped into a
+   * chart that it is now active.
    */
   public playActivationCue(): void {
     this.audioService.playChartActivateTone();
