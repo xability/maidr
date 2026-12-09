@@ -430,8 +430,10 @@ other and read as neither.
 
 Layers on the same axes keep the same scale, so a series running 0 to 2 stays
 visibly shorter than one running 0 to 20. When the layers have explicitly
-different Y-axis labels, such as Price and Volume, each uses its own vertical
-extent. The horizontal positions still line up when you switch.
+different Y-axis labels, such as Price and Volume, the active layer uses the
+vertical extent of the layers on its scale. Horizontal positions still line
+up when you switch, but you should not compare heights across different
+scales.
 
 ### Multi-panel plots
 

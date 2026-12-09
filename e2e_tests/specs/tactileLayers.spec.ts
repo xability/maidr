@@ -82,7 +82,7 @@ test('sends distinct candle, full-height volume and moving-average graphics to a
   }, { columns: CELL_COLUMNS, rows: CELL_ROWS });
 
   const deviceState = () => page.evaluate(() =>
-    (window as Window & { virtualDotPad: VirtualDotPad }).virtualDotPad);
+    (window as typeof window & { virtualDotPad: VirtualDotPad }).virtualDotPad);
   const frame = async () => (await deviceState()).frame;
 
   await page.goto('examples/candlestick_multilayer.html');

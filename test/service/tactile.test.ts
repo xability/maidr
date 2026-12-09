@@ -352,7 +352,7 @@ interface FakeTrace {
    * What kind of layer this is, for the few rules that turn on it.
    */
   traceType?: string;
-  authoredYAxis?: string;
+  authoredYAxis: string;
 }
 
 /**
@@ -394,7 +394,7 @@ function createFigure(
       .filter((mark): mark is SVGElement => mark !== null),
     getGeometryElements: () => geometry[layer] ?? [],
     traceType: traceTypes[layer],
-    authoredYAxis: yLabels[layer],
+    authoredYAxis: yLabels[layer] ?? '',
   }]);
   const subplot: FakeSubplot = {
     axesElement,
@@ -1259,6 +1259,27 @@ describe('tactileService', () => {
       ), 1);
 
       expect(layered).toBe(alone);
+    });
+
+    it('should draw a flat layer on the shared extent instead of collapsing the viewport', () => {
+      const mark = document.createElementNS(SVG_NS, 'line');
+      mark.setAttribute('data-index', '10');
+      stubRect(mark, { left: 30, top: 50, width: 100, height: 0 });
+      chart.axes.append(mark);
+
+      const figure = createFigure(chart.axes, [chart.marks, [mark]], [], [], ['Price', 'Volume']);
+      rebuild(chart, figure);
+      activate();
+      const before = session.writeGraphic.mock.calls.length;
+      const beforeRows = session.writeGraphicRow.mock.calls.length;
+      switchLayer(figure, 1);
+      service.update(focusedOn(mark));
+
+      const payloads = [
+        ...session.writeGraphic.mock.calls.slice(before).map(([hex]) => hex),
+        ...session.writeGraphicRow.mock.calls.slice(beforeRows).map(([, hex]) => hex),
+      ];
+      expect(payloads.join('')).toMatch(/[1-9a-f]/i);
     });
 
     it('should put the new layer description on the braille line', () => {

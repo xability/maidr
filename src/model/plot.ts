@@ -1147,7 +1147,7 @@ export interface Trace extends Movable, Observable<TraceState>, Disposable {
   readonly placeAxisLabel: string;
 
   /** The authored y-axis label, empty when the layer declares none. */
-  readonly authoredYAxis?: string;
+  readonly authoredYAxis: string;
 
   /**
    * Which level of the figure this element is, for the same reason
