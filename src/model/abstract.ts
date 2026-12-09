@@ -774,7 +774,7 @@ export abstract class AbstractTrace extends AbstractPlot<TraceState> implements 
   }
 
   /** The y axis label the layer authored, or empty. See {@link authoredXAxis}. */
-  private get authoredYAxis(): string {
+  public get authoredYAxis(): string {
     return this.layer.axes?.y?.label?.trim() ? this.yAxis : '';
   }
 
