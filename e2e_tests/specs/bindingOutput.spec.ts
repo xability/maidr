@@ -173,18 +173,6 @@ function misranked(readings: Reading[]): string | null {
 }
 
 /**
- * Whether two page boxes are the same to within a pixel and a half, as a
- * highlight drawn over an element is.
- * @param a - One box
- * @param b - The other
- * @returns True when both exist and every side agrees
- */
-function sameBox(a: Reading['box'], b: Reading['box']): boolean {
-  return a !== null && b !== null
-    && (['x', 'y', 'width', 'height'] as const).every(side => Math.abs(a[side] - b[side]) <= 1.5);
-}
-
-/**
  * How far the chart starts from the left edge of MAIDR's article.
  * @param page - A page with one MAIDR chart
  * @returns The indent in pixels, or null when there is no chart
@@ -233,24 +221,26 @@ test.describe('language binding violin quartiles', () => {
     page.on('pageerror', error => errors.push(error.message));
     const binding = new BindingOutputPage(page);
     await binding.open('py-seaborn-violin-quart');
-    const [lines] = await binding.measureBoxSelectors('violin_box', ['q1', 'q2', 'q3']);
     await binding.enter();
 
     // The first key lands on the first violin's minimum, then Up climbs.
     await binding.step('ArrowUp');
-    const stops: Reading[] = [];
-    for (let i = 0; i < 3; i++) {
-      stops.push(await binding.step('ArrowUp'));
-    }
+    const quartiles = [['q1', '25%'], ['q2', '50%'], ['q3', '75%']] as const;
+    for (const [key, label] of quartiles) {
+      const reading = await binding.step('ArrowUp');
+      expect(reading.text).toContain(label);
+      expect(reading.outlined, `nothing outlined at ${label}`).toBeGreaterThan(0);
 
+      // Firefox includes the highlight's thicker stroke in its client rect.
+      // Compare the transformed line itself so the wrong quartile still fails.
+      const { source, outlines } = await binding.readQuartilePaths(key);
+      expect(source, `missing the source ${key} path`).not.toBeNull();
+      expect(outlines, `${label} did not outline the ${key} line`).toEqual([source?.map(({ x, y }) => ({
+        x: expect.closeTo(x, 2),
+        y: expect.closeTo(y, 2),
+      }))]);
+    }
     expect(errors).toEqual([]);
-    (['q1', 'q2', 'q3'] as const).forEach((key, i) => {
-      const label = ['25%', '50%', '75%'][i];
-      expect(stops[i].text).toContain(label);
-      expect(stops[i].outlined, `nothing outlined at ${label}`).toBeGreaterThan(0);
-      expect(sameBox(stops[i].box, lines[key]), `${label} outlined ${JSON.stringify(stops[i].box)}, not the ${key} line ${JSON.stringify(lines[key])}`)
-        .toBe(true);
-    });
   });
 });
 
