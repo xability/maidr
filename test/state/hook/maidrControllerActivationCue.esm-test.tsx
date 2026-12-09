@@ -215,6 +215,41 @@ describe('the chart activation cue', () => {
     expect(cue).not.toHaveBeenCalled();
   });
 
+  it('tracks Tab between charts and releases the document listener after the last unmount', () => {
+    const added = jest.spyOn(document, 'addEventListener');
+    const removed = jest.spyOn(document, 'removeEventListener');
+    try {
+      const first = render(<Maidr data={DATA}><svg /></Maidr>);
+      const secondData = { ...DATA, id: 'activation-cue-second' };
+      const second = render(<Maidr data={secondData}><svg /></Maidr>);
+
+      const capture = added.mock.calls.filter(([type, , options]) => type === 'keydown' && options === true);
+      expect(capture).toHaveLength(1);
+      const listener = capture[0][1];
+      const [firstPlot, secondPlot] = screen.getAllByRole('img');
+
+      act(() => {
+        fireEvent.keyDown(document.body, { key: 'Tab' });
+        firstPlot.focus();
+        jest.runOnlyPendingTimers();
+      });
+      act(() => {
+        fireEvent.keyDown(firstPlot, { key: 'Tab' });
+        secondPlot.focus();
+        jest.runOnlyPendingTimers();
+      });
+      expect(cue).toHaveBeenCalledTimes(2);
+
+      first.unmount();
+      expect(removed).not.toHaveBeenCalledWith('keydown', listener, true);
+      second.unmount();
+      expect(removed).toHaveBeenCalledWith('keydown', listener, true);
+    } finally {
+      added.mockRestore();
+      removed.mockRestore();
+    }
+  });
+
   it('does not play when an agent takes the reader in', () => {
     renderChart();
     // The page has the browser's focus, as it must for an agent to move it.

@@ -1404,8 +1404,8 @@ export class AudioService implements Observer<PlotState>, Disposable {
 
   /**
    * Plays the "chart activated" cue — a short rising octave — when a
-   * Tab, click or tap brings the reader into a chart that now takes keys. A navigational affordance, so it plays in any audio
-   * mode except OFF.
+   * Tab, click or tap brings the reader into a chart that now takes keys.
+   * This navigation cue respects the sound mode and volume.
    */
   public playChartActivateTone(): void {
     this.playMenuTone(CHART_ACTIVATE_FREQUENCIES);
