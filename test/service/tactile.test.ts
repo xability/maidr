@@ -352,6 +352,7 @@ interface FakeTrace {
    * What kind of layer this is, for the few rules that turn on it.
    */
   traceType?: string;
+  authoredYAxis: string;
 }
 
 /**
@@ -376,12 +377,15 @@ interface FakeSubplot {
  * @param layers - Each layer's own highlight markers
  * @param geometry - Each layer's own drawn shape, where it has one distinct
  * from its markers; omitted layers offer none and fall back to their markers
+ * @param traceTypes - Chart types of the layers
+ * @param yLabels - Authored Y-axis labels of the layers
  */
 function createFigure(
   axesElement: SVGElement | null,
   layers: SVGElement[][] = [[]],
   geometry: SVGElement[][] = [],
   traceTypes: string[] = [],
+  yLabels: string[] = [],
 ): Figure {
   const traces = layers.map((marks, layer) => [{
     getAllHighlightElements: () => marks,
@@ -390,6 +394,7 @@ function createFigure(
       .filter((mark): mark is SVGElement => mark !== null),
     getGeometryElements: () => geometry[layer] ?? [],
     traceType: traceTypes[layer],
+    authoredYAxis: yLabels[layer] ?? '',
   }]);
   const subplot: FakeSubplot = {
     axesElement,
@@ -1210,6 +1215,89 @@ describe('tactileService', () => {
       service.update(focusedOn(second[1]));
 
       expect(session.writeGraphic.mock.calls[0][0]).not.toBe(acrossBothLayers);
+    });
+
+    it('should fit volume on its own Y scale while preserving the shared X extent', () => {
+      const volume = document.createElementNS(SVG_NS, 'rect');
+      volume.setAttribute('data-index', '10');
+      const bar = { left: 40, top: 140, width: 20, height: 10 };
+      stubRect(volume, bar);
+      chart.axes.append(volume);
+
+      const project = (yLabels: string[]): { height: number; left: number } => {
+        const figure = createFigure(chart.axes, [chart.marks, [volume]], [], [], yLabels);
+        rebuild(chart, figure);
+        activate();
+        switchLayer(figure, 1);
+        ringsOf.mockClear();
+        service.update(focusedOn(volume));
+
+        const [, viewport] = ringsOf.mock.calls.find(([element]) => element === volume)!;
+        const top = viewport.toDot(bar.left, bar.top);
+        const bottom = viewport.toDot(bar.left, bar.top + bar.height);
+        return { height: bottom.y - top.y, left: top.x };
+      };
+
+      const shared = project(['Price ($)', ' price ($) ']);
+      const separate = project(['Price ($)', 'Volume']);
+      expect(separate.left).toBe(shared.left);
+      expect(separate.height).toBeGreaterThan(shared.height);
+      expect(separate.height).toBeGreaterThanOrEqual(GEOMETRY.dotHeight - 3);
+    });
+
+    it('should draw the volume layer like a standalone bar plot with the same X extent', () => {
+      const volume = [
+        { left: 0, top: 140, width: 10, height: 10 },
+        { left: 190, top: 115, width: 10, height: 35 },
+      ].map((rect, index) => {
+        const bar = document.createElementNS(SVG_NS, 'rect');
+        bar.setAttribute('data-index', String(index + 10));
+        stubRect(bar, rect);
+        chart.axes.append(bar);
+        return bar;
+      });
+
+      const frame = (figure: Figure, layer: number): string => {
+        rebuild(chart, figure);
+        switchLayer(figure, layer);
+        session.isConnected = true;
+        turnOn();
+        session.writeGraphic.mockClear();
+        service.update(focusedOn(volume[1]));
+        return session.writeGraphic.mock.calls[0][0];
+      };
+
+      const alone = frame(createFigure(chart.axes, [volume], [], ['bar'], ['Volume']), 0);
+      const layered = frame(createFigure(
+        chart.axes,
+        [chart.marks, volume],
+        [],
+        ['candlestick', 'bar'],
+        ['Price ($)', 'Volume'],
+      ), 1);
+
+      expect(layered).toBe(alone);
+    });
+
+    it('should draw a flat layer on the shared extent instead of collapsing the viewport', () => {
+      const mark = document.createElementNS(SVG_NS, 'line');
+      mark.setAttribute('data-index', '10');
+      stubRect(mark, { left: 30, top: 50, width: 100, height: 0 });
+      chart.axes.append(mark);
+
+      const figure = createFigure(chart.axes, [chart.marks, [mark]], [], [], ['Price', 'Volume']);
+      rebuild(chart, figure);
+      activate();
+      const before = session.writeGraphic.mock.calls.length;
+      const beforeRows = session.writeGraphicRow.mock.calls.length;
+      switchLayer(figure, 1);
+      service.update(focusedOn(mark));
+
+      const payloads = [
+        ...session.writeGraphic.mock.calls.slice(before).map(([hex]) => hex),
+        ...session.writeGraphicRow.mock.calls.slice(beforeRows).map(([, hex]) => hex),
+      ];
+      expect(payloads.join('')).toMatch(/[1-9a-f]/i);
     });
 
     it('should reserve an empty Gantt lane without filling it', () => {

@@ -12,6 +12,11 @@ To get started:
    or off, and **R** for review mode.
 4. Press **Control + /** (**Command + /**) for the list of shortcuts.
 
+With sound enabled, Tab, Shift + Tab, clicking and tapping play a short
+two-note cue when you enter a chart. This cue is separate from any screen
+reader announcement. Moving only a screen reader's virtual cursor, without
+tabbing into the chart, does not play it.
+
 **On a Mac**, press Command wherever this page says Control, Option wherever it
 says Alt, and Return for Enter. Mac keyboards without Page Up and Page Down keys
 send them with **Fn + Up Arrow** and **Fn + Down Arrow**.

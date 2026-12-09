@@ -41,6 +41,7 @@
               {
                 id: 'candle-layer',
                 type: 'candlestick',
+                selectors: { body: '#candles > rect', wick: '#candles > line' },
                 title: 'BTC-USD Price',
                 axes: {
                   x: { label: 'Time' },
@@ -51,6 +52,7 @@
               {
                 id: 'volume-layer',
                 type: 'bar',
+                selectors: '#volumes > rect',
                 title: 'Volume (BTC)',
                 axes: {
                   x: { label: 'Time' },

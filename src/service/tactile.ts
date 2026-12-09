@@ -445,6 +445,11 @@ export class TactileService implements Observer<TactileStateUnion>, Disposable {
      * though the elements they belong to have not changed.
      */
     allLayers: SVGGraphicsElement[];
+    /**
+     * Layers that share the active layer's Y scale, when explicit axis labels
+     * distinguish it from other layers. Null keeps the common plot extent.
+     */
+    verticalLayers: SVGGraphicsElement[] | null;
   } | null = null;
 
   private readonly disposables: Disposable[] = [];
@@ -1104,23 +1109,36 @@ export class TactileService implements Observer<TactileStateUnion>, Disposable {
   }
 
   /**
-   * The marks of every layer in the subplot.
+   * The marks for the plot-wide X extent and, when axes differ, the Y extent.
    *
-   * The window is sized to all of them even though only one is drawn, so that
-   * changing layer changes which marks are on the pins and nothing else. Scale
-   * the drawn layer to fill the grid instead and a series running 0 to 2 would
-   * come out the same height as one running 0 to 20 — the layers stop being
-   * comparable at the exact moment the reader switches between them to compare
-   * them.
+   * Layers with an explicitly different Y label are not comparable in
+   * height. Keep dates/categories aligned on X, but do not squeeze a Volume
+   * layer into the bottom of a display mostly occupied by the Price axis.
+   *
+   * @param subplot - The subplot being read
+   * @param active - Its currently drawn trace
    */
-  private allLayerShapes(): SVGGraphicsElement[] {
-    const shapes: SVGGraphicsElement[] = [];
-    for (const row of this.figure.activeSubplot.traces) {
-      for (const trace of row) {
-        shapes.push(...TactileService.traceShapes(trace));
+  private static layerExtents(
+    subplot: Subplot,
+    active: Trace | null,
+  ): { all: SVGGraphicsElement[]; sameYAxis: SVGGraphicsElement[] | null } {
+    const key = (trace: Trace | null): string =>
+      (trace?.authoredYAxis ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const activeY = key(active);
+    const all: SVGGraphicsElement[] = [];
+    const same: SVGGraphicsElement[] = [];
+    let hasDifferentYAxis = false;
+    for (const trace of subplot.traces.flat()) {
+      const marks = TactileService.traceShapes(trace);
+      all.push(...marks);
+      const traceY = key(trace);
+      if (activeY !== '' && traceY !== '' && traceY !== activeY && marks.length > 0) {
+        hasDifferentYAxis = true;
+      } else {
+        same.push(...marks);
       }
     }
-    return shapes;
+    return { all, sameYAxis: hasDifferentYAxis ? same : null };
   }
 
   /**
@@ -1134,7 +1152,11 @@ export class TactileService implements Observer<TactileStateUnion>, Disposable {
    *
    * @param region - The element whose subtree holds the chart
    */
-  private shapesOf(region: Element): { shapes: SVGGraphicsElement[]; allLayers: SVGGraphicsElement[] } {
+  private shapesOf(region: Element): {
+    shapes: SVGGraphicsElement[];
+    allLayers: SVGGraphicsElement[];
+    verticalLayers: SVGGraphicsElement[] | null;
+  } {
     // Keyed on the active trace, not just the region: a layer switch keeps the
     // same region and the same subplot, so a region-keyed cache hands back the
     // outgoing layer's marks and the display never changes. Keyed on the
@@ -1152,10 +1174,14 @@ export class TactileService implements Observer<TactileStateUnion>, Disposable {
     const fromModel = this.modelShapes();
     const own = fromModel.length > 0 ? fromModel : TactileService.collectShapes(region);
     const shapes = TactileService.distinct([...context, ...own]);
-    const allLayers = fromModel.length > 0
-      ? TactileService.distinct([...context, ...this.allLayerShapes()])
-      : shapes;
-    this.shapeCache = { region, subplot, trace, shapes, allLayers };
+    const extents = fromModel.length > 0 ? TactileService.layerExtents(subplot, trace) : null;
+    const allLayers = extents === null
+      ? shapes
+      : TactileService.distinct([...context, ...extents.all]);
+    const verticalLayers = extents?.sameYAxis == null
+      ? null
+      : TactileService.distinct([...context, ...extents.sameYAxis]);
+    this.shapeCache = { region, subplot, trace, shapes, allLayers, verticalLayers };
     return this.shapeCache;
   }
 
@@ -1669,7 +1695,7 @@ export class TactileService implements Observer<TactileStateUnion>, Disposable {
    * @returns The picture, or null when the chart has no measurable extent
    */
   private svgPicture(region: SVGGraphicsElement, state: DrawableState): TactilePicture | null {
-    const { shapes: marks, allLayers } = this.shapesOf(region);
+    const { shapes: marks, allLayers, verticalLayers } = this.shapesOf(region);
 
     // The window is the marks' own extent, not the plot region's. The region
     // carries tick labels, the axis spines and the title, and giving those pins
@@ -1680,8 +1706,11 @@ export class TactileService implements Observer<TactileStateUnion>, Disposable {
     // sharing a line with no height at all, and there is no window to be drawn
     // in. The region is what gives one back.
     const markBounds = TactileService.boundsOf(allLayers);
+    const verticalBounds = verticalLayers === null ? null : TactileService.boundsOf(verticalLayers);
     let source = markBounds !== null && markBounds.width > 0 && markBounds.height > 0
-      ? markBounds
+      ? verticalBounds !== null && verticalBounds.height > 0
+        ? { ...markBounds, top: verticalBounds.top, height: verticalBounds.height }
+        : markBounds
       : TactileService.rectOf(region);
     if (source === null) {
       return null;

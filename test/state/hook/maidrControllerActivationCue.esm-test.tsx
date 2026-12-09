@@ -3,10 +3,8 @@
  */
 
 /**
- * A click or tap that activates the chart plays a short audio cue, so a
- * pointer user knows the chart now takes keys. A Tab in plays none -- the
- * screen reader announces that entry -- and neither does a click on a chart
- * that is already active, nor an agent taking the reader in.
+ * An entry by Tab, click, or tap plays a short audio cue: the chart now
+ * takes keys. Moving within it or focusing it programmatically stays silent.
  *
  * An `esm-test` for the same reason the resume test is: rendering `Maidr`
  * mounts the whole app, and the chat bubbles in it are ESM-only.
@@ -56,8 +54,9 @@ function pointerDownOnMark(pointerType: string): void {
 }
 
 /** Focuses the plot, as a Tab does, and lets the controller come up. */
-function tabIn(): void {
+function tabIn(shiftKey = false): void {
   act(() => {
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Tab', shiftKey });
     screen.getByRole('img').focus();
     jest.runOnlyPendingTimers();
   });
@@ -176,10 +175,10 @@ describe('the chart activation cue', () => {
     expect(cue).toHaveBeenCalledTimes(1);
   });
 
-  it('does not play when a Tab activates the chart', () => {
+  it('plays when a Tab activates the chart', () => {
     renderChart();
     tabIn();
-    expect(cue).not.toHaveBeenCalled();
+    expect(cue).toHaveBeenCalledTimes(1);
   });
 
   it('does not play again for a click on a chart that is already active', () => {
@@ -197,12 +196,58 @@ describe('the chart activation cue', () => {
     expect(cue).toHaveBeenCalledTimes(2);
   });
 
-  it('does not carry a click\'s cue to a later Tab in', () => {
+  it('plays once for a later Shift+Tab entry after leaving', () => {
     renderChart();
     pointerDownOnMark('mouse');
     leave();
-    tabIn();
-    expect(cue).toHaveBeenCalledTimes(1);
+    tabIn(true);
+    expect(cue).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not play for programmatic focus after a Tab that did not enter', () => {
+    renderChart();
+    act(() => {
+      fireEvent.keyDown(document.body, { key: 'Tab' });
+      jest.runOnlyPendingTimers();
+      screen.getByRole('img').focus();
+      jest.runOnlyPendingTimers();
+    });
+    expect(cue).not.toHaveBeenCalled();
+  });
+
+  it('tracks Tab between charts and releases the document listener after the last unmount', () => {
+    const added = jest.spyOn(document, 'addEventListener');
+    const removed = jest.spyOn(document, 'removeEventListener');
+    try {
+      const first = render(<Maidr data={DATA}><svg /></Maidr>);
+      const secondData = { ...DATA, id: 'activation-cue-second' };
+      const second = render(<Maidr data={secondData}><svg /></Maidr>);
+
+      const capture = added.mock.calls.filter(([type, , options]) => type === 'keydown' && options === true);
+      expect(capture).toHaveLength(1);
+      const listener = capture[0][1];
+      const [firstPlot, secondPlot] = screen.getAllByRole('img');
+
+      act(() => {
+        fireEvent.keyDown(document.body, { key: 'Tab' });
+        firstPlot.focus();
+        jest.runOnlyPendingTimers();
+      });
+      act(() => {
+        fireEvent.keyDown(firstPlot, { key: 'Tab' });
+        secondPlot.focus();
+        jest.runOnlyPendingTimers();
+      });
+      expect(cue).toHaveBeenCalledTimes(2);
+
+      first.unmount();
+      expect(removed).not.toHaveBeenCalledWith('keydown', listener, true);
+      second.unmount();
+      expect(removed).toHaveBeenCalledWith('keydown', listener, true);
+    } finally {
+      added.mockRestore();
+      removed.mockRestore();
+    }
   });
 
   it('does not play when an agent takes the reader in', () => {
