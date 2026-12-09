@@ -604,6 +604,24 @@ describe('tactileService', () => {
       expect(session.writeGraphic).toHaveBeenCalledTimes(1);
     });
 
+    it('should draw an outline on B before navigation announces a point', () => {
+      stubRect(chart.marks[1], { left: 75, top: 25, width: 50, height: 50 });
+      session.isConnected = true;
+      const state = traceState(chart, 1);
+      const entry = { ...state, highlight: { empty: true } } as TraceState;
+
+      toggle.fire({ enabled: true, state: entry });
+      expect(session.writeGraphic).toHaveBeenCalledTimes(1);
+      expect(session.writeGraphic.mock.calls[0][0]).toMatch(/[1-9a-f]/i);
+      expect(ringsOf.mock.calls.map(([element]) => element)).toEqual(expect.arrayContaining(chart.marks));
+
+      const initial = session.writeGraphic.mock.calls[0][0];
+      session.writeGraphic.mockClear();
+      service.update(state);
+      expect(session.writeGraphic.mock.calls.some(([hex]) => hex !== initial)
+        || session.writeGraphicRow.mock.calls.length > 0).toBe(true);
+    });
+
     it('should lower every pin and blank the text line when braille is turned off', () => {
       activate();
       session.writeGraphic.mockClear();
@@ -1192,6 +1210,18 @@ describe('tactileService', () => {
       service.update(focusedOn(second[1]));
 
       expect(session.writeGraphic.mock.calls[0][0]).not.toBe(acrossBothLayers);
+    });
+
+    it('should reserve an empty Gantt lane without filling it', () => {
+      const figure = createFigure(chart.axes, [chart.marks], [], ['gantt']);
+      const trace = figure.activeSubplot.activeTrace!;
+      Object.assign(trace, { getTactileLaneBounds: () => ({ axis: 'y', min: 0, max: 160 }) });
+      rebuild(chart, figure);
+      activate();
+      const [, viewport] = ringsOf.mock.calls.find(([element]) => element === chart.marks.at(-1))!;
+      expect(viewport.toDot(200, 100).x).toBe(GEOMETRY.dotWidth - 2);
+      expect(viewport.toDot(200, 100).y).toBeLessThan(GEOMETRY.dotHeight - 10);
+      expect(drawnElements()).toEqual(expect.arrayContaining(chart.marks));
     });
 
     it('should put the new layer description on the braille line', () => {

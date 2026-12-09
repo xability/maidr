@@ -433,6 +433,10 @@ subplot, so the marks move and nothing else does — a series running 0 to 2 sta
 visibly shorter than one running 0 to 20, which is most of what there is to
 compare between them.
 
+On a Gantt chart, identifiable blank lanes at either edge are kept in the
+tactile view as empty space. Pressing <kbd>B</kbd> before moving to a data
+point draws the outlines; arrow keys then fill the active interval.
+
 ### Multi-panel plots
 
 A figure with several panels opens at a lobby, where the arrow keys move
