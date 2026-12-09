@@ -91,8 +91,35 @@ test('draws Gantt before the first arrow and keeps the blank Launch lane', async
   await expect.poll(async () => (await deviceState()).connected).toBe(true);
   await expect(page.getByText(/Connected to Virtual DotPad/).first()).toBeAttached();
 
+  const bars = await page.locator('#gantt-bars > rect:not([data-maidr-owned])').evaluateAll(
+    rects => rects.map(rect => ['x', 'y', 'width', 'height'].map(name => Number(rect.getAttribute(name)))),
+  );
+  expect(bars).toHaveLength(4);
+  const coverage = async (): Promise<boolean[]> => {
+    const pins = new DotRaster(CELL_COLUMNS * 2, CELL_ROWS * 4);
+    DotPack.readGraphic(pins, await frame(), CELL_COLUMNS);
+    // The SVG fixture spans days 0–100 (x=180–660) and its four lane
+    // envelopes span y=110–314, including the empty final lane.
+    return bars.map(([x, y, w, h]) => pins.get(
+      Math.round(1 + ((x + w / 2 - 180) / 480) * (pins.width - 3)),
+      Math.round(1 + ((y + h / 2 - 110) / 204) * (pins.height - 3)),
+    ));
+  };
+  const highlight = page.locator('#gantt-bars > rect[id^="maidr-highlight-"]');
+  const expectSelected = async (index: number | null): Promise<void> => {
+    await expect.poll(coverage).toEqual(bars.map((_, i) => i === index));
+    if (index === null) {
+      await expect(highlight).toHaveCount(0);
+      return;
+    }
+    await expect(highlight).toHaveCount(1);
+    expect(await highlight.evaluate(rect =>
+      ['x', 'y', 'width', 'height'].map(name => Number(rect.getAttribute(name))))).toEqual(bars[index]);
+  };
+
   await page.keyboard.press('b');
   await expect.poll(async () => verticalSpan(await frame())).toBeGreaterThan(0);
+  await expectSelected(null);
   const outline = await frame();
   const raster = new DotRaster(CELL_COLUMNS * 2, CELL_ROWS * 4);
   DotPack.readGraphic(raster, outline, CELL_COLUMNS);
@@ -103,19 +130,26 @@ test('draws Gantt before the first arrow and keeps the blank Launch lane', async
 
   await page.keyboard.press('ArrowRight');
   await expect.poll(frame).not.toBe(outline);
+  await expectSelected(0);
   const first = await frame();
   await page.keyboard.press('ArrowRight');
   await expect.poll(frame).not.toBe(first);
+  await expectSelected(1);
   await page.keyboard.press('ArrowLeft');
   await expect.poll(frame).toBe(first);
+  await expectSelected(0);
   await page.keyboard.press('ArrowDown');
   await expect(page.getByText(/Phase is Build/).first()).toBeAttached();
+  await expectSelected(2);
   await page.keyboard.press('ArrowDown');
   await expect(page.getByText(/Phase is Review/).first()).toBeAttached();
+  await expectSelected(3);
   await page.keyboard.press('ArrowDown');
   await expect(page.getByText(/Phase is Launch/).first()).toBeAttached();
   await expect.poll(frame).toBe(outline);
+  await expectSelected(null);
   await page.keyboard.press('ArrowUp');
   await expect(page.getByText(/Phase is Review/).first()).toBeAttached();
+  await expectSelected(3);
   await expect.poll(frame).not.toBe(outline);
 });
