@@ -135,7 +135,7 @@ What companion mode cannot do:
 
 - **It cannot highlight the native chart's mark directly.** The companion can call `selectionManager.select()` from `onNavigate` (see [below](#highlighting-and-cross-highlighting)). Power BI then cross-highlights or cross-filters the other visuals on the page, the native chart included, which is the closest a companion can get to pointing at the mark.
 - **It cannot follow a click on the native chart.** A click there changes that visual's selection, which the companion hears about only as cross-highlighting or filtering of its own data, not as "this mark was clicked". [`navigateTo`](#following-a-click) is for chart mode.
-- **It cannot tell how the native visual is drawn.** Set `chartType` and `barMode` to match it. A clustered and a stacked column chart are the same data view.
+- **It cannot tell how the native visual is drawn.** Set `chartType` and `barMode` to match it. A clustered and a stacked column chart are the same data view. For a stacked bar, MAIDR takes the series in data-view order and reads the first series as the bottom segment (leftmost for a horizontal stack). Compare one bar's segment tooltips with MAIDR's keyboard order, especially after reversing the native visual's legend or stack. In chart mode, the custom visual author controls the drawing and can compare that order directly.
 
 ## Supported Chart Types
 
