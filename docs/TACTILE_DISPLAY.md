@@ -428,10 +428,13 @@ one you are navigating. <kbd>Page Up</kbd> and <kbd>Page Down</kbd> change it,
 and the picture changes with it. Two series overlaid on sixty pins land on each
 other and read as neither.
 
-The view does not rescale when you switch. It is sized to every layer in the
-subplot, so the marks move and nothing else does — a series running 0 to 2 stays
-visibly shorter than one running 0 to 20, which is most of what there is to
-compare between them.
+Layers on the same axes keep the same scale, so a series running 0 to 2 stays
+visibly shorter than one running 0 to 20. When the layers have explicitly
+different Y-axis labels, such as Price and Volume, the active layer uses the
+vertical extent of the layers on its scale. Horizontal positions still line
+up when you switch, but you should not compare heights across different
+scales. An unlabeled layer is included in every scale's vertical extent, so
+its marks can still limit how much space the labeled layers use.
 
 ### Multi-panel plots
 
