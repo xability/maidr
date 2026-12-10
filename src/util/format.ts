@@ -103,6 +103,34 @@ function groupThousands(value: number, text: string): string {
   return fraction === undefined ? grouped : `${grouped}.${fraction}`;
 }
 
+/** Language tags `Intl` refused, each warned about once. */
+const refusedTags = new Set<string>();
+
+/**
+ * The language numbers and dates are written in: the one MAIDR speaks, or
+ * English where `Intl` does not accept its tag, which it would otherwise
+ * throw on in the middle of a reading.
+ *
+ * @returns The locale to write in
+ */
+function writingLocale(): string {
+  const locale: string = speakingLocale();
+  if (locale === DEFAULT_LOCALE) {
+    return locale;
+  }
+  if (refusedTags.has(locale)) {
+    return DEFAULT_LOCALE;
+  }
+  try {
+    Intl.getCanonicalLocales(locale);
+    return locale;
+  } catch (error) {
+    refusedTags.add(locale);
+    console.warn(`[FormatUtil] Writing numbers in English: the language tag "${locale}" is not one Intl accepts.`, error);
+    return DEFAULT_LOCALE;
+  }
+}
+
 /**
  * How one language writes a number: whole, and grouped into thousands.
  */
@@ -167,7 +195,7 @@ function writeNumber(value: number, group: boolean): string {
   // `0` for a negative zero, as `String(-0)` writes it; Intl writes `-0`.
   const number = value === 0 ? 0 : value;
   const text = `${number}`;
-  const locale = speakingLocale();
+  const locale = writingLocale();
   if (locale === DEFAULT_LOCALE) {
     return group ? groupThousands(number, text) : text;
   }
@@ -200,7 +228,7 @@ export function numberText(value: number): string {
  * @returns The separator
  */
 function decimalSeparator(): string {
-  const locale = speakingLocale();
+  const locale = writingLocale();
   return locale === DEFAULT_LOCALE ? '.' : writersFor(locale).decimal;
 }
 
@@ -372,7 +400,7 @@ function asFiniteNumber(value: number | string): number | null {
  * @returns A BCP 47 locale
  */
 function readingLocale(): string {
-  const locale = speakingLocale();
+  const locale = writingLocale();
   return locale === DEFAULT_LOCALE ? 'en-US' : locale;
 }
 
