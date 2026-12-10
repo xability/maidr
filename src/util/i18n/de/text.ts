@@ -52,7 +52,7 @@ export const text = {
   'text.outliersForOne': '{section} für {label} ist {values}',
   'text.outliersForMany': '{section} für {label} sind {values}',
   'text.terseNoOutliers': '{value}, keine {section}',
-  'text.terseOutliers': '{value}, {count} {section} {values}',
+  'text.terseOutliers': '{value}; {count} {section} {values}',
 
   // Facts announced after the point's own value: its share of a stack, and
   // the uncertainty drawn around it.
@@ -148,6 +148,6 @@ export const text = {
   'text.noMaximumValue': 'In dieser Ebene gibt es keinen Maximalwert zum Anspringen',
   'text.noExtrema': 'In dieser Ebene gibt es keine Extremwerte zum Anspringen',
   'text.unavailableBecause': '{message}: {reason}',
-  'text.pointPosition': '{point}, {position} von {total}',
+  'text.pointPosition': '{point}; {position} von {total}',
   'text.noObjectList': 'Für diese Ebene gibt es keine Objektliste. Bewegen Sie sich mit den Pfeiltasten.',
 } satisfies Partial<Record<MessageKey, string>>;

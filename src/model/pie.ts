@@ -12,7 +12,7 @@ import type {
 } from '@type/state';
 import type { Dimension, NearestPoint } from './abstract';
 import { PieDirection } from '@type/grammar';
-import { defaultFormat, fixedText } from '@util/format';
+import { defaultFormat, percentText } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import {
@@ -83,9 +83,9 @@ function toPercentage(value: number, basis: number): string {
     return missingText();
   }
   if (basis === 0) {
-    return '0%';
+    return percentText(0, 0);
   }
-  return `${fixedText((Math.abs(value) / basis) * 100, 1)}%`;
+  return percentText((Math.abs(value) / basis) * 100, 1);
 }
 
 /**

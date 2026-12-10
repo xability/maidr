@@ -1,7 +1,7 @@
 import type { MaidrLayer } from '@type/grammar';
 import type { AudioState, DescriptionState, TextState, TraceState } from '@type/state';
 import { Orientation } from '@type/grammar';
-import { defaultFormat, fixedText } from '@util/format';
+import { defaultFormat, percentText } from '@util/format';
 import { t } from '@util/i18n';
 import { BarTrace, isMeasured, missingText } from './bar';
 
@@ -16,7 +16,7 @@ import { BarTrace, isMeasured, missingText } from './bar';
  * @returns The percentage, as text
  */
 function asPercent(fraction: number): string {
-  return `${fixedText(fraction * 100, 1)}%`;
+  return percentText(fraction * 100, 1);
 }
 
 /**

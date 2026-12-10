@@ -10,6 +10,7 @@ import type {
 } from '@type/objectList';
 import type { AudioState, BrailleState, DescriptionState, TextState } from '@type/state';
 import type { Dimension, NearestPoint } from './abstract';
+import { numberText, withPercentSign } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import {
@@ -495,7 +496,7 @@ export class VennTrace extends AbstractTrace {
       if (of !== undefined) {
         asides.push({
           label: t('model.vennShare'),
-          value: `${Math.round((region.size / of) * 1000) / 10}%`,
+          value: withPercentSign(numberText(Math.round((region.size / of) * 1000) / 10)),
         });
       }
     }

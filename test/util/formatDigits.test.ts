@@ -1,5 +1,5 @@
 import { describe, expect, jest, test } from '@jest/globals';
-import { defaultFormat, fixedText, FormatUtil, listSeparator, numberText } from '@util/format';
+import { defaultFormat, fixedText, FormatUtil, listSeparator, numberText, percentText } from '@util/format';
 
 /**
  * The language the number writers are asked for. MAIDR ships no pack for a
@@ -42,12 +42,13 @@ describe('a language tag Intl does not take', () => {
     const read = [
       defaultFormat(12345.5),
       fixedText(12.5, 1),
+      percentText(12.5, 1),
       listSeparator(),
       FormatUtil.resolveFormat({ type: 'number', decimals: 1 })(12345.5),
       FormatUtil.resolveFormat({ type: 'date', dateOptions: { month: 'short', day: 'numeric', timeZone: 'UTC' } })(Date.UTC(2024, 0, 1)),
     ];
 
-    expect(read).toEqual(['12,345.5', '12.5', ', ', '12,345.5', 'Jan 1']);
+    expect(read).toEqual(['12,345.5', '12.5', '12.5%', ', ', '12,345.5', 'Jan 1']);
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
