@@ -212,6 +212,59 @@ describe('announcement', () => {
     ]);
   });
 
+  test('on the median, says a band labelled 68% as the one-sigma band', () => {
+    const labelled: PercentileBandPoint[] = [
+      { x: 1, quantiles: [
+        { level: 0.05, value: 1 },
+        { level: 0.16, value: 2 },
+        { level: 0.5, value: 3 },
+        { level: 0.84, value: 4 },
+        { level: 0.95, value: 5 },
+      ] },
+    ];
+
+    expect(stateOf(band(labelled)).text.asides).toEqual([
+      { label: 'Middle 68%', value: '2 to 4' },
+    ]);
+  });
+
+  test('on the median, says the innermost band when no band is one sigma', () => {
+    // ggdist's stat_lineribbon() default: 50%, 80% and 95%. The 80% band is
+    // the nearest to 68.27%, but not within a point of it.
+    const ggdist: PercentileBandPoint[] = [
+      { x: 1, quantiles: [
+        { level: 0.025, value: 1 },
+        { level: 0.1, value: 2 },
+        { level: 0.25, value: 3 },
+        { level: 0.5, value: 4 },
+        { level: 0.75, value: 5 },
+        { level: 0.9, value: 6 },
+        { level: 0.975, value: 7 },
+      ] },
+    ];
+
+    expect(stateOf(band(ggdist)).text.asides).toEqual([
+      { label: 'Middle 50%', value: '3 to 5' },
+    ]);
+  });
+
+  test('measures the description\'s spread on the innermost band when no band is one sigma', () => {
+    const ggdist: PercentileBandPoint[] = [1, 2].map(x => ({
+      x,
+      quantiles: [
+        { level: 0.1, value: 0 },
+        { level: 0.25, value: 2 - x },
+        { level: 0.5, value: 3 },
+        { level: 0.75, value: 4 + x },
+        { level: 0.9, value: 9 },
+      ],
+    }));
+
+    // The middle 50% runs 1 to 5 at x = 1 and 0 to 6 at x = 2; the 80% band is 9 wide at both.
+    expect(stat(band(ggdist), 'Middle 50% at its widest')).toBe('6 at 2');
+    expect(stat(band(ggdist), 'Middle 80% at its widest')).toBeUndefined();
+  });
+
   test('on a bound, says the median and the band that bound belongs to', () => {
     const trace = band();
     trace.moveOnce('FORWARD');

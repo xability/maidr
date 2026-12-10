@@ -20,12 +20,21 @@ const LEVEL_TOLERANCE = 1e-9;
 const MEDIAN_LEVEL = 0.5;
 
 /**
- * The share of the distribution the band announced beside the median covers.
- * One standard deviation either side of a normal median holds 68.27% of it,
- * which is the band TensorBoard, `fan_chart` and most quantile bands draw
- * darkest and the one a reader asks about first.
+ * The share of the distribution one standard deviation either side of a
+ * normal median holds. A fan drawn in sigmas -- TensorBoard's, `fan_chart`'s
+ * -- draws this band darkest, and it is the one its reader asks about first,
+ * so a band this wide is the one announced beside the median.
  */
 const REFERENCE_COVERAGE = 0.6827;
+
+/**
+ * How far a band's share may sit from {@link REFERENCE_COVERAGE} and still
+ * count as the one-sigma band: a band labelled 68% (0.16 to 0.84) is one,
+ * an 80% band is not. Without such a band -- ggdist's 50%, 80% and 95%, a
+ * single interval -- the median is read with the innermost band, the one
+ * drawn around it and the first a reader reaches stepping up or down.
+ */
+const REFERENCE_TOLERANCE = 0.01;
 
 /** A value formatter, as an axis format resolves to one. */
 type FormatFunction = (value: number | string) => string;
@@ -194,7 +203,8 @@ const MARKED_BY = new WeakMap<SVGElement, SVGElement>();
  *   rows are encoded against the same range.
  * - **Every point says the median and the band around it** ("Middle 68% is
  *   -0.31 to 0.35"): the band the cursor's bound belongs to, or, on the
- *   median, the band nearest one standard deviation either side.
+ *   median, the one-sigma band when the fan has one, and otherwise the
+ *   innermost band.
  * - **The description says where the spread widens and narrows most**, and
  *   where it is widest and narrowest, which is what a fan chart is drawn for.
  */
@@ -212,8 +222,9 @@ export class PercentileBandTrace extends LineTrace {
 
   /**
    * The band announced beside the median and measured in the description:
-   * the one whose share of the distribution is nearest one standard
-   * deviation either side, or null when there is no band.
+   * the one-sigma band when one is within {@link REFERENCE_TOLERANCE} of
+   * {@link REFERENCE_COVERAGE}, otherwise the innermost band, or null when
+   * there is no band.
    */
   private readonly referenceBand: Band | null;
 
@@ -245,14 +256,15 @@ export class PercentileBandTrace extends LineTrace {
 
     let reference: Band | null = null;
     for (const band of this.bands) {
+      const distance = Math.abs(this.coverage(band) - REFERENCE_COVERAGE);
       // `<=` so a tie takes the inner band, which comes later.
-      if (reference === null
-        || Math.abs(this.coverage(band) - REFERENCE_COVERAGE)
-        <= Math.abs(this.coverage(reference) - REFERENCE_COVERAGE)) {
+      if (distance <= REFERENCE_TOLERANCE
+        && (reference === null || distance <= Math.abs(this.coverage(reference) - REFERENCE_COVERAGE))) {
         reference = band;
       }
     }
-    this.referenceBand = reference;
+    // Bands run outermost first, so the innermost is the last.
+    this.referenceBand = reference ?? this.bands.at(-1) ?? null;
   }
 
   public override dispose(): void {
@@ -398,8 +410,8 @@ export class PercentileBandTrace extends LineTrace {
    *
    * On a bound, the band is the one it bounds, so a reader walking the 15.9th
    * percentile hears the middle 68% it is the bottom of. On the median it is
-   * the band nearest one standard deviation either side, which is what a
-   * fan chart is read for first.
+   * the one-sigma band when the fan has one, which is what a fan drawn in
+   * sigmas is read for first, and otherwise the innermost band.
    */
   protected override get text(): TextState {
     const row = this.row;
