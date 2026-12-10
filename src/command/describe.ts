@@ -10,7 +10,7 @@ import type { Command } from './command';
 import { focusedSubplotTitle } from '@model/plot';
 import { Scope } from '@type/event';
 import { TraceType } from '@type/grammar';
-import { percentText } from '@util/format';
+import { listSeparator, percentText } from '@util/format';
 import { t } from '@util/i18n';
 
 /**
@@ -1072,7 +1072,7 @@ export class AnnouncePositionCommand extends AnnounceCommand {
     if (this.textService.isTerse() || this.textService.isOff()) {
       const colPercent = cols > 1 ? Math.round((x / (cols - 1)) * 100) : 0;
       const rowPercent = rows > 1 ? Math.round((y / (rows - 1)) * 100) : 0;
-      this.answer(`${percentText(colPercent, 0)}, ${percentText(rowPercent, 0)}`);
+      this.answer(`${percentText(colPercent, 0)}${listSeparator()}${percentText(rowPercent, 0)}`);
     } else {
       this.answer(
         t('text.positionIsColumnRow', { col: colPos, cols, row: rowPos, rows }),
@@ -1417,7 +1417,7 @@ export class AnnouncePositionCommand extends AnnounceCommand {
     if (this.textService.isTerse() || this.textService.isOff()) {
       const colPercent = cols > 1 ? Math.round((x / (cols - 1)) * 100) : 0;
       const rowPercent = rows > 1 ? Math.round((y / (rows - 1)) * 100) : 0;
-      this.answer(`${percentText(colPercent, 0)}, ${percentText(rowPercent, 0)}`);
+      this.answer(`${percentText(colPercent, 0)}${listSeparator()}${percentText(rowPercent, 0)}`);
     } else {
       this.answer(
         t('text.columnRowPosition', { col: colPos, cols, row: rowPos, rows }),

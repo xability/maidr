@@ -1,6 +1,11 @@
+import type { Context } from '@model/context';
+import type { DisplayService } from '@service/display';
+import type { NotificationService } from '@service/notification';
+import type { SettingsService } from '@service/settings';
 import type { NonEmptyTraceState } from '@type/state';
-import { afterEach, describe, expect, test } from '@jest/globals';
+import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { PieTrace } from '@model/pie';
+import { BrailleService } from '@service/braille';
 import { TraceType } from '@type/grammar';
 import { percentText, withPercentSign } from '@util/format';
 import { setLocale, SUPPORTED_LOCALES, t, tIn } from '@util/i18n';
@@ -85,5 +90,46 @@ describe('a template that puts two numbers side by side', () => {
       .toBe('0.5, 2 upper [3, 4]');
     expect(tIn('de', 'text.terseOutliers', { value: '0,5', count: 2, section: 'obere', values: '[3; 4]' }))
       .toBe('0,5; 2 obere [3; 4]');
+  });
+});
+
+describe('braille beside a share written with a no-break space', () => {
+  test('a pie\'s braille row is made from the values, not the share text, in either language', () => {
+    const encode = (): string => {
+      const trace = new PieTrace({
+        id: 'slices',
+        type: TraceType.PIE,
+        axes: { x: { label: 'Fruit' }, y: { label: 'Units' } },
+        data: [{ x: 'Apples', y: 1 }, { x: 'Bananas', y: 7 }, { x: 'Cherries', y: 2 }],
+      });
+      trace.moveToIndex(0, 0);
+      const service = new BrailleService(
+        { moveToIndex: jest.fn() } as unknown as Context,
+        { notify: jest.fn() } as unknown as NotificationService,
+        { toggleFocus: jest.fn() } as unknown as DisplayService,
+        {
+          get: <T>(path: string): T => (path === 'general.brailleDisplayLines' ? 1 : 32) as T,
+          onChange: () => ({ dispose: () => {} }),
+        } as unknown as SettingsService,
+      );
+      let emitted = '';
+      const listener = service.onChange((event) => {
+        emitted = event.value;
+      });
+      service.toggle(trace.state);
+      listener.dispose();
+      service.dispose();
+      return emitted;
+    };
+
+    const english = encode();
+    setLocale('de');
+    const german = encode();
+
+    expect(english).not.toBe('');
+    expect(german).toBe(english);
+    expect(german).not.toContain(' ');
+    // Braille cells (U+2800 to U+28FF) and line breaks only.
+    expect([...german].every(char => char === '\n' || (char.codePointAt(0) ?? 0) >> 8 === 0x28)).toBe(true);
   });
 });
