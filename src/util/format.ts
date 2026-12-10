@@ -103,6 +103,34 @@ function groupThousands(value: number, text: string): string {
   return fraction === undefined ? grouped : `${grouped}.${fraction}`;
 }
 
+/** Language tags `Intl` refused, each warned about once. */
+const refusedTags = new Set<string>();
+
+/**
+ * The language numbers and dates are written in: the one MAIDR speaks, or
+ * English where `Intl` does not accept its tag, which it would otherwise
+ * throw on in the middle of a reading.
+ *
+ * @returns The locale to write in
+ */
+function writingLocale(): string {
+  const locale: string = speakingLocale();
+  if (locale === DEFAULT_LOCALE) {
+    return locale;
+  }
+  if (refusedTags.has(locale)) {
+    return DEFAULT_LOCALE;
+  }
+  try {
+    Intl.getCanonicalLocales(locale);
+    return locale;
+  } catch (error) {
+    refusedTags.add(locale);
+    console.warn(`[FormatUtil] Writing numbers in English: the language tag "${locale}" is not one Intl accepts.`, error);
+    return DEFAULT_LOCALE;
+  }
+}
+
 /**
  * How one language writes a number: whole, and grouped into thousands.
  */
@@ -167,7 +195,7 @@ function writeNumber(value: number, group: boolean): string {
   // `0` for a negative zero, as `String(-0)` writes it; Intl writes `-0`.
   const number = value === 0 ? 0 : value;
   const text = `${number}`;
-  const locale = speakingLocale();
+  const locale = writingLocale();
   if (locale === DEFAULT_LOCALE) {
     return group ? groupThousands(number, text) : text;
   }
@@ -200,7 +228,7 @@ export function numberText(value: number): string {
  * @returns The separator
  */
 function decimalSeparator(): string {
-  const locale = speakingLocale();
+  const locale = writingLocale();
   return locale === DEFAULT_LOCALE ? '.' : writersFor(locale).decimal;
 }
 
@@ -300,8 +328,9 @@ export const defaultLabelFormat: FormatFunction = (value: number | string): stri
  *
  * A fractional number is rounded as {@link defaultLabelFormat} describes.
  * The separators are those of the language MAIDR speaks: `12,345.68` in
- * English, `12.345,68` in German, `12 345,68` in French. A declared format
- * keeps its own, `en-US` unless it names a `locale`.
+ * English, `12.345,68` in German, `12 345,68` in French. A declared `number`,
+ * `currency` or `date` format reads in that language too unless it names a
+ * `locale`.
  *
  * @param value - The value to format
  * @returns String representation of the value
@@ -364,6 +393,18 @@ function asFiniteNumber(value: number | string): number | null {
 }
 
 /**
+ * The locale a `currency`, `number` or `date` format without one reads in:
+ * the language MAIDR speaks, and `en-US` for English, the locale such a
+ * format has always read in.
+ *
+ * @returns A BCP 47 locale
+ */
+function readingLocale(): string {
+  const locale = writingLocale();
+  return locale === DEFAULT_LOCALE ? 'en-US' : locale;
+}
+
+/**
  * Pre-built formatter factories for common formatting patterns.
  *
  * Each returns the value unchanged when it is not the kind of thing the
@@ -376,14 +417,15 @@ export const formatters = {
    *
    * @param currency - ISO 4217 currency code (default: 'USD')
    * @param decimals - Number of decimal places (default: 2)
-   * @param locale - BCP 47 locale string (default: 'en-US')
+   * @param locale - BCP 47 locale string (default: the language MAIDR speaks
+   *   when the value is read, `en-US` for English)
    * @returns Format function that formats numbers as currency
    *
    * @example
    * formatters.currency('USD', 2)(1234.5) // "$1,234.50"
    * formatters.currency('EUR', 0, 'de-DE')(1234) // "1.234 EUR"
    */
-  currency: (currency = 'USD', decimals = 2, locale = 'en-US'): FormatFunction => {
+  currency: (currency = 'USD', decimals = 2, locale?: string): FormatFunction => {
     // One Intl object per axis, not per announced value. The factory runs once
     // per layer and axis, so the options are already fixed; constructing an
     // Intl formatter costs orders of magnitude more than formatting with one,
@@ -394,18 +436,26 @@ export const formatters = {
     // chart got wrong still fails where it always did — at format time, where
     // `wrapFormat` turns it into a fallback — instead of taking the layer's
     // initialisation down with it.
-    let formatter: Intl.NumberFormat | undefined;
+    //
+    // Without a `locale` the language can change while the chart is open,
+    // so there is one per language the reader has used.
+    const built = new Map<string, Intl.NumberFormat>();
     return (value: number | string): string => {
       const num = asFiniteNumber(value);
       if (num === null) {
         return String(value);
       }
-      formatter ??= new Intl.NumberFormat(locale, {
-        style: 'currency',
-        currency,
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals,
-      });
+      const language = locale ?? readingLocale();
+      let formatter = built.get(language);
+      if (formatter === undefined) {
+        formatter = new Intl.NumberFormat(language, {
+          style: 'currency',
+          currency,
+          minimumFractionDigits: decimals,
+          maximumFractionDigits: decimals,
+        });
+        built.set(language, formatter);
+      }
       return formatter.format(num);
     };
   },
@@ -436,22 +486,35 @@ export const formatters = {
    * zone, or in the `timeZone` the options name. A date written without a time
    * of day, such as `'2023-01-15'`, is read as that day in every zone.
    *
+   * Without a `locale`, a date reads in the language MAIDR speaks at the time
+   * it is read: `Jan 15` in English (`en-US`), `15. Jan.` in German.
+   *
    * @param options - Intl.DateTimeFormat options
-   * @param locale - BCP 47 locale string (default: 'en-US')
+   * @param locale - BCP 47 locale string (default: the language MAIDR speaks)
    * @returns Format function that formats values as dates
    *
    * @example
    * formatters.date({ month: 'short', day: 'numeric' })('2023-01-15') // "Jan 15"
    * formatters.date({ year: 'numeric', month: 'long', timeZone: 'UTC' })(1704067200000) // "January 2024"
    */
-  date: (options?: Intl.DateTimeFormatOptions, locale = 'en-US'): FormatFunction => {
-    // See `currency`: one Intl object per axis, built on first use.
-    let formatter: Intl.DateTimeFormat | undefined;
+  date: (options?: Intl.DateTimeFormatOptions, locale?: string): FormatFunction => {
+    // See `currency`: one Intl object per axis and language, built on first
+    // use. Without a `locale` the language can change while the chart is
+    // open, so there may be one per language the reader has used.
+    const built = new Map<string, Intl.DateTimeFormat>();
     // JavaScript parses a date without a time of day as that day's midnight
     // in UTC. In the reader's own zone, that midnight falls on the day before
     // anywhere west of Greenwich, so "2023-01-15" was read "Jan 14" in
     // Chicago. Read in UTC, it is the day it names, whatever the zone.
-    let calendar: Intl.DateTimeFormat | undefined;
+    const formatterFor = (language: string, calendarDay: boolean): Intl.DateTimeFormat => {
+      const key = `${calendarDay ? 'day' : 'instant'} ${language}`;
+      let formatter = built.get(key);
+      if (formatter === undefined) {
+        formatter = new Intl.DateTimeFormat(language, calendarDay ? { ...options, timeZone: 'UTC' } : options);
+        built.set(key, formatter);
+      }
+      return formatter;
+    };
     return (value: number | string): string => {
       // `Intl.DateTimeFormat.format` *throws* a RangeError on an invalid
       // date rather than returning a NaN-ish string, and nothing between
@@ -461,12 +524,8 @@ export const formatters = {
       if (Number.isNaN(date.getTime())) {
         return String(value);
       }
-      if (typeof value === 'string' && DATE_ONLY.test(value)) {
-        calendar ??= new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' });
-        return calendar.format(date);
-      }
-      formatter ??= new Intl.DateTimeFormat(locale, options);
-      return formatter.format(date);
+      const calendarDay = typeof value === 'string' && DATE_ONLY.test(value);
+      return formatterFor(locale ?? readingLocale(), calendarDay).format(date);
     };
   },
 
@@ -474,25 +533,31 @@ export const formatters = {
    * Creates a number formatter with optional decimal places and grouping.
    *
    * @param decimals - Number of decimal places (default: 0)
-   * @param locale - BCP 47 locale string (default: 'en-US')
+   * @param locale - BCP 47 locale string (default: the language MAIDR speaks
+   *   when the value is read, `en-US` for English)
    * @returns Format function that formats numbers with grouping
    *
    * @example
    * formatters.number(2)(1234567.89) // "1,234,567.89"
    * formatters.number(0, 'de-DE')(1234567) // "1.234.567"
    */
-  number: (decimals = 0, locale = 'en-US'): FormatFunction => {
-    // See `currency`: one Intl object per axis, built on first use.
-    let formatter: Intl.NumberFormat | undefined;
+  number: (decimals = 0, locale?: string): FormatFunction => {
+    // See `currency`: one Intl object per axis and language, built on first use.
+    const built = new Map<string, Intl.NumberFormat>();
     return (value: number | string): string => {
       const num = asFiniteNumber(value);
       if (num === null) {
         return String(value);
       }
-      formatter ??= new Intl.NumberFormat(locale, {
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals,
-      });
+      const language = locale ?? readingLocale();
+      let formatter = built.get(language);
+      if (formatter === undefined) {
+        formatter = new Intl.NumberFormat(language, {
+          minimumFractionDigits: decimals,
+          maximumFractionDigits: decimals,
+        });
+        built.set(language, formatter);
+      }
       return formatter.format(num);
     };
   },
@@ -590,15 +655,15 @@ export abstract class FormatUtil {
 
     switch (type as FormatType) {
       case 'currency':
-        return formatters.currency(currency ?? 'USD', decimals ?? TYPE_DECIMALS.currency, locale ?? 'en-US');
+        return formatters.currency(currency ?? 'USD', decimals ?? TYPE_DECIMALS.currency, locale);
       case 'percent':
         return formatters.percent(decimals ?? TYPE_DECIMALS.percent);
       case 'fixed':
         return formatters.fixed(decimals ?? TYPE_DECIMALS.fixed);
       case 'number':
-        return formatters.number(decimals ?? TYPE_DECIMALS.number, locale ?? 'en-US');
+        return formatters.number(decimals ?? TYPE_DECIMALS.number, locale);
       case 'date':
-        return formatters.date(dateOptions, locale ?? 'en-US');
+        return formatters.date(dateOptions, locale);
       case 'scientific':
         return formatters.scientific(decimals ?? TYPE_DECIMALS.scientific);
       default:

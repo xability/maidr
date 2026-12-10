@@ -226,7 +226,8 @@ describe('bins of dates', () => {
     expect(read(bars, new SegmentedTrace(bars), [[0, 1]])[0]).toMatch(/^Score is 10:00\sAM through 12:00\sPM, /);
     expect(read(grid, new Heatmap(grid), [[0, 0]])[0]).toMatch(/^When is 8:00\sAM through 10:00\sAM, /);
     setLocale('de');
-    expect(read(grid, new Heatmap(grid), [[0, 0]], true)[0]).toMatch(/^8:00\sAM bis 10:00\sAM, /);
+    // In German, as a date format that names no locale reads (#1875).
+    expect(read(grid, new Heatmap(grid), [[0, 0]], true)[0]).toMatch(/^8:00 bis 10:00, /);
   });
 
   test('read in the reader\'s own zone where the axis names none', () => {

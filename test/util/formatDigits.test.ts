@@ -1,5 +1,5 @@
 import { describe, expect, jest, test } from '@jest/globals';
-import { defaultFormat, fixedText, listSeparator, numberText } from '@util/format';
+import { defaultFormat, fixedText, FormatUtil, listSeparator, numberText } from '@util/format';
 
 /**
  * The language the number writers are asked for. MAIDR ships no pack for a
@@ -31,5 +31,31 @@ describe('a language that writes its own digits by default', () => {
 
     expect(defaultFormat(12345.5)).toBe('12.345,5');
     expect(listSeparator()).toBe('; ');
+  });
+});
+
+describe('a language tag Intl does not take', () => {
+  test('a malformed tag writes English and warns once, rather than throwing', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockLocale = 'de_DE!!';
+
+    const read = [
+      defaultFormat(12345.5),
+      fixedText(12.5, 1),
+      listSeparator(),
+      FormatUtil.resolveFormat({ type: 'number', decimals: 1 })(12345.5),
+      FormatUtil.resolveFormat({ type: 'date', dateOptions: { month: 'short', day: 'numeric', timeZone: 'UTC' } })(Date.UTC(2024, 0, 1)),
+    ];
+
+    expect(read).toEqual(['12,345.5', '12.5', ', ', '12,345.5', 'Jan 1']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  test('a well-formed tag Intl has no data for writes as Intl falls back', () => {
+    mockLocale = 'xx';
+
+    expect(() => defaultFormat(12345.5)).not.toThrow();
+    expect(defaultFormat(0.5)).toMatch(/^0[.,]5$/);
   });
 });

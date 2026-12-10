@@ -82,7 +82,11 @@ export interface AxisFormat {
   /**
    * BCP 47 locale string for locale-aware formatters.
    * Used with: currency, number, date
-   * @default 'en-US'
+   *
+   * A format without one reads in the language MAIDR speaks to the reader,
+   * `'en-US'` for English. Name a locale to read the axis in that one
+   * whatever the reader's language.
+   * @default the language MAIDR speaks, `'en-US'` for English
    */
   locale?: string;
 

@@ -152,12 +152,13 @@ describe('an axis read through the formatter service', () => {
     expect(service().formatValue([0.5, 12345.678], 'bars', 'y')).toEqual(['0,5', '12.345,68']);
   });
 
-  test('a declared format keeps its own separators', () => {
+  test('a declared format keeps the locale it names', () => {
     setLocale('de');
     const declared = service({ y: { label: 'Value', format: { type: 'number', decimals: 1 } } });
     const english = service({ y: { label: 'Value', format: { type: 'number', decimals: 1, locale: 'en-US' } } });
 
-    expect(declared.formatSingleValue(12345.678, 'bars', 'y')).toBe('12,345.7');
+    // Without a locale it reads in the reader's language too (#1875).
+    expect(declared.formatSingleValue(12345.678, 'bars', 'y')).toBe('12.345,7');
     expect(english.formatSingleValue(12345.678, 'bars', 'y')).toBe('12,345.7');
   });
 });
