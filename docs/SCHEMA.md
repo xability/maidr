@@ -1103,8 +1103,10 @@ The data property is defined as a list of objects where each object is a record 
    // The reader enters on the median, walks x with left and right, and steps
    // from quantile to quantile with up and down; every quantile is pitched
    // against the whole band's range. Each point announces the median and the
-   // band around it ("Middle 68% is -0.31 to 0.35"), and the description says
-   // where the band nearest one standard deviation is widest and narrowest,
+   // band around it ("Middle 68% is -0.31 to 0.35"). On the median that band
+   // is the one-sigma band (68.27%, within 1 point) when there is one, and
+   // otherwise the innermost band; the description says where that band is
+   // widest and narrowest,
    // and where it widens and narrows most. `axes.x` labels the position,
    // `axes.y` the value; `selectors` is one polygon per band, outermost first,
    // and optionally the median's line (see "Selectors").
