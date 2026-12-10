@@ -106,6 +106,16 @@ const untransformedLayers = new WeakSet<MaidrLayer>();
 const unappliedFilters = new Set<true>();
 
 /**
+ * The temporal fields of the chart being converted whose dates are drawn on
+ * the day before the one written (see {@link noteDatesDrawnEarly}), each with
+ * its first instant.
+ */
+const datesDrawnEarly = new Map<string, number>();
+
+/** The specs already warned about dates drawn on the day before, so a chart read again is not. */
+const warnedDatesDrawnEarly = new WeakSet<object>();
+
+/**
  * Convert a Vega-Lite spec (and optionally its compiled Vega view) into a
  * MAIDR-compatible schema.
  *
@@ -123,16 +133,22 @@ export function vegaLiteToMaidr(
   // throws partway, or one run inside another, keeps none of another's.
   const outer = [...uncalculatedFields];
   const outerFilters = unappliedFilters.size > 0;
+  const outerDates = [...datesDrawnEarly];
   uncalculatedFields.clear();
   unappliedFilters.clear();
+  datesDrawnEarly.clear();
   try {
-    return convertSpec(spec, view, options);
+    const maidr = convertSpec(spec, view, options);
+    warnDatesDrawnEarly(spec);
+    return maidr;
   } finally {
     uncalculatedFields.clear();
     outer.forEach(field => uncalculatedFields.add(field));
     unappliedFilters.clear();
     if (outerFilters)
       unappliedFilters.add(true);
+    datesDrawnEarly.clear();
+    outerDates.forEach(([field, instant]) => datesDrawnEarly.set(field, instant));
   }
 }
 
@@ -2281,6 +2297,104 @@ function withParsedDates(
     }
     return next;
   });
+}
+
+/** A day in milliseconds. */
+const DAY_MS = 86_400_000;
+
+/**
+ * Note each temporal field of a layer whose dates are drawn on the day
+ * before the one written (#1751).
+ *
+ * Vega-Lite reads a date written without a time (`"2024-01-15"`) as
+ * midnight UTC and draws it in the reader's zone, so west of Greenwich the
+ * axis, and the announcement, say the evening before. That is what the
+ * chart draws, and it is read as drawn; the author is told, since the day
+ * the reader hears is not the one written. A field is noted when every one
+ * of its values is an instant at midnight UTC, the axis is drawn in the
+ * reader's zone (no `utc` scale or `utc…` time unit), and the reader's zone
+ * puts one of them on another day. East of Greenwich, as in Asia/Kolkata,
+ * midnight UTC falls on the day written, and nothing is noted.
+ *
+ * An aggregate's rows keep only a time unit's column, so where no row
+ * carries the field its inline values are looked at instead.
+ *
+ * @param rows - The layer's rows, with its ISO dates parsed
+ * @param encoding - The layer's encoding, as the spec declares it
+ * @param data - The layer's `data`
+ */
+function noteDatesDrawnEarly(rows: Record<string, unknown>[], encoding: VegaLiteEncoding, data: unknown): void {
+  for (const key of ['x', 'y'] as const) {
+    const format = temporalFormat(encoding[key]);
+    if (format === undefined || format.dateOptions?.timeZone === 'UTC')
+      continue;
+    // `x2` and `y2` are drawn on the axis of the channel whose far end they are.
+    for (const field of [encoding[key]?.field, encoding[`${key}2`]?.field]) {
+      if (typeof field !== 'string' || datesDrawnEarly.has(field))
+        continue;
+      const instants = writtenInstants(rows, field, encoding, data);
+      const drawnEarly = instants !== null && instants.some((instant) => {
+        const drawn = new Date(instant);
+        return drawn.getDate() !== drawn.getUTCDate();
+      });
+      if (drawnEarly)
+        datesDrawnEarly.set(field, instants[0]);
+    }
+  }
+}
+
+/**
+ * A temporal field's values as instants, or `null` when there is none or one
+ * is not an instant at midnight UTC.
+ *
+ * @param rows - The layer's rows, with its ISO dates parsed
+ * @param field - The field
+ * @param encoding - The layer's encoding
+ * @param data - The layer's `data`, for its inline values
+ * @returns The instants, or `null`
+ */
+function writtenInstants(
+  rows: Record<string, unknown>[],
+  field: string,
+  encoding: VegaLiteEncoding,
+  data: unknown,
+): number[] | null {
+  let values = rows.map(row => row[field]).filter(value => value != null);
+  if (values.length === 0) {
+    const inline = (data as { values?: unknown } | null | undefined)?.values;
+    const written = Array.isArray(inline)
+      ? inline.filter((row): row is Record<string, unknown> => row !== null && typeof row === 'object')
+      : [];
+    values = withParsedDates(written, encoding, data).map(row => row[field]).filter(value => value != null);
+  }
+  const instants = values.map(parsedInstant);
+  if (instants.length === 0 || instants.some(instant => instant === null || instant % DAY_MS !== 0))
+    return null;
+  return instants as number[];
+}
+
+/**
+ * Say once for a chart which temporal fields are drawn, and announced, on
+ * the day before the one written (see {@link noteDatesDrawnEarly}), and the
+ * two ways to keep the day. A chart read again after a redraw is not warned
+ * about again.
+ *
+ * @param spec - The chart's spec
+ */
+function warnDatesDrawnEarly(spec: VegaLiteSpec): void {
+  if (datesDrawnEarly.size === 0 || warnedDatesDrawnEarly.has(spec))
+    return;
+  warnedDatesDrawnEarly.add(spec);
+  const [field, instant] = [...datesDrawnEarly][0];
+  const fields = [...datesDrawnEarly.keys()].map(name => `"${name}"`).join(', ');
+  const written = new Date(instant).toISOString().slice(0, 10);
+  const drawn = new Date(instant).toLocaleDateString('en-US');
+  console.warn(
+    `[maidr/vegalite] The dates of ${fields} have no time, so Vega-Lite reads them as midnight UTC and draws `
+    + `them in the reader's time zone, on the day before: "${written}" in "${field}" is drawn, and announced, `
+    + `as ${drawn}. To keep the day, write the time as well ("${written}T00:00:00") or use a utc scale `
+    + '(scale: { type: \'utc\' }). See docs/vegalite.md, "Dates and times".',
+  );
 }
 
 /** A value Vega has parsed as a time, as epoch milliseconds, or `null`. */
@@ -6220,6 +6334,8 @@ function convertLayerSpec(
     // fall through to the guessing rather than being read as zeros.
     sceneUnits && { units: sceneUnits, requiredFields: requiredFields ?? columnsReadAsIs(encoding) },
   ), encoding, spec.data), encoding);
+  if (!unread)
+    noteDatesDrawnEarly(resolved.rows, encoding, spec.data);
   const rows = filter ? resolved.rows.filter(filter) : resolved.rows;
   // A filter that leaves the layer no row draws nothing, and the layer is
   // left out beside layers that draw, as with a view (#1811).
