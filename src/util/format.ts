@@ -103,19 +103,21 @@ function groupThousands(value: number, text: string): string {
   return fraction === undefined ? grouped : `${grouped}.${fraction}`;
 }
 
+/** Language tags `Intl` accepted. */
+const acceptedTags = new Set<string>();
+
 /** Language tags `Intl` refused, each warned about once. */
 const refusedTags = new Set<string>();
 
 /**
- * The language numbers and dates are written in: the one MAIDR speaks, or
- * English where `Intl` does not accept its tag, which it would otherwise
- * throw on in the middle of a reading.
+ * A language tag to write in, or English where `Intl` does not accept it,
+ * which it would otherwise throw on in the middle of a reading.
  *
- * @returns The locale to write in
+ * @param locale - A language tag
+ * @returns The tag, or {@link DEFAULT_LOCALE}
  */
-function writingLocale(): string {
-  const locale: string = speakingLocale();
-  if (locale === DEFAULT_LOCALE) {
+function acceptedLocale(locale: string): string {
+  if (locale === DEFAULT_LOCALE || acceptedTags.has(locale)) {
     return locale;
   }
   if (refusedTags.has(locale)) {
@@ -123,12 +125,23 @@ function writingLocale(): string {
   }
   try {
     Intl.getCanonicalLocales(locale);
+    acceptedTags.add(locale);
     return locale;
   } catch (error) {
     refusedTags.add(locale);
     console.warn(`[FormatUtil] Writing numbers in English: the language tag "${locale}" is not one Intl accepts.`, error);
     return DEFAULT_LOCALE;
   }
+}
+
+/**
+ * The language numbers and dates are written in: the one MAIDR speaks, or
+ * English where `Intl` does not accept its tag.
+ *
+ * @returns The locale to write in
+ */
+function writingLocale(): string {
+  return acceptedLocale(speakingLocale());
 }
 
 /**
@@ -228,8 +241,30 @@ export function numberText(value: number): string {
  * @returns The separator
  */
 function decimalSeparator(): string {
-  const locale = writingLocale();
+  return decimalSeparatorIn(writingLocale());
+}
+
+/**
+ * The decimal separator of a language.
+ *
+ * @param locale - A tag {@link acceptedLocale} returned
+ * @returns The separator
+ */
+function decimalSeparatorIn(locale: string): string {
   return locale === DEFAULT_LOCALE ? '.' : writersFor(locale).decimal;
+}
+
+/**
+ * A number as `toFixed` or `toExponential` wrote it, with a language's
+ * decimal separator in place of the point.
+ *
+ * @param text - The number, written with `.` for decimals
+ * @param locale - A tag {@link acceptedLocale} returned
+ * @returns The number as it is read
+ */
+function withDecimalSeparator(text: string, locale: string): string {
+  const decimal = decimalSeparatorIn(locale);
+  return decimal === '.' ? text : text.replace('.', decimal);
 }
 
 /**
@@ -244,9 +279,7 @@ function decimalSeparator(): string {
  * @returns The number as it is read
  */
 export function fixedText(value: number, decimals: number): string {
-  const text = value.toFixed(decimals);
-  const decimal = decimalSeparator();
-  return decimal === '.' ? text : text.replace('.', decimal);
+  return withDecimalSeparator(value.toFixed(decimals), writingLocale());
 }
 
 /** What a language writes before and after the number of a percentage. */
@@ -297,12 +330,34 @@ export function percentText(percent: number, decimals: number): string {
  * @returns The percentage as it is read
  */
 export function withPercentSign(number: string): string {
-  const locale = writingLocale();
+  return withPercentSignIn(number, writingLocale());
+}
+
+/**
+ * A number already written out, made a percentage as a language writes one.
+ *
+ * @param number - The number of the percentage, as it is read
+ * @param locale - A tag {@link acceptedLocale} returned
+ * @returns The percentage as it is read
+ */
+function withPercentSignIn(number: string, locale: string): string {
   if (locale === DEFAULT_LOCALE) {
     return `${number}%`;
   }
   const [before, after] = percentAffixesFor(locale);
   return `${before}${number}${after}`;
+}
+
+/**
+ * The language a `percent`, `fixed` or `scientific` format writes in: the
+ * `locale` it names, or else the language MAIDR speaks when the value is
+ * read. A tag `Intl` refuses writes English.
+ *
+ * @param locale - The locale the format names, if any
+ * @returns The locale to write in
+ */
+function declaredLocale(locale: string | undefined): string {
+  return locale === undefined ? writingLocale() : acceptedLocale(locale);
 }
 
 /**
@@ -384,9 +439,8 @@ export const defaultLabelFormat: FormatFunction = (value: number | string): stri
  *
  * A fractional number is rounded as {@link defaultLabelFormat} describes.
  * The separators are those of the language MAIDR speaks: `12,345.68` in
- * English, `12.345,68` in German, `12 345,68` in French. A declared `number`,
- * `currency` or `date` format reads in that language too unless it names a
- * `locale`.
+ * English, `12.345,68` in German, `12 345,68` in French. A declared format
+ * reads in that language too unless it names a `locale`.
  *
  * @param value - The value to format
  * @returns String representation of the value
@@ -519,20 +573,26 @@ export const formatters = {
   /**
    * Creates a percentage formatter.
    *
+   * The number is rounded with `toFixed`, and written with the decimal
+   * separator and percent sign of the `locale`, or of the language MAIDR
+   * speaks when the value is read: `15.6%` in English, `15,6 %` in German.
+   *
    * @param decimals - Number of decimal places (default: 1)
+   * @param locale - BCP 47 locale string (default: the language MAIDR speaks)
    * @returns Format function that formats numbers as percentages
    *
    * @example
    * formatters.percent(1)(0.156) // "15.6%"
    * formatters.percent(0)(0.75) // "75%"
    */
-  percent: (decimals = 1): FormatFunction =>
+  percent: (decimals = 1, locale?: string): FormatFunction =>
     (value: number | string): string => {
       const num = asFiniteNumber(value);
       if (num === null) {
         return String(value);
       }
-      return `${(num * 100).toFixed(decimals)}%`;
+      const language = declaredLocale(locale);
+      return withPercentSignIn(withDecimalSeparator((num * 100).toFixed(decimals), language), language);
     },
 
   /**
@@ -621,39 +681,49 @@ export const formatters = {
   /**
    * Creates a scientific notation formatter.
    *
+   * The mantissa is written with the decimal separator of the `locale`, or of
+   * the language MAIDR speaks when the value is read: `1.23e+6` in English,
+   * `1,23e+6` in German.
+   *
    * @param decimals - Number of decimal places in mantissa (default: 2)
+   * @param locale - BCP 47 locale string (default: the language MAIDR speaks)
    * @returns Format function that formats numbers in scientific notation
    *
    * @example
    * formatters.scientific(2)(1234567) // "1.23e+6"
    * formatters.scientific(3)(0.000123) // "1.230e-4"
    */
-  scientific: (decimals = 2): FormatFunction =>
+  scientific: (decimals = 2, locale?: string): FormatFunction =>
     (value: number | string): string => {
       const num = asFiniteNumber(value);
       if (num === null) {
         return String(value);
       }
-      return num.toExponential(decimals);
+      return withDecimalSeparator(num.toExponential(decimals), declaredLocale(locale));
     },
 
   /**
    * Creates a fixed decimal places formatter.
    *
+   * Written with the decimal separator of the `locale`, or of the language
+   * MAIDR speaks when the value is read: `3.14` in English, `3,14` in German.
+   * Not grouped into thousands.
+   *
    * @param decimals - Number of decimal places (default: 2)
+   * @param locale - BCP 47 locale string (default: the language MAIDR speaks)
    * @returns Format function that formats numbers with fixed decimals
    *
    * @example
    * formatters.fixed(2)(3.14159) // "3.14"
    * formatters.fixed(0)(3.7) // "4"
    */
-  fixed: (decimals = 2): FormatFunction =>
+  fixed: (decimals = 2, locale?: string): FormatFunction =>
     (value: number | string): string => {
       const num = asFiniteNumber(value);
       if (num === null) {
         return String(value);
       }
-      return num.toFixed(decimals);
+      return withDecimalSeparator(num.toFixed(decimals), declaredLocale(locale));
     },
 };
 
@@ -713,15 +783,15 @@ export abstract class FormatUtil {
       case 'currency':
         return formatters.currency(currency ?? 'USD', decimals ?? TYPE_DECIMALS.currency, locale);
       case 'percent':
-        return formatters.percent(decimals ?? TYPE_DECIMALS.percent);
+        return formatters.percent(decimals ?? TYPE_DECIMALS.percent, locale);
       case 'fixed':
-        return formatters.fixed(decimals ?? TYPE_DECIMALS.fixed);
+        return formatters.fixed(decimals ?? TYPE_DECIMALS.fixed, locale);
       case 'number':
         return formatters.number(decimals ?? TYPE_DECIMALS.number, locale);
       case 'date':
         return formatters.date(dateOptions, locale);
       case 'scientific':
-        return formatters.scientific(decimals ?? TYPE_DECIMALS.scientific);
+        return formatters.scientific(decimals ?? TYPE_DECIMALS.scientific, locale);
       default:
         return defaultFormat;
     }

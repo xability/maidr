@@ -1,5 +1,5 @@
 import type { AxisFormat, MaidrLayer } from '@type/grammar';
-import { afterEach, describe, expect, test } from '@jest/globals';
+import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { FormatterService } from '@service/formatter';
 import { TraceType } from '@type/grammar';
 import { formatters, FormatUtil } from '@util/format';
@@ -141,5 +141,57 @@ describe('a number or currency format without a locale', () => {
 
     expect(read({ type: 'number', decimals: 1, locale: 'en-US' }, 12345.678)).toBe('12,345.7');
     expect(read({ type: 'currency', currency: 'USD', locale: 'en-US' }, 1234.5)).toBe('$1,234.50');
+  });
+});
+
+describe('a percent, fixed or scientific format without a locale (#1891)', () => {
+  const VALUES = [0.5, 12345.678, -0.0123];
+
+  test('reads in English as it always has', () => {
+    expect(VALUES.map(value => read({ type: 'percent', decimals: 1 }, value))).toEqual(['50.0%', '1234567.8%', '-1.2%']);
+    expect(VALUES.map(value => read({ type: 'fixed', decimals: 2 }, value))).toEqual(['0.50', '12345.68', '-0.01']);
+    expect(VALUES.map(value => read({ type: 'scientific', decimals: 2 }, value))).toEqual(['5.00e-1', '1.23e+4', '-1.23e-2']);
+  });
+
+  test('reads with the German decimal comma and percent sign when MAIDR speaks German', () => {
+    setLocale('de');
+
+    expect(VALUES.map(value => read({ type: 'percent', decimals: 1 }, value))).toEqual(['50,0 %', '1234567,8 %', '-1,2 %']);
+    expect(VALUES.map(value => read({ type: 'fixed', decimals: 2 }, value))).toEqual(['0,50', '12345,68', '-0,01']);
+    expect(VALUES.map(value => read({ type: 'scientific', decimals: 2 }, value))).toEqual(['5,00e-1', '1,23e+4', '-1,23e-2']);
+  });
+
+  test('follows a change of language on a formatter already built', () => {
+    const percent = formatters.percent(1);
+
+    expect(percent(0.125)).toBe('12.5%');
+    setLocale('de');
+    expect(percent(0.125)).toBe('12,5 %');
+    setLocale('en');
+    expect(percent(0.125)).toBe('12.5%');
+  });
+
+  test('keeps a locale it names, whatever language MAIDR speaks', () => {
+    setLocale('de');
+    expect(read({ type: 'percent', decimals: 1, locale: 'en-US' }, 0.125)).toBe('12.5%');
+    expect(read({ type: 'fixed', decimals: 2, locale: 'en-US' }, 0.5)).toBe('0.50');
+    expect(read({ type: 'scientific', decimals: 2, locale: 'en-US' }, 12345.678)).toBe('1.23e+4');
+    setLocale('en');
+    expect(read({ type: 'percent', decimals: 1, locale: 'fr-FR' }, 0.125)).toBe('12,5 %');
+    expect(read({ type: 'fixed', decimals: 2, locale: 'de-DE' }, 0.5)).toBe('0,50');
+  });
+
+  test('a named locale Intl refuses reads in English, as the format did before', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect(read({ type: 'percent', decimals: 1, locale: 'en_US!!' }, 0.125)).toBe('12.5%');
+    expect(read({ type: 'fixed', decimals: 2, locale: 'en_US!!' }, 0.5)).toBe('0.50');
+    warn.mockRestore();
+  });
+
+  test('a value that is not a number reads as itself', () => {
+    setLocale('de');
+
+    expect(read({ type: 'percent', decimals: 1 }, 'Cherries')).toBe('Cherries');
   });
 });
