@@ -63,10 +63,33 @@ describe('vega-lite dates drawn on the day before the one written', () => {
     if (DRAWN_EARLY) {
       const [text] = dateWarnings();
       expect(text).toContain('"t"');
-      expect(text).toContain('"2024-01-15" in "t" is drawn, and announced, as 1/14/2024');
+      expect(text).toContain('all fall at exactly midnight UTC');
+      expect(text).toContain('2024-01-15 in "t" is drawn, and announced, as 1/14/2024');
       expect(text).toContain('"2024-01-15T00:00:00"');
       expect(text).toContain('scale: { type: \'utc\' }');
     }
+  });
+
+  it('says so once for a field that two layers of a chart read', () => {
+    vegaLiteToMaidr({
+      data: { values: WRITTEN.map((t, i) => ({ t, v: i + 1 })) },
+      encoding: {
+        x: { field: 't', type: 'temporal' },
+        y: { field: 'v', type: 'quantitative' },
+      },
+      layer: [{ mark: 'line' }, { mark: 'point' }],
+    } as VegaLiteSpec);
+
+    expect(dateWarnings()).toHaveLength(DRAWN_EARLY ? 1 : 0);
+    if (DRAWN_EARLY)
+      expect(dateWarnings()[0]).toContain('The dates of "t" all fall');
+  });
+
+  it('says so for instants given at midnight UTC, as a written zone or as milliseconds', () => {
+    vegaLiteToMaidr(spec(WRITTEN.map(day => `${day}T00:00:00Z`)));
+    vegaLiteToMaidr(spec(WRITTEN.map(day => Date.parse(day))));
+
+    expect(dateWarnings()).toHaveLength(DRAWN_EARLY ? 2 : 0);
   });
 
   it('says so once for a chart read again after a redraw, and again for another chart', () => {

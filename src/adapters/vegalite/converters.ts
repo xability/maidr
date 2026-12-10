@@ -2390,10 +2390,11 @@ function warnDatesDrawnEarly(spec: VegaLiteSpec): void {
   const written = new Date(instant).toISOString().slice(0, 10);
   const drawn = new Date(instant).toLocaleDateString('en-US');
   console.warn(
-    `[maidr/vegalite] The dates of ${fields} have no time, so Vega-Lite reads them as midnight UTC and draws `
-    + `them in the reader's time zone, on the day before: "${written}" in "${field}" is drawn, and announced, `
-    + `as ${drawn}. To keep the day, write the time as well ("${written}T00:00:00") or use a utc scale `
-    + '(scale: { type: \'utc\' }). See docs/vegalite.md, "Dates and times".',
+    `[maidr/vegalite] The dates of ${fields} all fall at exactly midnight UTC, as a date written without a time `
+    + `("${written}") does, so in this time zone they are drawn and read on the day before: ${written} in `
+    + `"${field}" is drawn, and announced, as ${drawn}. To keep the day, write each date with a local time and `
+    + `no zone ("${written}T00:00:00") or use a utc scale (scale: { type: 'utc' }). See docs/vegalite.md, `
+    + '"Dates and times".',
   );
 }
 
