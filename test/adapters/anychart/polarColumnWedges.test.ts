@@ -188,6 +188,18 @@ describe('bindAnyChart (polar column wedges)', () => {
     cleanUp(container);
   });
 
+  it('stamps the same wedges again, without a warning, when bound twice', () => {
+    const { container, wedges } = renderPolar('polar-column-twice');
+    const chart = radialChart('polar', [series('column', ROWS)], container);
+
+    bindAnyChart(chart);
+    bindAnyChart(chart);
+
+    expect(spokes(wedges)).toEqual(['0-0', '0-1', '0-2', '0-3']);
+    expect(warn).not.toHaveBeenCalled();
+    cleanUp(container);
+  });
+
   it('does not stamp the grid rings or the background', () => {
     const { container } = renderPolar('polar-column-grid');
     const chart = radialChart('polar', [series('column', ROWS)], container);

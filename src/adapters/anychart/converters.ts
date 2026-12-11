@@ -4243,9 +4243,9 @@ function stampPolarWedges(
     return;
   }
 
-  const candidates = ownFilledDataPaths(wedgeLayer).filter(path =>
-    // Idempotency — skip wedges stamped on a prior bind.
-    !path.hasAttribute(RADAR_ATTR) && isCurvedPath(path));
+  // Every wedge is (re)stamped, so a second bind of the same chart finds the
+  // wedges a first bind stamped and stamps them again in the same order.
+  const candidates = ownFilledDataPaths(wedgeLayer).filter(isCurvedPath);
 
   if (candidates.length !== spokeCount) {
     console.warn(
