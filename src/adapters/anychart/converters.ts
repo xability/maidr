@@ -7220,7 +7220,7 @@ const AXIS_FALLBACKS_BY_TYPE: Partial<
  * stampers find their marks, so on 7.14.4 those charts are read and navigated
  * but nothing is outlined. It also names chart and series types in camel case
  * (`heatMap`, `tagCloud`, `rangeColumn`) where 8.0 onwards uses hyphens, so a
- * range series is not read and a tag cloud is read as a heat map. Bar, line,
+ * range series and a tag cloud are not read. Bar, line,
  * scatter, box, area and stick charts read and highlight there as on 8.x.
  * 8.0.0 matched 8.13.0 and 9.0.0 on every one of those charts.
  */
@@ -7258,8 +7258,8 @@ function warnIfAnyChartTooOld(): void {
     `[maidr/anychart] AnyChart ${version} is older than ${MIN_ANYCHART_MAJOR}.0, `
     + 'the first version this adapter supports. On AnyChart 7 heat maps, pies, '
     + 'candlesticks, funnels, radars, waterfalls and marimekkos are read but not '
-    + 'highlighted, range series are not read, and a tag cloud is read as a heat '
-    + `map. Load AnyChart ${MIN_ANYCHART_MAJOR}.0 or later.`,
+    + 'highlighted, and range series and tag clouds are not read. Load AnyChart '
+    + `${MIN_ANYCHART_MAJOR}.0 or later.`,
   );
 }
 
@@ -7505,12 +7505,20 @@ function buildSubplot(
     return finalize([layer]);
   }
 
-  // Defensive fallback: if getType is unavailable but getSeriesCount throws
-  // (heatmap-like single-dataset chart), route to the heatmap path anyway.
+  // A chart with no series API that none of the checks above recognised. Only
+  // a heat map, named in another casing than the check at the top matches,
+  // goes to the heat-map builder from here. Everything else used to go there
+  // too: measured on AnyChart 8.0.0, 8.13.0 and 9.0.0, a venn diagram, a
+  // circular and a linear gauge, a bullet and a sparkline each bound as a
+  // heat map of one row, as AnyChart 7.14.4's tag cloud (`tagCloud`) did.
   let seriesCount = 0;
   try {
     seriesCount = chart.getSeriesCount();
   } catch {
+    if (!chartType?.toLowerCase().includes('heat')) {
+      warnUnsupportedChartType(chartType);
+      return null;
+    }
     const userHeatmapSelector = (options?.selectors?.[0] ?? undefined) as
       | string
       | string[]
@@ -7518,9 +7526,6 @@ function buildSubplot(
     const layer = buildHeatmapLayerFromChart(chart, userHeatmapSelector, panel);
     if (!layer)
       return null;
-    // Attach axis labels just like the primary heatmap path above, so
-    // production heatmaps that reach this fallback (getType() unavailable)
-    // still expose their axis titles.
     attachAxes(layer);
     return finalize([layer]);
   }
@@ -7741,6 +7746,22 @@ function buildSubplot(
     return null;
 
   return finalize(layers);
+}
+
+/**
+ * Say that a chart is not read because the adapter does not know its type.
+ *
+ * @param chartType - What the chart's `getType()` returned, if anything
+ */
+function warnUnsupportedChartType(chartType: string | undefined): void {
+  const named = chartType === undefined
+    ? 'that does not name its type'
+    : `type "${chartType}"`;
+  console.warn(
+    `[maidr/anychart] Unsupported AnyChart chart ${named}: it has no series `
+    + 'and is not one of the single-dataset charts this adapter reads. '
+    + 'The chart is not bound.',
+  );
 }
 
 // ---------------------------------------------------------------------------
