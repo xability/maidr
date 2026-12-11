@@ -3,7 +3,6 @@ import type { FormatterService } from '@service/formatter';
 import type { GoToExtremaService } from '@service/goToExtrema';
 import type { AppStore } from '@state/store';
 import type { ExtremaTarget } from '@type/extrema';
-import type { TraceType } from '@type/grammar';
 import type { XValue } from '@type/navigation';
 import type { AxisType, TraceState } from '@type/state';
 import { createSlice } from '@reduxjs/toolkit';
@@ -140,8 +139,8 @@ export class GoToExtremaViewModel extends AbstractViewModel<GoToExtremaState> {
       state.text.mainAxis ?? 'x',
     );
 
-    // Generate description based on current trace type
-    const description = this.generateDescription(state.traceType);
+    // Name the chart type as the chart names it, not by its wire value.
+    const description = t('dialogs.extremaDescription', { traceType: activeTrace.chartTypeLabel });
 
     // Store the targets and description in the state
     this.store.dispatch(show({ targets: formattedTargets, description }));
@@ -316,15 +315,6 @@ export class GoToExtremaViewModel extends AbstractViewModel<GoToExtremaState> {
       }
       return { ...target, display: { ...target.display, x: formatted } };
     });
-  }
-
-  /**
-   * Generate description based on trace type
-   * @param traceType The type of the current trace
-   * @returns A description appropriate for the plot type
-   */
-  private generateDescription(traceType: TraceType): string {
-    return t('dialogs.extremaDescription', { traceType });
   }
 
   /**
