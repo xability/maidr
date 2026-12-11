@@ -27,7 +27,7 @@ export const dialogs = {
 
   'dialogs.extremaTitle': 'Vai a',
   'dialogs.extremaClose': 'Chiudi la finestra',
-  'dialogs.extremaDescription': 'Consente di raggiungere i punti di interesse nel grafico corrente di tipo {traceType}',
+  'dialogs.extremaDescription': 'Consente di raggiungere i punti di interesse nel grafico corrente ({traceType})',
   'dialogs.extremaDescriptionFallback': 'Consente di raggiungere i punti di interesse',
   'dialogs.extremaTargets': 'Destinazioni di navigazione',
   'dialogs.extremaXValues': 'Valori X disponibili',

@@ -34,7 +34,7 @@ export const dialogs = {
   // Go To (extrema) dialog.
   'dialogs.extremaTitle': 'Ir a',
   'dialogs.extremaClose': 'Cerrar el diálogo',
-  'dialogs.extremaDescription': 'Navegue a los puntos de interés del gráfico actual de tipo {traceType}',
+  'dialogs.extremaDescription': 'Navegue a los puntos de interés del gráfico actual ({traceType})',
   'dialogs.extremaDescriptionFallback': 'Navegue a los puntos de interés',
   'dialogs.extremaTargets': 'Destinos de navegación',
   'dialogs.extremaXValues': 'Valores de X disponibles',

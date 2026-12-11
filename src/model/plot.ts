@@ -1135,6 +1135,16 @@ export interface Trace extends Movable, Observable<TraceState>, Disposable {
   readonly layerLabel: string;
 
   /**
+   * What the chart calls this layer's chart type, in the active locale: the
+   * name the layer gives its own type ({@link MaidrLayer.diagramType} or
+   * {@link MaidrLayer.typeLabel}), or the chart-type name (`Bar Chart`). The
+   * same name the chart's own name and description dialog read, so a dialog
+   * about the layer says what the rest of the chart says rather than the
+   * trace type's wire value (`stacked_bar`).
+   */
+  readonly chartTypeLabel: string;
+
+  /**
    * The label of the axis a layer switch reads this layer's place along --
    * the place {@link Trace.getCurrentXValue} gives -- trimmed: the x axis's,
    * or the y axis's for a layer drawn on its side, whose categories run up
