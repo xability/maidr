@@ -1016,6 +1016,7 @@ export const model = {
   'model.objectFilterOverlaps': 'Überschneidungen von {count} Mengen',
   'model.objectFilterIncluding': 'Mit {set}',
   'model.objectFilterNoData': 'Keine Daten',
+  // Both filters list the regions (Regionen) of a choropleth.
   'model.objectFilterHotspots': 'Höher als alle Nachbarn',
   'model.objectFilterColdspots': 'Niedriger als alle Nachbarn',
 } satisfies Partial<Record<MessageKey, string>>;

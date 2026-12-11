@@ -56,7 +56,7 @@ export const description = {
   // Multi-panel figure (the lobby, before a subplot is entered).
   'guide.figure.definition': 'Una figura de varios paneles reúne varios gráficos pequeños, uno al lado de otro o en una cuadrícula. Todos comparten un mismo título general.',
   'guide.figure.purpose': 'Sirve para comparar de un vistazo varias vistas relacionadas de los datos. Por ejemplo, la misma medida para distintos grupos o años.',
-  'guide.figure.appearance': 'Imagina una página dividida en recuadros, como una ventana con varios cristales. Cada recuadro tiene su propio gráfico con sus propios ejes, y puedes entrar en un panel cada vez.',
+  'guide.figure.appearance': 'Imagine una página dividida en recuadros, como una ventana con varios cristales. Cada recuadro tiene su propio gráfico con sus propios ejes, y puede entrar en un panel cada vez.',
 
   'guide.area.definition': 'Un gráfico de áreas es un gráfico de líneas con el espacio relleno entre la línea y el eje de abajo.',
   'guide.area.purpose': 'Sirve para mostrar cómo sube y baja una cantidad con el tiempo. También ayuda a percibir el tamaño total de esa cantidad.',

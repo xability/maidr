@@ -69,4 +69,27 @@ describe('dictionaries', () => {
       });
     }
   });
+
+  // A reader hears one word for one thing. Each entry is a rendering that
+  // another message of the same language already says differently: the key
+  // names as the language's keyboards print them, the layer as the rest of
+  // the dictionary calls it, the formal address the dictionary uses
+  // everywhere else. The Spanish pack serves Spain and Latin America
+  // alike, so it calls the key Enter, the name both recognise; Italian heads a filtered list with
+  // a noun, since a participle cannot agree with every filter's gender.
+  const STRAY_TERMS: Record<string, RegExp[]> = {
+    es: [/\bENTER\b|\bIntro\b/, /Pantalla táctil/, /línea braille\.$/, /\b(Pulsa|Recórrela|Imagina)\b/, /\babre la\b/],
+    fr: [/\bEnter\b/, /\bEscape\b/, /\bcalque\b/, /Affichage tactile/, /\bchandelier\b/],
+    it: [/\bEnter\b/, /\bEscape\b/, /\b(Premi|Percorrilo|Immagina|Puoi|pubblichi)\b/, /\bapri le\b/, /\btraccia\b/, /\bMostrati:/],
+    de: [/Kerzenchart/, /Panning/],
+  };
+
+  describe.each(Object.entries(STRAY_TERMS))('%s', (locale, patterns) => {
+    it('should say each thing the way the rest of the dictionary does', () => {
+      const messages = (dictionary(locale as Parameters<typeof dictionary>[0]) ?? {}) as Dictionary;
+      const stray = Object.keys(messages).filter(key => patterns.some(pattern => pattern.test(messages[key])));
+
+      expect(stray).toEqual([]);
+    });
+  });
 });

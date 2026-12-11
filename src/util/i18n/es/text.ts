@@ -34,7 +34,7 @@ export const text = {
   'text.subplotOfSizeTitled': 'Subgráfico {index} de {size}, {title}',
   'text.subplotIndex': 'Subgráfico {index}',
   'text.figureLobbyDetails': '{position}: {details}. {prompt}',
-  'text.pressEnterToSelect': 'Presione ENTER para seleccionar este subgráfico.',
+  'text.pressEnterToSelect': 'Presione Enter para seleccionar este subgráfico.',
 
   // Entering a subplot, refusing to enter an empty one, and returning to the
   // lobby. Each combination of an authored title and a known plot type has its
@@ -158,5 +158,5 @@ export const text = {
   'text.noExtrema': 'No hay valores extremos a los que ir en esta capa',
   'text.unavailableBecause': '{message}: {reason}',
   'text.pointPosition': '{point}; {position} de {total}',
-  'text.noObjectList': 'Esta capa no tiene lista de objetos. Recórrela con las flechas.',
+  'text.noObjectList': 'Esta capa no tiene lista de objetos. Recórrala con las flechas.',
 } satisfies Partial<Record<MessageKey, string>>;

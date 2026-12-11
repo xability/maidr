@@ -66,7 +66,7 @@ export const dialogs = {
   'dialogs.objectListSummaryFiltered': '{filter}: {shown} su {total}, {sort}',
   'dialogs.objectListChanged': '{summary}: {object}',
   'dialogs.objectListOrder': 'Ordine: {sort}',
-  'dialogs.objectListShowing': 'Mostrati: {filter}',
+  'dialogs.objectListShowing': 'Visualizzazione: {filter}',
   'dialogs.objectListShowingAll': 'Tutti',
   'dialogs.objectListTop': 'Inizio dell\'elenco',
   'dialogs.objectListEnd': 'Fine dell\'elenco',
