@@ -7452,12 +7452,20 @@ function buildSubplot(
     return finalize([layer]);
   }
 
-  // Defensive fallback: if getType is unavailable but getSeriesCount throws
-  // (heatmap-like single-dataset chart), route to the heatmap path anyway.
+  // A chart with no series API that none of the checks above recognised. Only
+  // a heat map, named in another casing than the check at the top matches,
+  // goes to the heat-map builder from here. Everything else used to go there
+  // too: measured on AnyChart 8.0.0, 8.13.0 and 9.0.0, a venn diagram, a
+  // circular and a linear gauge, a bullet and a sparkline each bound as a
+  // heat map of one row, as AnyChart 7.14.4's tag cloud (`tagCloud`) did.
   let seriesCount = 0;
   try {
     seriesCount = chart.getSeriesCount();
   } catch {
+    if (!chartType?.toLowerCase().includes('heat')) {
+      warnUnsupportedChartType(chartType);
+      return null;
+    }
     const userHeatmapSelector = (options?.selectors?.[0] ?? undefined) as
       | string
       | string[]
@@ -7465,9 +7473,6 @@ function buildSubplot(
     const layer = buildHeatmapLayerFromChart(chart, userHeatmapSelector, panel);
     if (!layer)
       return null;
-    // Attach axis labels just like the primary heatmap path above, so
-    // production heatmaps that reach this fallback (getType() unavailable)
-    // still expose their axis titles.
     attachAxes(layer);
     return finalize([layer]);
   }
@@ -7688,6 +7693,22 @@ function buildSubplot(
     return null;
 
   return finalize(layers);
+}
+
+/**
+ * Say that a chart is not read because the adapter does not know its type.
+ *
+ * @param chartType - What the chart's `getType()` returned, if anything
+ */
+function warnUnsupportedChartType(chartType: string | undefined): void {
+  const named = chartType === undefined
+    ? 'that does not name its type'
+    : `type "${chartType}"`;
+  console.warn(
+    `[maidr/anychart] Unsupported AnyChart chart ${named}: it has no series `
+    + 'and is not one of the single-dataset charts this adapter reads. '
+    + 'The chart is not bound.',
+  );
 }
 
 // ---------------------------------------------------------------------------
