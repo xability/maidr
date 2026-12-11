@@ -45,14 +45,14 @@ export const notification = {
   'notification.deltaActivated': 'Comparación con la referencia activada: precio OHLC menos {reference}, {count} puntos, comenzando en {field}. Los valores positivos están por encima de la línea y los negativos por debajo. Use las flechas izquierda y derecha para moverse entre las velas, y arriba y abajo para cambiar entre apertura, máximo, mínimo y cierre. Presione {alt} L para desactivar la comparación, G para los valores extremos y el rotor para recorrer los puntos por encima, por debajo o sobre la línea. Presione Escape para volver al gráfico.',
   'notification.deltaClosed': 'Comparación con la referencia cerrada. Se volvió a la capa del gráfico. Presione {alt} L para comparar de nuevo.',
   'notification.deltaClosedByUpdate': 'La comparación con la referencia se cerró por una actualización de los datos.',
-  'notification.deltaNoReferenceChosen': 'Aún no se ha elegido una línea de referencia. Use la lista para elegir una línea de media móvil y presione Intro para comparar. Presione Escape para cancelar.',
+  'notification.deltaNoReferenceChosen': 'Aún no se ha elegido una línea de referencia. Use la lista para elegir una línea de media móvil y presione Enter para comparar. Presione Escape para cancelar.',
   'notification.deltaTraceTitle': 'Precio OHLC frente a {reference}',
   'notification.deltaYAxisLabel': 'Delta de {axis}',
 
   // The reference-line picker.
   'notification.deltaPickerTitle': 'Comparar con una línea de referencia',
   'notification.deltaPickerClose': 'Cerrar el selector de referencia',
-  'notification.deltaPickerDescription': 'Elija una línea de referencia con la que comparar cada vela. Use las flechas arriba y abajo para moverse y luego presione Intro. Una vez elegida, presione {alt} L para activar o desactivar la comparación.',
+  'notification.deltaPickerDescription': 'Elija una línea de referencia con la que comparar cada vela. Use las flechas arriba y abajo para moverse y luego presione Enter. Una vez elegida, presione {alt} L para activar o desactivar la comparación.',
   'notification.deltaPickerListLabel': 'Líneas de referencia',
   'notification.objectListGone': '{label} ya no está en el gráfico',
 } satisfies Partial<Record<MessageKey, string>>;

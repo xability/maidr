@@ -68,7 +68,7 @@ export const dialogs = {
   // Object list dialog.
   'dialogs.objectListTitle': 'Lista de objetos',
   'dialogs.objectListClose': 'Cerrar la lista de objetos',
-  'dialogs.objectListKeys': 'Las flechas arriba y abajo eligen, Intro lleva allí y Escape cierra.',
+  'dialogs.objectListKeys': 'Las flechas arriba y abajo eligen, Enter lleva allí y Escape cierra.',
   'dialogs.objectListKeysSort': 'S cambia el orden.',
   'dialogs.objectListKeysFilter': 'F cambia el filtro.',
   'dialogs.objectListSummaryAll': '{count}, {sort}',

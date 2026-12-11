@@ -119,7 +119,7 @@ export const keybinding = {
   'keybinding.monarchZoom': 'Monarch: Acercar o alejar el dispositivo táctil',
   'keybinding.monarchZoomKeys': 'Más, menos',
   'keybinding.commandPaletteTitle': 'Paleta de comandos',
-  'keybinding.commandPaletteInstructions': 'Escriba para buscar comandos, use las flechas para recorrer la lista y presione Intro para ejecutar un comando',
+  'keybinding.commandPaletteInstructions': 'Escriba para buscar comandos, use las flechas para recorrer la lista y presione Enter para ejecutar un comando',
   'keybinding.commandPaletteSearchPlaceholder': 'Buscar comandos...',
   'keybinding.commandPaletteSearchLabel': 'Buscar comandos',
   'keybinding.commandPaletteListLabel': 'Comandos disponibles',

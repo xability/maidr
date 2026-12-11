@@ -1012,6 +1012,7 @@ export const model = {
   'model.objectFilterOverlaps': 'Intersections de {count} ensembles',
   'model.objectFilterIncluding': 'Incluant {set}',
   'model.objectFilterNoData': 'Sans données',
+  // Both filters list the regions (régions) of a choropleth, so they agree in the feminine.
   'model.objectFilterHotspots': 'Plus élevées que toutes leurs voisines',
   'model.objectFilterColdspots': 'Plus basses que toutes leurs voisines',
 } satisfies Partial<Record<MessageKey, string>>;
