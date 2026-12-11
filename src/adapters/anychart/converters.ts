@@ -4162,6 +4162,106 @@ function stampMosaicAttributes(
 // ---------------------------------------------------------------------------
 
 /**
+ * Whether a radial series draws one wedge per spoke: a `column` series of a
+ * polar chart. A radar has no column series.
+ *
+ * @param chart - The radial chart the series belongs to
+ * @param series - Its one series
+ * @returns True for a polar column, false otherwise or when the series cannot
+ * name its type
+ */
+function drawsPolarWedges(chart: AnyChartInstance, series: AnyChartSeries): boolean {
+  if (readChartType(chart) !== 'polar')
+    return false;
+  try {
+    return series.seriesType() === 'column';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Locate the SVG `<g>` layer holding a polar column's wedges.
+ *
+ * Measured on AnyChart 8.0.0, 8.13.0 and 9.0.0: each wedge is one filled
+ * `ac_path_*` path drawn as a cubic curve (`C`) along its outer edge and a
+ * line back to the centre, all of them in one layer of their own. Nothing
+ * else on a polar chart is a filled curve: the grid rings are arcs with
+ * `fill="none"`, and markers, where a series has them, are arcs too. A layer
+ * is scored by the paths it holds itself (see {@link ownLayerPaths}), so the
+ * chart's root layer does not win by holding everything.
+ *
+ * Returns the parent SVG itself when the SVG has no AnyChart layer structure at
+ * all, and `null` when layers are present but none holds a filled curve.
+ *
+ * @param svg - The chart's SVG
+ * @returns The wedge layer, the SVG, or `null`
+ */
+function findPolarWedgeLayer(svg: SVGElement): Element | null {
+  const layers = svg.querySelectorAll<SVGGElement>('g[id^="ac_layer_"]');
+  let bestLayer: Element | null = null;
+  let bestCount = 0;
+  for (const layer of Array.from(layers)) {
+    const wedges = ownFilledDataPaths(layer).filter(isCurvedPath);
+    if (wedges.length > bestCount) {
+      bestCount = wedges.length;
+      bestLayer = layer;
+    }
+  }
+  if (bestLayer)
+    return bestLayer;
+  return layers.length > 0 ? null : svg;
+}
+
+/**
+ * Stamp `data-maidr-anychart-spoke="0-<spokeIndex>"` on every wedge of a
+ * single-series polar column chart.
+ *
+ * Within the wedge layer DOM order is data order (measured with the rows given
+ * out of angular order as well), so wedge k is spoke k. Nothing is stamped
+ * unless the wedge count equals the row count: a row with no value draws no
+ * wedge, and pairing the rest by position would put every later spoke's
+ * outline on its neighbour.
+ *
+ * @param svg - The chart's SVG
+ * @param spokeCount - The series' row count
+ * @param stampPrefix - Panel token prefix, empty for a single chart
+ */
+function stampPolarWedges(
+  svg: SVGElement,
+  spokeCount: number,
+  stampPrefix: string,
+): void {
+  const wedgeLayer = findPolarWedgeLayer(svg);
+  if (!wedgeLayer) {
+    console.warn(
+      '[maidr/anychart] Found no polar column wedges to highlight: this '
+      + 'chart\'s SVG has AnyChart layers but none of them holds a filled '
+      + 'curved path. Highlighting is disabled for this chart; pass an '
+      + 'explicit `selectors` entry to override.',
+    );
+    return;
+  }
+
+  const candidates = ownFilledDataPaths(wedgeLayer).filter(path =>
+    // Idempotency — skip wedges stamped on a prior bind.
+    !path.hasAttribute(RADAR_ATTR) && isCurvedPath(path));
+
+  if (candidates.length !== spokeCount) {
+    console.warn(
+      `[maidr/anychart] Expected ${spokeCount} polar column wedges but found `
+      + `${candidates.length} after filtering. Highlighting is disabled for `
+      + 'this chart; pass an explicit `selectors` entry to override.',
+    );
+    return;
+  }
+
+  candidates.forEach((wedge, i) => {
+    wedge.setAttribute(RADAR_ATTR, `${stampPrefix}0-${i}`);
+  });
+}
+
+/**
  * Stamp `data-maidr-anychart-spoke="0-<spokeIndex>"` on every mark of a radar
  * or polar chart.
  *
@@ -4172,11 +4272,14 @@ function stampMosaicAttributes(
  * somebody else's mark while the announcement carried on naming the right one.
  *
  * The marks are found by shape instead of by position. AnyChart draws the first
- * series' markers as circles (its marker palette starts there) and a polar
- * column as a sector, and both are the only arc-drawn paths on the chart: the
- * radar's web is a polygon, its spokes are straight, and its grid rings carry
- * `fill="none"`. Within the layer that holds them, DOM order is data order, so
- * mark k is spoke k.
+ * series' markers as circles (its marker palette starts there), and those are
+ * the only filled arc-drawn paths on the chart: the radar's web is a polygon,
+ * its spokes are straight, and its grid rings carry `fill="none"`. Within the
+ * layer that holds them, DOM order is data order, so mark k is spoke k.
+ *
+ * A polar column is the exception: it draws no marker, and its wedges are
+ * drawn with cubic curves, not arcs, so the arc test finds none of them. Its
+ * wedges are found by {@link findPolarWedgeLayer} instead.
  *
  * Only a single-series chart is stamped. A second series draws its markers as
  * diamonds (the palette's next entry) in a layer of its own, so there is no
@@ -4214,9 +4317,15 @@ function stampRadarAttributes(
   if (spokeCount === 0)
     return;
 
+  if (drawsPolarWedges(chart, series)) {
+    stampPolarWedges(svg, spokeCount, stampPrefix);
+    return;
+  }
+
   // The pie's lookup, unchanged: the layer holding the most arc-drawn paths.
-  // A radar's arcs are its markers and a polar area's are its wedges, and
-  // either way the legend's one-icon layers cannot outnumber them.
+  // The arcs are the series' markers, on a radar and on a polar line, area or
+  // marker series alike, and the legend's one-icon layers cannot outnumber
+  // them.
   const markLayer = findArcMarkLayer(svg);
   if (!markLayer) {
     console.warn(
