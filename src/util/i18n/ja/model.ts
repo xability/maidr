@@ -960,7 +960,7 @@ export const model = {
   'model.vennStatLargestSet': '最大の集合',
   'model.vennStatLargestOverlap': '最大の重なり',
   'model.vennRegionSized': '{name}、{size}',
-  'model.instructionEmptyFigure': 'これは、まだ説明する内容がない maidr のプロットです。データ点がありません。{clickPrompt}',
+  'model.instructionEmptyFigure': 'これは、まだ説明する内容がない maidr のグラフです。データ点がありません。{clickPrompt}',
 
   // Object list (the `o` dialog): titles, counts, orders, measures, filters.
   'model.objectsNodes': 'ノード',
@@ -972,9 +972,9 @@ export const model = {
   'model.objectsRegions': '領域',
   'model.objectRegionsOne': '領域{count}個',
   'model.objectRegionsMany': '領域{count}個',
-  'model.objectsTerms': '単語',
-  'model.objectTermsOne': '単語{count}個',
-  'model.objectTermsMany': '単語{count}個',
+  'model.objectsTerms': '語',
+  'model.objectTermsOne': '{count}語',
+  'model.objectTermsMany': '{count}語',
   'model.objectsSlices': 'スライス',
   'model.objectSlicesOne': 'スライス{count}個',
   'model.objectSlicesMany': 'スライス{count}個',
