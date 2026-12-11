@@ -7220,7 +7220,7 @@ const AXIS_FALLBACKS_BY_TYPE: Partial<
  * stampers find their marks, so on 7.14.4 those charts are read and navigated
  * but nothing is outlined. It also names chart and series types in camel case
  * (`heatMap`, `tagCloud`, `rangeColumn`) where 8.0 onwards uses hyphens, so a
- * range series is not read and a tag cloud is read as a heat map. Bar, line,
+ * range series and a tag cloud are not read. Bar, line,
  * scatter, box, area and stick charts read and highlight there as on 8.x.
  * 8.0.0 matched 8.13.0 and 9.0.0 on every one of those charts.
  */
@@ -7258,8 +7258,8 @@ function warnIfAnyChartTooOld(): void {
     `[maidr/anychart] AnyChart ${version} is older than ${MIN_ANYCHART_MAJOR}.0, `
     + 'the first version this adapter supports. On AnyChart 7 heat maps, pies, '
     + 'candlesticks, funnels, radars, waterfalls and marimekkos are read but not '
-    + 'highlighted, range series are not read, and a tag cloud is read as a heat '
-    + `map. Load AnyChart ${MIN_ANYCHART_MAJOR}.0 or later.`,
+    + 'highlighted, and range series and tag clouds are not read. Load AnyChart '
+    + `${MIN_ANYCHART_MAJOR}.0 or later.`,
   );
 }
 

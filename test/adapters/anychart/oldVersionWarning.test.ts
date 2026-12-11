@@ -5,8 +5,8 @@
  * AnyChart 7 writes no `ac_layer_*` / `ac_rect_*` / `ac_path_*` ids, so the
  * heat map, pie, candlestick, funnel, radar, waterfall and marimekko stampers
  * find no marks and nothing is outlined, and it names types in camel case
- * (`heatMap`, `tagCloud`, `rangeColumn`), so a range series is not read and a
- * tag cloud is read as a heat map. 8.0.0 matched 8.13.0 and 9.0.0 on every
+ * (`heatMap`, `tagCloud`, `rangeColumn`), so range series and tag clouds are
+ * not read. 8.0.0 matched 8.13.0 and 9.0.0 on every
  * one of those charts. The adapter therefore supports 8.0 onwards, and says so
  * once per page when an older AnyChart is loaded, rather than leaving the
  * reader of the console to work it out from "resolved to no element".
@@ -113,8 +113,7 @@ describe('an anychart chart on a page that loads AnyChart 7', () => {
       '[maidr/anychart] AnyChart 7.14.4.1448 is older than 8.0, the first version '
       + 'this adapter supports. On AnyChart 7 heat maps, pies, candlesticks, '
       + 'funnels, radars, waterfalls and marimekkos are read but not highlighted, '
-      + 'range series are not read, and a tag cloud is read as a heat map. Load '
-      + 'AnyChart 8.0 or later.',
+      + 'and range series and tag clouds are not read. Load AnyChart 8.0 or later.',
     ]);
   });
 
