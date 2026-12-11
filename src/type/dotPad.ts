@@ -119,9 +119,10 @@ export interface DotPadState {
 /**
  * The subset of the vendor SDK's device object MAIDR reads.
  *
- * Declared structurally rather than imported. The SDK is not redistributable
- * as part of MAIDR, so it is discovered at runtime and this interface is the
- * contract MAIDR holds it to.
+ * Declared structurally rather than imported. MAIDR does not bundle the SDK
+ * (its braille engine and tables are about 14 MB; see `dotPadSession.ts`), so
+ * it is discovered at runtime and this interface is the contract MAIDR holds
+ * it to.
  */
 export interface DotPadVendorDevice {
   readonly isConnect: boolean;

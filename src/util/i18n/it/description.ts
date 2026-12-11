@@ -46,7 +46,7 @@ export const description = {
   // Multi-panel figure.
   'guide.figure.definition': 'Una figura a più pannelli riunisce diversi grafici piccoli, affiancati o disposti a griglia. Hanno tutti un unico titolo generale.',
   'guide.figure.purpose': 'Serve a confrontare con un colpo d\'occhio viste collegate degli stessi dati, per esempio la stessa misura per gruppi o anni diversi.',
-  'guide.figure.appearance': 'Immagina una pagina divisa in riquadri, come una finestra con tanti vetri. Ogni riquadro contiene un grafico con i suoi assi. Puoi entrare in un pannello alla volta.',
+  'guide.figure.appearance': 'Si pensi a una pagina divisa in riquadri, come una finestra con tanti vetri. Ogni riquadro contiene un grafico con i suoi assi. Si può entrare in un pannello alla volta.',
 
   'guide.area.definition': 'Un grafico ad area è un grafico a linee in cui lo spazio tra la linea e l\'asse in basso è riempito.',
   'guide.area.purpose': 'Serve a mostrare come una quantità sale e scende nel tempo. Il riempimento aiuta a percepire quanto è grande quella quantità.',

@@ -30,7 +30,7 @@ export const dialogs = {
   // Go To (extrema) dialog.
   'dialogs.extremaTitle': 'Gehe zu',
   'dialogs.extremaClose': 'Dialog schließen',
-  'dialogs.extremaDescription': 'Zu interessanten Punkten im aktuellen Diagramm vom Typ {traceType} navigieren',
+  'dialogs.extremaDescription': 'Zu interessanten Punkten im aktuellen Diagramm ({traceType}) navigieren',
   'dialogs.extremaDescriptionFallback': 'Zu interessanten Punkten navigieren',
   'dialogs.extremaTargets': 'Navigationsziele',
   'dialogs.extremaXValues': 'Verfügbare X-Werte',

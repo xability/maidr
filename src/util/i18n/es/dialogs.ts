@@ -34,7 +34,7 @@ export const dialogs = {
   // Go To (extrema) dialog.
   'dialogs.extremaTitle': 'Ir a',
   'dialogs.extremaClose': 'Cerrar el diálogo',
-  'dialogs.extremaDescription': 'Navegue a los puntos de interés del gráfico actual de tipo {traceType}',
+  'dialogs.extremaDescription': 'Navegue a los puntos de interés del gráfico actual ({traceType})',
   'dialogs.extremaDescriptionFallback': 'Navegue a los puntos de interés',
   'dialogs.extremaTargets': 'Destinos de navegación',
   'dialogs.extremaXValues': 'Valores de X disponibles',
@@ -68,7 +68,7 @@ export const dialogs = {
   // Object list dialog.
   'dialogs.objectListTitle': 'Lista de objetos',
   'dialogs.objectListClose': 'Cerrar la lista de objetos',
-  'dialogs.objectListKeys': 'Las flechas arriba y abajo eligen, Intro lleva allí y Escape cierra.',
+  'dialogs.objectListKeys': 'Las flechas arriba y abajo eligen, Enter lleva allí y Escape cierra.',
   'dialogs.objectListKeysSort': 'S cambia el orden.',
   'dialogs.objectListKeysFilter': 'F cambia el filtro.',
   'dialogs.objectListSummaryAll': '{count}, {sort}',

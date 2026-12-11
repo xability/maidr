@@ -1187,6 +1187,11 @@ export abstract class AbstractTrace extends AbstractPlot<TraceState> implements 
     return this.name ?? this.getChartTypeLabel();
   }
 
+  /** @see Trace.chartTypeLabel */
+  public get chartTypeLabel(): string {
+    return this.getChartTypeLabel();
+  }
+
   /** @see Trace.placeAxisLabel */
   public get placeAxisLabel(): string {
     const sideways = resolveOrientation(this.type, this.layer.orientation) === Orientation.HORIZONTAL;

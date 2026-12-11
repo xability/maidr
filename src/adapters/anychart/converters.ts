@@ -7212,6 +7212,58 @@ const AXIS_FALLBACKS_BY_TYPE: Partial<
 };
 
 /**
+ * The first AnyChart major version the adapter reads and highlights.
+ *
+ * Measured on 7.14.4 against 8.0.0, 8.13.0 and 9.0.0. AnyChart 7 writes no
+ * `ac_layer_*` / `ac_rect_*` / `ac_path_*` ids on its SVG elements, which is
+ * how the heat map, pie, candlestick, funnel, radar, waterfall and marimekko
+ * stampers find their marks, so on 7.14.4 those charts are read and navigated
+ * but nothing is outlined. It also names chart and series types in camel case
+ * (`heatMap`, `tagCloud`, `rangeColumn`) where 8.0 onwards uses hyphens, so a
+ * range series is not read and a tag cloud is read as a heat map. Bar, line,
+ * scatter, box, area and stick charts read and highlight there as on 8.x.
+ * 8.0.0 matched 8.13.0 and 9.0.0 on every one of those charts.
+ */
+const MIN_ANYCHART_MAJOR = 8;
+
+/** Whether {@link warnIfAnyChartTooOld} has already warned on this page. */
+let warnedAnyChartTooOld = false;
+
+/**
+ * Warn once per page when the page's AnyChart is older than
+ * {@link MIN_ANYCHART_MAJOR}.
+ *
+ * The version is read from the `anychart` global's `VERSION`
+ * (`'7.14.4.1448'`), which every release measured carries. A page with no
+ * such global, as one importing AnyChart's ES modules may be, is not warned:
+ * those builds are 8.x or later. Nothing else changes on an old version: the
+ * charts it does read correctly keep working.
+ */
+function warnIfAnyChartTooOld(): void {
+  if (warnedAnyChartTooOld)
+    return;
+  let version: unknown;
+  try {
+    version = (globalThis as { anychart?: { VERSION?: unknown } }).anychart?.VERSION;
+  } catch {
+    return;
+  }
+  if (typeof version !== 'string')
+    return;
+  const major = Number.parseInt(version, 10);
+  if (!Number.isFinite(major) || major >= MIN_ANYCHART_MAJOR)
+    return;
+  warnedAnyChartTooOld = true;
+  console.warn(
+    `[maidr/anychart] AnyChart ${version} is older than ${MIN_ANYCHART_MAJOR}.0, `
+    + 'the first version this adapter supports. On AnyChart 7 heat maps, pies, '
+    + 'candlesticks, funnels, radars, waterfalls and marimekkos are read but not '
+    + 'highlighted, range series are not read, and a tag cloud is read as a heat '
+    + `map. Load AnyChart ${MIN_ANYCHART_MAJOR}.0 or later.`,
+  );
+}
+
+/**
  * Build one {@link MaidrSubplot} from a single AnyChart chart instance.
  *
  * This is the per-chart body shared by {@link anyChartToMaidr} (single
@@ -7235,6 +7287,7 @@ function buildSubplot(
   panel: PanelContext | undefined,
   options?: AnyChartBinderOptions,
 ): MaidrSubplot | null {
+  warnIfAnyChartTooOld();
   const xAxisLabel = options?.axes?.x ?? extractAxisTitle(chart, 'x');
   const yAxisLabel = options?.axes?.y ?? extractAxisTitle(chart, 'y');
   const horizontal = drawsHorizontally(chart);

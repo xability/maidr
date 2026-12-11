@@ -7,7 +7,7 @@ export const text = {
   'text.labelIsRange': '{label} 为 {min} 到 {max}',
   'text.rangeThrough': '{min} 到 {max}',
   'text.sectionLabel': '{section} {label}',
-  'text.plotOfType': '{type}图',
+  'text.plotOfType': '{type}',
   'text.gridCell': '单元格 {row}，{col}',
 
   // Layer navigation and the states with nothing to read.
@@ -19,8 +19,8 @@ export const text = {
   'text.noFigureInfo': '没有可显示的图形信息',
 
   // The multi-panel figure lobby.
-  'text.figureSingleType': '这是一个{type}图',
-  'text.figureMultiType': '这是一个多图层图表，包含{types}图',
+  'text.figureSingleType': '这是一个{type}',
+  'text.figureMultiType': '这是一个多图层图表，包含{types}',
   'text.subplotOfSize': '第 {index} 个子图，共 {size} 个',
   'text.subplotOfSizeTitled': '第 {index} 个子图，共 {size} 个，{title}',
   'text.subplotIndex': '子图 {index}',
@@ -30,8 +30,8 @@ export const text = {
   // Entering, refusing, and leaving a subplot.
   'text.enteredSubplot': '已进入第 {index} 个子图，共 {size} 个。',
   'text.enteredSubplotTitled': '已进入第 {index} 个子图，共 {size} 个，{title}。',
-  'text.enteredSubplotTyped': '已进入第 {index} 个子图，共 {size} 个，{type}图。',
-  'text.enteredSubplotTitledTyped': '已进入第 {index} 个子图，共 {size} 个，{title}，{type}图。',
+  'text.enteredSubplotTyped': '已进入第 {index} 个子图，共 {size} 个，{type}。',
+  'text.enteredSubplotTitledTyped': '已进入第 {index} 个子图，共 {size} 个，{title}，{type}。',
   'text.terseEmptySubplot': '{label}，空',
   'text.subplotEmpty': '共 {size} 个子图中的第 {index} 个为空，没有可描述的内容。',
   'text.subplotEmptyTitled': '共 {size} 个子图中的第 {index} 个，{title}，为空，没有可描述的内容。',

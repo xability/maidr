@@ -152,18 +152,18 @@ export const model = {
   'model.spanRange': 'da {min} a {max}',
   'model.instructionNoInfo': 'Nessuna informazione disponibile per {type}',
   'model.instructionClickPrompt': 'Fare clic per attivare.',
-  'model.instructionFigure': 'Questa è una figura maidr che contiene {size} sottografici. {clickPrompt}\n        Usare i tasti freccia per spostarsi tra i sottografici e premere Enter.',
+  'model.instructionFigure': 'Questa è una figura maidr che contiene {size} sottografici. {clickPrompt}\n        Usare i tasti freccia per spostarsi tra i sottografici e premere Invio.',
   'model.instructionSubplot': 'Questo è un grafico maidr che contiene {size} livelli, e\n        questo è il livello {index} di {size}: grafico {plotType}. {clickPrompt}\n        Usare le frecce per spostarsi tra i punti dati. Premere B per il braille, T per il testo,\n        S per la sonificazione e R per la modalità revisione.',
   'model.instructionTrace': 'Questo è un grafico maidr {displayType}{groupCount}. {clickPrompt} Usare le frecce per spostarsi tra i punti dati. Premere B per il braille, T per il testo, S per la sonificazione e R per la modalità revisione.',
   'model.instructionGroupCount': ' con {count} gruppi',
   'model.instructionLevelCount': ' con {count} livelli',
   'model.levelFigure': 'la figura',
   'model.levelSubplot': 'il sottografico',
-  'model.levelTrace': 'la traccia',
+  'model.levelTrace': 'il livello',
   // The pre-activation label in maidr-component.tsx, which says the same as the
   // instructions above on one line -- the announcement a screen reader reads
   // before the chart is focused.
-  'model.initialInstructionFigure': 'Questa è una figura maidr che contiene {size} sottografici. {clickPrompt} Usare i tasti freccia per spostarsi tra i sottografici e premere Enter.',
+  'model.initialInstructionFigure': 'Questa è una figura maidr che contiene {size} sottografici. {clickPrompt} Usare i tasti freccia per spostarsi tra i sottografici e premere Invio.',
   'model.initialInstructionSubplot': 'Questo è un grafico maidr che contiene {size} livelli, e questo è il livello {index} di {size}: grafico {plotType}. {clickPrompt} Usare le frecce per spostarsi tra i punti dati. Premere B per il braille, T per il testo, S per la sonificazione e R per la modalità revisione.',
   'model.chartNameTitled': '{title}, {type}',
   'model.chartNameLayers': 'Grafico con {size} livelli',
@@ -987,7 +987,7 @@ export const model = {
   'model.objectMeasureBetweenness': 'Centralità di intermediazione',
   'model.objectMeasureCloseness': 'Centralità di vicinanza',
   'model.objectMeasureDescendants': 'Discendenti',
-  'model.objectMeasureNeighbors': 'Vicini',
+  'model.objectMeasureNeighbors': 'Confinanti',
   'model.objectMeasureSets': 'Insiemi',
   'model.objectFilterGroup': 'Gruppo {index}',
   'model.objectFilterUnlinked': 'Nodi senza collegamenti',
@@ -1012,6 +1012,7 @@ export const model = {
   'model.objectFilterOverlaps': 'Intersezioni di {count} insiemi',
   'model.objectFilterIncluding': 'Che includono {set}',
   'model.objectFilterNoData': 'Senza dati',
-  'model.objectFilterHotspots': 'Più alti di tutti i vicini',
-  'model.objectFilterColdspots': 'Più bassi di tutti i vicini',
+  // Both filters list the regions (regioni) of a choropleth, so they agree in the feminine.
+  'model.objectFilterHotspots': 'Più alte di tutte le regioni confinanti',
+  'model.objectFilterColdspots': 'Più basse di tutte le regioni confinanti',
 } satisfies Partial<Record<MessageKey, string>>;
