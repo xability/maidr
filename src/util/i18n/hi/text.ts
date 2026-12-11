@@ -141,5 +141,5 @@ export const text = {
   'text.noExtrema': 'इस लेयर में जाने के लिए कोई चरम मान नहीं',
   'text.unavailableBecause': '{message}: {reason}',
   'text.pointPosition': '{point}, {total} में से {position}',
-  'text.noObjectList': 'इस परत के लिए कोई ऑब्जेक्ट सूची नहीं है। तीर कुंजियों से आगे बढ़ें।',
+  'text.noObjectList': 'इस लेयर के लिए कोई ऑब्जेक्ट सूची नहीं है। तीर कुंजियों से आगे बढ़ें।',
 } satisfies Partial<Record<MessageKey, string>>;

@@ -24,7 +24,7 @@ export const llm = {
   'llm.errorOllamaUrl': 'Ollama 服务器地址无效：必须以 http:// 或 https:// 开头',
   'llm.errorOllamaProxy': 'Ollama 请求无法通过 MAIDR 代理转发',
   'llm.errorOllamaUnreachable': '无法连接到 Ollama 服务器。请确认 Ollama 正在运行；如果页面不在 localhost 上，请确认 OLLAMA_ORIGINS 允许本站点。',
-  'llm.errorInvalidModelKey': '模型密钥无效',
+  'llm.errorInvalidModelKey': '模型标识无效',
   'llm.errorProviderTimeout': '提供方未在规定时间内响应。请检查网络连接后重试。',
   'llm.errorProviderUnreachable': '无法连接到提供方。请检查网络连接。',
   'llm.errorInvalidApiKey': 'API 密钥无效',
