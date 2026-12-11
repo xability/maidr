@@ -6,13 +6,15 @@ import type { Context } from '@model/context';
 import type { GoToExtremaService } from '@service/goToExtrema';
 import type { MaidrLayer } from '@type/grammar';
 import type { TraceState } from '@type/state';
+import type { Locale } from '@util/i18n';
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { TraceFactory } from '@model/factory';
 import { createMaidrStore } from '@state/store';
 import { GoToExtremaViewModel } from '@state/viewModel/goToExtremaViewModel';
 import { TraceType } from '@type/grammar';
 import { setLocale } from '@util/i18n';
-import '../../../src/locale/ko';
+// Every dictionary is a locale pack, not part of the core, so load them all.
+import '../../../src/locale/all';
 
 afterEach(() => {
   setLocale('en');
@@ -68,6 +70,20 @@ describe('the Go To dialog description', () => {
 
     expect(descriptionFor(BAR)).toBe('현재 막대 그래프에서 관심 지점으로 이동합니다');
     expect(descriptionFor(STACKED)).toBe('현재 누적 막대 그래프에서 관심 지점으로 이동합니다');
+  });
+
+  test.each([
+    ['de', 'Zu interessanten Punkten im aktuellen Diagramm (Gestapeltes Balkendiagramm) navigieren'],
+    ['es', 'Navegue a los puntos de interés del gráfico actual (Gráfico de barras apiladas)'],
+    ['fr', 'Naviguer vers les points d\'intérêt du graphique actuel (Diagramme à barres empilées)'],
+    ['it', 'Consente di raggiungere i punti di interesse nel grafico corrente (Grafico a barre impilate)'],
+    ['ja', '現在の積み上げ棒グラフ内の注目ポイントに移動します'],
+    ['zh', '跳转到当前堆叠条形图中的关注点'],
+    ['hi', 'वर्तमान स्टैक्ड बार चार्ट में महत्वपूर्ण बिंदुओं पर जाएँ'],
+  ] as Array<[Locale, string]>)('reads the chart\'s own name in a %s sentence', (locale, expected) => {
+    setLocale(locale);
+
+    expect(descriptionFor(STACKED)).toBe(expected);
   });
 
   test('uses the name a layer gives its own chart type', () => {
