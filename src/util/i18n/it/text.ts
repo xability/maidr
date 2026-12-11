@@ -22,7 +22,7 @@ export const text = {
   'text.subplotOfSizeTitled': 'Sottografico {index} di {size}, {title}',
   'text.subplotIndex': 'Sottografico {index}',
   'text.figureLobbyDetails': '{position}: {details}. {prompt}',
-  'text.pressEnterToSelect': 'Premere Enter per selezionare questo sottografico.',
+  'text.pressEnterToSelect': 'Premere Invio per selezionare questo sottografico.',
 
   'text.enteredSubplot': 'Sottografico {index} di {size} aperto.',
   'text.enteredSubplotTitled': 'Sottografico {index} di {size} aperto, {title}.',
@@ -81,7 +81,7 @@ export const text = {
   'text.modifierOption': 'Option',
   'text.invalidKey': 'Tasto non valido. Premere {modifier} barra per la guida della tastiera.',
 
-  'text.brailleUnavailableHere': 'Il braille non è disponibile qui. Premere Enter per selezionare prima un sottografico.',
+  'text.brailleUnavailableHere': 'Il braille non è disponibile qui. Premere Invio per selezionare prima un sottografico.',
 
   'text.subplotPrefix': 'Sottografico {index}, ',
   'text.figureAxisLabelIs': 'L\'etichetta {axis} della figura è {label}',
@@ -125,5 +125,5 @@ export const text = {
   'text.noExtrema': 'Nessun valore estremo da raggiungere in questo livello',
   'text.unavailableBecause': '{message}: {reason}',
   'text.pointPosition': '{point}; {position} di {total}',
-  'text.noObjectList': 'Questo livello non ha un elenco degli oggetti. Percorrilo con le frecce.',
+  'text.noObjectList': 'Questo livello non ha un elenco degli oggetti. Percorrerlo con le frecce.',
 } satisfies Partial<Record<MessageKey, string>>;

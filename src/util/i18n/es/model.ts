@@ -152,7 +152,7 @@ export const model = {
   'model.spanRange': 'de {min} a {max}',
   'model.instructionNoInfo': 'No hay información disponible de {type}',
   'model.instructionClickPrompt': 'Haga clic para activar.',
-  'model.instructionFigure': 'Esta es una figura maidr que contiene {size} subgráficos. {clickPrompt} Use las flechas para navegar entre los subgráficos y presione ENTER.',
+  'model.instructionFigure': 'Esta es una figura maidr que contiene {size} subgráficos. {clickPrompt} Use las flechas para navegar entre los subgráficos y presione Intro.',
   'model.instructionSubplot': 'Este es un gráfico maidr que contiene {size} capas, y esta es la capa {index} de {size}: gráfico {plotType}. {clickPrompt} Use las flechas para navegar por los puntos de datos. Presione B para braille, T para texto, S para sonificación y R para el modo de revisión.',
   'model.instructionTrace': 'Este es un gráfico maidr {displayType}{groupCount}. {clickPrompt} Use las flechas para navegar por los puntos de datos. Presione B para braille, T para texto, S para sonificación y R para el modo de revisión.',
   'model.instructionGroupCount': ' con {count} grupos',
@@ -163,7 +163,7 @@ export const model = {
   // The pre-activation label in maidr-component.tsx, which says the same as the
   // instructions above on one line -- the announcement a screen reader reads
   // before the chart is focused.
-  'model.initialInstructionFigure': 'Esta es una figura maidr que contiene {size} subgráficos. {clickPrompt} Use las flechas para navegar entre los subgráficos y presione ENTER.',
+  'model.initialInstructionFigure': 'Esta es una figura maidr que contiene {size} subgráficos. {clickPrompt} Use las flechas para navegar entre los subgráficos y presione Intro.',
   'model.initialInstructionSubplot': 'Este es un gráfico maidr que contiene {size} capas, y esta es la capa {index} de {size}: gráfico {plotType}. {clickPrompt} Use las flechas para navegar por los puntos de datos. Presione B para braille, T para texto, S para sonificación y R para el modo de revisión.',
   'model.chartNameTitled': '{title}, {type}',
   'model.chartNameLayers': 'Gráfico con {size} capas',
@@ -988,7 +988,7 @@ export const model = {
   'model.objectMeasureBetweenness': 'Intermediación',
   'model.objectMeasureCloseness': 'Cercanía',
   'model.objectMeasureDescendants': 'Descendientes',
-  'model.objectMeasureNeighbors': 'Vecinos',
+  'model.objectMeasureNeighbors': 'Vecinas',
   'model.objectMeasureSets': 'Conjuntos',
   'model.objectFilterGroup': 'Grupo {index}',
   'model.objectFilterUnlinked': 'Nodos sin enlaces',
@@ -1013,6 +1013,6 @@ export const model = {
   'model.objectFilterOverlaps': 'Intersecciones de {count} conjuntos',
   'model.objectFilterIncluding': 'Que incluyen {set}',
   'model.objectFilterNoData': 'Sin datos',
-  'model.objectFilterHotspots': 'Más altos que todos sus vecinos',
-  'model.objectFilterColdspots': 'Más bajos que todos sus vecinos',
+  'model.objectFilterHotspots': 'Más altas que todas sus vecinas',
+  'model.objectFilterColdspots': 'Más bajas que todas sus vecinas',
 } satisfies Partial<Record<MessageKey, string>>;

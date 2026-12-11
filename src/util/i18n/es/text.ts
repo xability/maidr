@@ -34,7 +34,7 @@ export const text = {
   'text.subplotOfSizeTitled': 'Subgráfico {index} de {size}, {title}',
   'text.subplotIndex': 'Subgráfico {index}',
   'text.figureLobbyDetails': '{position}: {details}. {prompt}',
-  'text.pressEnterToSelect': 'Presione ENTER para seleccionar este subgráfico.',
+  'text.pressEnterToSelect': 'Presione Intro para seleccionar este subgráfico.',
 
   // Entering a subplot, refusing to enter an empty one, and returning to the
   // lobby. Each combination of an authored title and a known plot type has its
@@ -110,7 +110,7 @@ export const text = {
   'text.invalidKey': 'Tecla no válida. Presione {modifier} y barra diagonal para ver la ayuda del teclado.',
 
   // Offering the braille key where braille has nothing to encode.
-  'text.brailleUnavailableHere': 'El braille no está disponible aquí. Presione Enter para seleccionar primero un subgráfico.',
+  'text.brailleUnavailableHere': 'El braille no está disponible aquí. Presione Intro para seleccionar primero un subgráfico.',
 
   // Label announcements. `text.subplotPrefix` keeps its trailing space: it is
   // prepended to an announcement rather than joined with one.
@@ -158,5 +158,5 @@ export const text = {
   'text.noExtrema': 'No hay valores extremos a los que ir en esta capa',
   'text.unavailableBecause': '{message}: {reason}',
   'text.pointPosition': '{point}; {position} de {total}',
-  'text.noObjectList': 'Esta capa no tiene lista de objetos. Recórrela con las flechas.',
+  'text.noObjectList': 'Esta capa no tiene lista de objetos. Recórrala con las flechas.',
 } satisfies Partial<Record<MessageKey, string>>;

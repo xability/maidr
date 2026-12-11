@@ -27,7 +27,7 @@ export const text = {
   'text.subplotOfSizeTitled': 'Sous-graphique {index} sur {size}, {title}',
   'text.subplotIndex': 'Sous-graphique {index}',
   'text.figureLobbyDetails': '{position} : {details}. {prompt}',
-  'text.pressEnterToSelect': 'Appuyez sur Enter pour sélectionner ce sous-graphique.',
+  'text.pressEnterToSelect': 'Appuyez sur Entrée pour sélectionner ce sous-graphique.',
 
   // Entering, refusing, and leaving a subplot.
   'text.enteredSubplot': 'Entrée dans le sous-graphique {index} sur {size}.',
@@ -96,7 +96,7 @@ export const text = {
   'text.modifierOption': 'Option',
   'text.invalidKey': 'Touche non valide. Appuyez sur {modifier} barre oblique pour l\'aide clavier.',
 
-  'text.brailleUnavailableHere': 'Le braille n\'est pas disponible ici. Appuyez d\'abord sur Enter pour sélectionner un sous-graphique.',
+  'text.brailleUnavailableHere': 'Le braille n\'est pas disponible ici. Appuyez d\'abord sur Entrée pour sélectionner un sous-graphique.',
 
   // Label announcements. The trailing space of `text.subplotPrefix` is part of
   // the message: it is prepended to an announcement rather than joined with one.
@@ -144,5 +144,5 @@ export const text = {
   'text.noExtrema': 'Aucun extremum vers lequel aller dans cette couche',
   'text.unavailableBecause': '{message} : {reason}',
   'text.pointPosition': '{point}; {position} sur {total}',
-  'text.noObjectList': 'Ce calque n\'a pas de liste des objets. Parcourez-le avec les flèches.',
+  'text.noObjectList': 'Cette couche n\'a pas de liste des objets. Parcourez-la avec les flèches.',
 } satisfies Partial<Record<MessageKey, string>>;

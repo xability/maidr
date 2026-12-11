@@ -9,7 +9,7 @@ export const tactile = {
 
   // Refusals.
   'tactile.noView': 'Auf dem taktilen Display ist noch nichts zu sehen',
-  'tactile.zoomAtClosest': 'Bereits auf der nächsten Zoomstufe',
+  'tactile.zoomAtClosest': 'Bereits auf der höchsten Zoomstufe',
   'tactile.zoomAtWholePlot': 'Das gesamte Diagramm wird bereits angezeigt',
   'tactile.panWholePlot': 'Das gesamte Diagramm wird bereits angezeigt; zoomen Sie hinein, um den Ausschnitt zu verschieben',
   'tactile.panEdgeUp': 'Oben gibt es nichts mehr anzuzeigen',
