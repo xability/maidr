@@ -3948,17 +3948,67 @@ function stampPieAttributes(
 }
 
 /**
- * Whether AnyChart draws a wedge for a pie row: one with a numeric value
- * (see {@link isDrawnDatum}) other than 0.
+ * The value a pie row is read with: its number, or `NaN`, the gap, where
+ * AnyChart reads it as having none.
+ *
+ * That is a row with no numeric value (see {@link isDrawnDatum}), and also a
+ * negative one. Measured on AnyChart 8.0.0, 8.13.0 and 9.0.0, `[1, -2, 3, 2]`
+ * (and `'-2'`, on a 2D and a 3D pie) draws three wedges labelled 16.7%, 50%
+ * and 33.3%: no wedge and no label for -2, `getStat('sum')` 6, and the point
+ * reporting no `percentValue`, exactly as for `null`. The legend still lists
+ * it. Read as -2, `PieTrace` counted it into the whole and announced 12.5%,
+ * 25%, 37.5% and 25%, shares the chart does not draw, and found three wedges
+ * for four slices and outlined none (#1934).
+ *
+ * @param row - A pie row, as {@link readChartRows} collects it
+ * @returns The slice's value, or `NaN`
+ */
+function readPieValue(row: Record<string, unknown>): number {
+  if (!isDrawnDatum(row))
+    return Number.NaN;
+  const value = asNumber(row.value ?? row.y);
+  return value < 0 ? Number.NaN : value;
+}
+
+/**
+ * Whether AnyChart draws a wedge for a pie row: one whose value is a number
+ * above 0 (see {@link readPieValue}).
  *
  * Measured on AnyChart 8.0.0, 8.13.0 and 9.0.0, `[1, 0, 3, 2]` draws three
- * wedges, as `[1, null, 3, 2]` does.
+ * wedges, as `[1, null, 3, 2]` and `[1, -2, 3, 2]` do.
  *
  * @param row - A pie row, as {@link readChartRows} collects it
  * @returns True when the row draws a wedge
  */
 function drawsPieWedge(row: Record<string, unknown>): boolean {
-  return isDrawnDatum(row) && asNumber(row.value ?? row.y) !== 0;
+  return readPieValue(row) > 0;
+}
+
+/** The pies {@link warnNegativePieSlices} has already warned about. */
+const warnedNegativePies = new WeakSet<AnyChartInstance>();
+
+/**
+ * Say that a pie's negative slices are drawn as nothing and read as missing.
+ * Said once per chart: a bound chart is read again each time AnyChart redraws
+ * it, and the cause has not changed.
+ *
+ * @param rows - The pie's rows
+ * @param chart - The pie, when there is one to remember
+ */
+function warnNegativePieSlices(
+  rows: Array<Record<string, unknown>>,
+  chart: AnyChartInstance | undefined,
+): void {
+  const negative = rows.filter(row => isDrawnDatum(row) && asNumber(row.value ?? row.y) < 0).length;
+  if (negative === 0 || (chart !== undefined && warnedNegativePies.has(chart)))
+    return;
+  if (chart !== undefined)
+    warnedNegativePies.add(chart);
+  console.warn(
+    `[maidr/anychart] ${negative} of the ${rows.length} slices of this pie `
+    + `${negative === 1 ? 'has' : 'have'} a negative value. AnyChart draws no wedge for one `
+    + 'and leaves it out of the percentages, so it is announced as missing.',
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -7065,6 +7115,9 @@ function buildCandlestickLayer(
  * emitted — MAIDR's pie trace derives it from the values, so there is exactly
  * one source of truth for it.
  *
+ * A negative slice is read as AnyChart reads it, as a slice with no value
+ * (see {@link readPieValue}), and the console says so once per chart.
+ *
  * @param rows - The chart's (or series') raw data rows, in slice order
  * @param seriesIndex - Index used as the layer id and in the default selector
  * @param selectors - Caller-supplied selector override, when there is one
@@ -7081,9 +7134,10 @@ function buildPieLayer(
   // `NaN` is how a gap travels in a `PiePoint`, whose `y` is a number.
   const data: PiePoint[] = rows.map(r => ({
     x: asString(r.x ?? r.name ?? r._index),
-    y: isDrawnDatum(r) ? asNumber(r.value ?? r.y) : Number.NaN,
+    y: readPieValue(r),
   }));
   const hasEmptySlice = rows.some(r => !drawsPieWedge(r));
+  warnNegativePieSlices(rows, chart);
 
   // Default selector targets the attribute stamped by
   // {@link stampPieAttributes}, which writes one per wedge in slice order.

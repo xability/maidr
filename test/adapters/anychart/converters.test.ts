@@ -27,6 +27,7 @@ import {
   mapSeriesType,
 } from '@adapters/anychart/converters';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { PieTrace } from '@model/pie';
 import { Orientation, TraceType } from '@type/grammar';
 import { JSDOM } from 'jsdom';
 
@@ -881,6 +882,49 @@ describe('bindAnyChart (pie stamping)', () => {
     // Binding wraps the container in a host element; drop the pair so the
     // multi-panel bind tests below still find their own host first.
     container.closest('[data-maidr-anychart-host]')?.remove();
+  });
+
+  it('reads a negative slice as AnyChart does, with the shares its labels show', () => {
+    // Measured on AnyChart 8.0.0, 8.13.0 and 9.0.0, `[1, -2, 3, 2]` draws
+    // three wedges labelled 16.7%, 50% and 33.3%; -2 gets no wedge, no label
+    // and no `percentValue`, as `null` does, and the legend still lists it.
+    // Read as -2, the pie announced 12.5%, 25%, 37.5% and 25%, and outlined
+    // nothing (#1934).
+    const container = createContainerWithSvg('pie-negative');
+    const wedges = appendPieWedges(container, 3);
+    const chart = createPieChart(
+      'Fruit',
+      [['Apples', 1], ['Bananas', -2], ['Cherries', 3], ['Dates', 2]],
+      { container },
+    );
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    bindAnyChart(chart);
+    const layer = anyChartToMaidr(chart)!.subplots[0][0].layers[0];
+    const trace = new PieTrace(layer);
+    const shares = [0, 1, 2, 3].map((col) => {
+      trace.moveToIndex(0, col);
+      const state = trace.state;
+      return state.empty ? null : state.text.z?.value;
+    });
+    trace.dispose();
+    container.closest('[data-maidr-anychart-host]')?.remove();
+
+    expect(wedges.map(w => w.getAttribute('data-maidr-anychart-pie-slice')))
+      .toEqual(['0-0', '0-2', '0-3']);
+    expect(layer.data).toEqual([
+      { x: 'Apples', y: 1 },
+      { x: 'Bananas', y: Number.NaN },
+      { x: 'Cherries', y: 3 },
+      { x: 'Dates', y: 2 },
+    ]);
+    expect(layer.domMapping).toEqual({ emptyPoints: 'omitted' });
+    expect(shares.map(share => (typeof share === 'string' ? share : String(share))))
+      .toEqual(['16.7%', expect.not.stringMatching(/%$/), '50.0%', '33.3%']);
+    const warnings = warnSpy.mock.calls.flat().join(' ');
+    expect(warnings).not.toContain('pie wedges');
+    // Said once, though the chart was read twice.
+    expect(warnings.match(/negative value/g)).toHaveLength(1);
   });
 
   it.each([
