@@ -792,9 +792,12 @@ export class Controller implements Disposable {
    * Services, view models, and keybindings are untouched, so the update is
    * cheap enough for streaming scenarios.
    *
-   * The swap itself is silent; when monitor mode is enabled and the update
-   * appended a point, that point is sonified and announced without moving
-   * the user's position.
+   * The swap itself is silent while the reader stays where they were; when
+   * monitor mode is enabled and the update appended a point, that point is
+   * sonified and announced without moving the user's position. A
+   * replacement that cannot keep them there -- the new data no longer has
+   * their point, so they were clamped to the nearest, or its layers changed,
+   * so they start over -- announces where they now are, as a move would.
    *
    * @param maidr - The complete replacement MAIDR config (caller-owned copy)
    * @param appended - Location of the newly appended point, for appendData updates
@@ -819,6 +822,12 @@ export class Controller implements Disposable {
     // while announceAppendedPoint below runs against the NEW figure.
     const activeColShift = this.resolveActiveColShift(appended);
     const activeRowShift = this.resolveActiveRowShift(appended);
+    // Where the reader was, to tell them if a replacement moved them.
+    const before = this.context.captureNavigation();
+    // The outline is a copy of the mark it is on, and the selectors name the
+    // marks by what they are: built with it in place, a bar layer of twelve
+    // bars found thirteen and outlined none. Drawn again below.
+    this.highlightService.clear();
 
     this.figure = this.context.replaceFigure(
       () => buildFigure(maidr, this.displayService.plot),
@@ -833,6 +842,17 @@ export class Controller implements Disposable {
     this.registerObservers();
     if (maidr.onNavigate) {
       this.registerNavigateCallback(maidr.onNavigate);
+    }
+
+    // `traceEntry` stays true until the reader's first move: before it no
+    // point is outlined, and none is drawn here.
+    const wasOnPoint = before !== null && !before.traceEntry;
+    if (!appended && before !== null && !isSamePlace(before, this.context.captureNavigation())) {
+      // Announced as a move is, which outlines the new place at any depth.
+      this.context.notifyStateUpdate();
+    } else if (wasOnPoint) {
+      // Where the reader still is, outlined again without a word.
+      this.highlightService.update(this.context.state);
     }
 
     if (appended) {
@@ -1055,4 +1075,20 @@ export class Controller implements Disposable {
     // lobby is on (see createLobbyObserver).
     this.figure.addObserver(createLobbyObserver(this.figure, callback));
   }
+}
+
+/**
+ * Whether two navigation snapshots put the reader in the same place: the
+ * same depth, subplot, layer and point, entered or not alike.
+ *
+ * @param a - One snapshot
+ * @param b - The other, or `null` when the model cannot be read
+ * @returns True when the reader is where they were
+ */
+function isSamePlace(a: NavigationSnapshot, b: NavigationSnapshot | null): boolean {
+  return b !== null
+    && a.depth === b.depth
+    && a.figureRow === b.figureRow && a.figureCol === b.figureCol && a.figureEntry === b.figureEntry
+    && a.subplotRow === b.subplotRow && a.subplotCol === b.subplotCol && a.subplotEntry === b.subplotEntry
+    && a.traceRow === b.traceRow && a.traceCol === b.traceCol && a.traceEntry === b.traceEntry;
 }

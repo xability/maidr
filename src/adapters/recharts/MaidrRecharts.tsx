@@ -368,8 +368,16 @@ export function MaidrRecharts({
     [id, title, subtitle, caption, data, chartType, xKey, yKeys, layers, subplots, columns, xLabel, yLabel, orientation, categoryAxisReversed, perPanelKey, resolvedStepDirection, pieAnglesKey, dotSeriesKey, resolvedFirstPlace, resolvedTimeAxis, resolvedNumberAxis, categoryNamesKey, fillKeys, binConfig, flowConfig, sankeyAlign, volcanoConfig, errorConfig, forestConfig, survivalConfig, prCurveConfig, percentileBandConfig, waterfallConfig, ganttConfig, gaugeConfig, parallelConfig, ridgelineConfig, ridgelinePlottedKey, ridgelineAxisReversed, ridgelineAreasKey, hexbinConfig, boxenConfig, selectorOverride],
   );
 
+  // A formatter that reads its index names the categories by the ticks
+  // Recharts draws, which it draws again when the chart is resized. Marked
+  // live, the reading of the new ticks replaces the old one under a reader
+  // in the chart, who keeps their place, rather than waiting for them to
+  // leave and come back.
+  const byPlace = printed?.byPlace === true;
+  const handed = useMemo(() => (byPlace ? { ...maidrData, live: true } : maidrData), [byPlace, maidrData]);
+
   return (
-    <Maidr data={maidrData}>
+    <Maidr data={handed}>
       {subplots ? renderPanelGrid(subplots, columns, children) : children}
     </Maidr>
   );
@@ -413,12 +421,24 @@ function useDrawnTickCount(id: string, horizontal: boolean, watch: boolean): num
       || [...record.addedNodes, ...record.removedNodes].some(node =>
         node instanceof Element && (node.matches(containers) || node.querySelector(containers) !== null));
     read();
+    // Counted in the next frame rather than at once: Recharts redraws the
+    // ticks and the marks in separate commits, and a reading taken between
+    // them, handed to a reader in the chart, finds no mark to outline.
+    let frame: number | null = null;
     const observer = new MutationObserver((records) => {
-      if (records.some(touchesAxis))
-        read();
+      if (frame === null && records.some(touchesAxis)) {
+        frame = requestAnimationFrame(() => {
+          frame = null;
+          read();
+        });
+      }
     });
     observer.observe(article, { childList: true, subtree: true });
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (frame !== null)
+        cancelAnimationFrame(frame);
+    };
   }, [id, horizontal, watch]);
   return count;
 }

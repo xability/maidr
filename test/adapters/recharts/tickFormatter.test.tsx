@@ -291,7 +291,7 @@ describe('categoryNamesFor', () => {
   it('answers one name per row, and none for a missing row', () => {
     const rows = [VISITS[0], null, VISITS[2]];
 
-    expect(categoryNamesFor(rows, 'at', day)).toEqual({ names: ['Jan 5', null, 'Jan 7'], failed: 0, unnamed: 0 });
+    expect(categoryNamesFor(rows, 'at', day)).toEqual({ names: ['Jan 5', null, 'Jan 7'], failed: 0, byPlace: false, unnamed: 0 });
   });
 
   it('hands the formatter each tick\'s place among the rows that are not missing, as Recharts does (#1917)', () => {
@@ -299,7 +299,7 @@ describe('categoryNamesFor', () => {
     const rows = [{ t: 'a' }, null, { t: 'b' }, undefined, { t: 'c' }];
     const quarter = (_: unknown, index: number): string => `Q${index + 1}`;
 
-    expect(categoryNamesFor(rows, 't', quarter, 0)).toEqual({ names: ['Q1', null, 'Q2', null, 'Q3'], failed: 0, unnamed: 0 });
+    expect(categoryNamesFor(rows, 't', quarter, 0)).toEqual({ names: ['Q1', null, 'Q2', null, 'Q3'], failed: 0, byPlace: true, unnamed: 0 });
   });
 
   it('reads each category after a missing row by the tick the axis prints for it (#1917)', () => {
@@ -580,6 +580,17 @@ describe('a formatter that reads its index on an axis Recharts thins (#1921)', (
 
     await waitFor(() => expect(read()).toEqual(['Q1', 'Q2', 'Q3', 'Q4', 'Q5']));
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('hands MAIDR a live reading, so a redraw reaches a reader in the chart in place (#1929)', () => {
+    xs({ interval: 0 });
+    const byPlace = seen[seen.length - 1];
+    cleanup();
+    layerOf({}, barChart({ dataKey: 'at', tickFormatter: day }));
+    const byValue = seen[seen.length - 1];
+
+    expect(byPlace.live).toBe(true);
+    expect(byValue.live).toBeUndefined();
   });
 
   it('counts a whole-number interval from the first row on a reversed axis', () => {

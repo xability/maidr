@@ -652,7 +652,8 @@ function printedName(printed: unknown): string | number | null {
  * @param interval - The axis's `interval`, from {@link tickIntervalFor}
  * @param drawn - How many ticks the axis drew, when they have been counted
  * @returns One name or `null` per row, how many rows the formatter threw on
- *   and the first error, how many rows are left unnamed because their tick
+ *   and the first error, whether the formatter reads its index (`byPlace`),
+ *   how many rows are left unnamed because their tick
  *   may not be drawn, or `undefined` with nothing to format
  */
 export function categoryNamesFor(
@@ -661,7 +662,7 @@ export function categoryNamesFor(
   format: RechartsTickFormatter | undefined,
   interval?: unknown,
   drawn?: number,
-): { names: (string | number | null)[]; failed: number; unnamed: number; firstError?: unknown } | undefined {
+): { names: (string | number | null)[]; failed: number; byPlace: boolean; unnamed: number; firstError?: unknown } | undefined {
   if (!data || xKey === undefined || format === undefined)
     return undefined;
   let failed = 0;
@@ -678,7 +679,8 @@ export function categoryNamesFor(
   };
   const places = placesAmongPresent(data);
   const present = places.filter(place => place !== null).length;
-  const every = readsIndex(data, xKey, places, format)
+  const byPlace = readsIndex(data, xKey, places, format);
+  const every = byPlace
     ? (drawnEvery(interval) ?? (drawn === present ? 1 : undefined))
     : 1;
   let unnamed = 0;
@@ -692,7 +694,7 @@ export function categoryNamesFor(
     }
     return call(row[xKey], place / every);
   });
-  return failed === 0 ? { names, failed, unnamed } : { names, failed, unnamed, firstError };
+  return failed === 0 ? { names, failed, byPlace, unnamed } : { names, failed, byPlace, unnamed, firstError };
 }
 
 /** Each row's place among the rows that are not missing, or `null` for a missing row (#1917). */
