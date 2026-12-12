@@ -601,6 +601,10 @@ function printedName(printed: unknown): string | number | null {
  * `tickFormatter` called on the row's value under `xKey`, with the row's
  * place, as Recharts calls it for a tick.
  *
+ * The place is counted among the rows that are not missing: Recharts builds
+ * its categories from those, and in Chromium calls the formatter of
+ * `[a, null, b, undefined, c]` with a:0, b:1 and c:2 (#1917).
+ *
  * A row the formatter throws on, or returns no text for, answers `null` and
  * keeps its own value. The formatter is the chart's code and runs here while
  * rendering, so what it throws is caught and counted for the caller to
@@ -621,9 +625,11 @@ export function categoryNamesFor(
     return undefined;
   let failed = 0;
   let firstError: unknown;
-  const names = data.map((row, index) => {
+  let place = 0;
+  const names = data.map((row) => {
     if (row == null)
       return null;
+    const index = place++;
     try {
       return printedName(format(row[xKey], index));
     } catch (error) {

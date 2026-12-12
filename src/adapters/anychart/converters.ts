@@ -4948,9 +4948,12 @@ function stampRadarAttributes(
     return;
   }
 
+  // Every mark is (re)stamped, so a second bind of the same chart finds the
+  // marks a first bind stamped and stamps them again in the same order, as
+  // the polar column's wedges are. Skipping them found none and warned that
+  // highlighting was disabled while the first bind's stamps still worked.
   const candidates = queryMarks(markLayer, 'path[id^="ac_path_"]').filter(path =>
-    // Idempotency — skip marks stamped on a prior bind.
-    !path.hasAttribute(RADAR_ATTR) && hasArcCommand(path) && isFilledDataPath(path));
+    hasArcCommand(path) && isFilledDataPath(path));
 
   if (candidates.length !== spokeCount) {
     console.warn(
@@ -6294,9 +6297,12 @@ function buildStackedAreaLayer(
   const bands = firstOnTop ? [...entries].reverse() : entries;
   const data: LinePoint[][] = bands.map(({ series }) => {
     const name = readSeriesName(series);
+    // A row with no value is a gap: AnyChart breaks the band there and stacks
+    // the bands above it on what is left (measured on 8.13.0). `AreaTrace`
+    // leaves a gap out of the column total and announces it as missing.
     return extractRawRows(series).map(r => ({
       x: r.x !== undefined ? (typeof r.x === 'number' ? r.x : String(r.x)) : asNumber(r._index),
-      y: asNumber(r.value ?? r.y),
+      y: readMagnitude(r),
       ...(name ? { z: name } : {}),
     }));
   });
@@ -6317,16 +6323,62 @@ function buildStackedAreaLayer(
   };
 }
 
+/**
+ * A scatter row's position, or `null` where AnyChart draws no point for it.
+ *
+ * Measured on AnyChart 8.13.0 on `anychart.scatter()`: a row whose value is
+ * `null`, absent, `NaN`, `true` or a string that is not a number draws no
+ * marker ({@link readMagnitude} has the full table), and neither does one
+ * whose `x` is `null`, `NaN`, `true` or a string that is not a number. A
+ * boolean `x` is not read as a number for that reason. A row written with no
+ * `x` at all is drawn at its index, and the iterator hands that index back as
+ * its `x`, so an `x` missing from the row read here is one the iterator
+ * answered `null` for. {@link asNumber} read each of these as 0, or `true` as
+ * 1, so the reader was told of a point the chart does not show (#1912).
+ *
+ * On an ordinal x scale a bubble's `x` is a category name that is drawn, so
+ * `x` is checked only on another scale, or when the scale cannot be asked.
+ * Date strings on a date-time scale are already instants
+ * ({@link extractRawRows}).
+ *
+ * @param row - One row, as {@link extractRawRows} collects it
+ * @param ordinalX - Whether the series is drawn against an ordinal x scale
+ * @returns The point, or `null` for a row with no marker
+ */
+function readScatterPoint(row: Record<string, unknown>, ordinalX: boolean): ScatterPoint | null {
+  const y = readMagnitude(row);
+  if (y === null)
+    return null;
+  if (ordinalX)
+    return { x: asNumber(row.x), y };
+  const x = row.x === undefined || typeof row.x === 'boolean' ? Number.NaN : Number(row.x);
+  return Number.isFinite(x) ? { x, y } : null;
+}
+
 function buildScatterLayer(
   series: AnyChartSeries,
   seriesIndex: number,
   selectors: string | string[] | undefined,
 ): MaidrLayer {
   const rows = extractRawRows(series);
-  const data: ScatterPoint[] = rows.map(r => ({
-    x: asNumber(r.x),
-    y: asNumber(r.value ?? r.y),
-  }));
+  let ordinalX = false;
+  try {
+    ordinalX = series.xScale?.()?.getType?.() === 'ordinal';
+  } catch {
+    // A series that cannot be asked is read on a measured scale.
+  }
+  // A scatter point has no gap to announce: it is a position, and a row with
+  // no position is not on the chart. So the row is left out rather than read
+  // at 0, and the console says how many were.
+  const read = rows.map(r => readScatterPoint(r, ordinalX));
+  const data = read.filter((point): point is ScatterPoint => point !== null);
+  if (data.length < rows.length) {
+    console.warn(
+      `[maidr/anychart] AnyChart draws no point for ${rows.length - data.length} of the `
+      + `${rows.length} rows of series ${seriesIndex}, whose value or x is missing or not `
+      + 'a number. Leaving those rows out.',
+    );
+  }
   return {
     id: String(seriesIndex),
     type: TraceType.SCATTER,
@@ -7489,7 +7541,7 @@ interface MosaicTable {
   categories: string[];
   /** What each series is called, when it is called anything. */
   names: Array<string | undefined>;
-  /** The values, indexed `[series][category]`. */
+  /** The values, indexed `[series][category]`, `NaN` for a gap. */
   values: number[][];
 }
 
@@ -7511,9 +7563,13 @@ function collectMosaicSeries(
  *
  * `SegmentedTrace` navigates a grid, so every series needs a value at every
  * category even where its own rows have none. A category a series does not
- * carry becomes zero rather than a gap: AnyChart draws no tile for one and
- * contributes nothing for it to the column's total, which is what a zero says
- * — and what the segmented trace's own element pairing already expects.
+ * carry, and a row {@link readMagnitude} reads as a gap (`null`, absent,
+ * `NaN`, `true` or a string that is not a number), becomes `NaN`. Measured on AnyChart 8.13.0, a
+ * marimekko draws no tile for either, and the column is as wide as the other
+ * series' values make it. Read as 0, the reader heard "0" for a tile the chart
+ * does not have. The column totals leave a gap out, and the segmented trace
+ * pairs tiles with cells passing over a gap as it passes over a zero
+ * (`isDomOmittable`), so the highlight is paired as before.
  *
  * @param entries - The chart's marimekko series
  * @returns The table, indexed `[series][category]`
@@ -7531,7 +7587,7 @@ function readMosaicTable(
         seen.add(x);
         categories.push(x);
       }
-      byCategory.set(x, asNumber(row.value ?? row.y));
+      byCategory.set(x, readMagnitude(row) ?? Number.NaN);
     }
     return byCategory;
   });
@@ -7540,7 +7596,7 @@ function readMosaicTable(
     categories,
     names: entries.map(({ series }) => readSeriesName(series)),
     values: rows.map(byCategory =>
-      categories.map(category => byCategory.get(category) ?? 0)),
+      categories.map(category => byCategory.get(category) ?? Number.NaN)),
   };
 }
 
@@ -7737,7 +7793,10 @@ function buildDivergingLayer(
     const name = readSeriesName(series) ?? '';
     return extractRawRows(series).map((r) => {
       const category = asString(r.x ?? r.name ?? r._index);
-      const magnitude = asNumber(r.value ?? r.y);
+      // AnyChart draws no bar for a row with no value. `NaN` is the gap
+      // `buildBarLayer` writes: `DivergingTrace` reads it as missing and
+      // leaves it out of the balance.
+      const magnitude = readMagnitude(r) ?? Number.NaN;
       return horizontal
         ? { x: magnitude, y: category, z: name }
         : { x: category, y: magnitude, z: name };

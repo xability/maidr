@@ -1956,7 +1956,9 @@ describe('anyChartToMaidr (marimekko chart)', () => {
   it('squares off a category a series does not carry', () => {
     // The trace navigates a grid, so every series needs a value at every
     // column. AnyChart draws no tile for the missing one and adds nothing to
-    // the column's total, which is what a zero says.
+    // the column's total. That is a gap, not a zero: measured on 8.13.0, a
+    // row written as 0 does draw a tile, of no height, and a category with
+    // no row draws none, as a `null` row does (#1912).
     const chart = createMosaicChart('Survival', [
       ['Survived', [['First', 20], ['Third', 30]]],
       ['Died', [['Third', 50]]],
@@ -1964,7 +1966,7 @@ describe('anyChartToMaidr (marimekko chart)', () => {
 
     const layer = anyChartToMaidr(chart)!.subplots[0][0].layers[0];
 
-    expect((layer.data as MosaicPoint[][])[0][0]).toEqual({ x: 'First', y: 0, z: 'Died', width: 0.2 });
+    expect((layer.data as MosaicPoint[][])[0][0]).toEqual({ x: 'First', y: Number.NaN, z: 'Died', width: 0.2 });
     // No tile is drawn for it, so it names none.
     expect((layer.selectors as (string | null)[][])[0][0]).toBeNull();
   });
