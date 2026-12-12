@@ -351,6 +351,30 @@ describe('bindAnyChart (rows that draw no mark)', () => {
     cleanUp(container);
   });
 
+  it('counts on a scatter the rows its layer keeps', () => {
+    // Measured on 8.13.0, `anychart.scatter().marker([[1, 1], ['b', 2],
+    // [3, null], [4, 2.5], [5, 4]])` draws three points: none for the x that
+    // is not a number, none for the missing value. The layer keeps those
+    // three rows (#1919); counted by value alone, the stamper expected four
+    // markers and warned, though all three were stamped.
+    const rows = [
+      { x: 1, value: 1 },
+      { x: 'b', value: 2 },
+      { x: 3, value: null },
+      { x: 4, value: 2.5 },
+      { x: 5, value: 4 },
+    ];
+    for (const kind of ['marker', 'scatter']) {
+      const { container, markers } = renderMarkers(`scatter-${kind}`, [126, null, null, 395, 485]);
+
+      bindAnyChart(chart('scatter', [series(kind, rows)], container, false, 'linear'));
+
+      expect(stamps(markers, POINT_ATTR)).toEqual(['0-0', null, null, '0-1', '0-2']);
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('scatter marker shapes'));
+      cleanUp(container);
+    }
+  });
+
   it('passes over the marker of a 0 on a dot plot or lollipop with a gap', () => {
     // A dot plot and a lollipop are read by `BarTrace`, which skips the 0 as
     // it skips the gap; a marker for 0 is drawn like any other.

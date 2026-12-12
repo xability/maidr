@@ -1744,12 +1744,16 @@ function pointLayerOwners(chart: AnyChartInstance): PointLayerOwner[] {
     if (!family)
       continue;
     // A row with no value draws no mark, so a series of nothing but gaps
-    // draws no layer of marks to pair it with.
+    // draws no layer of marks to pair it with. A scatter layer also leaves
+    // out a row whose x is not a number, which draws no point either.
     const rows = extractRawRows(series);
-    const drawn = drawnRowIndices(rows);
+    const bars = readsAsBars(chart, series);
+    const drawn = family === 'scatter' && !bars
+      ? scatterRowIndices(series, rows)
+      : drawnRowIndices(rows);
     if (drawn.length === 0)
       continue;
-    const passedOver = readsAsBars(chart, series) ? zeroRowsBesideGaps(rows, drawn) : new Set<number>();
+    const passedOver = bars ? zeroRowsBesideGaps(rows, drawn) : new Set<number>();
     owners.push({ index: s, family, drawn, passedOver, zIndex: pointLayerZIndex(series, family) });
   }
   // `sort` is stable, so layers at the same z-index stay in series order.
@@ -6213,18 +6217,46 @@ function readScatterPoint(row: Record<string, unknown>, ordinalX: boolean): Scat
   return Number.isFinite(x) ? { x, y } : null;
 }
 
+/**
+ * Whether a series is drawn against an ordinal x scale. A series that cannot
+ * be asked is read on a measured scale.
+ *
+ * @param series - A scatter-like series
+ * @returns True for an ordinal x scale
+ */
+function drawsOrdinalX(series: AnyChartSeries): boolean {
+  try {
+    return series.xScale?.()?.getType?.() === 'ordinal';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The indices of the rows a scatter layer keeps: the rows AnyChart draws a
+ * point for (see {@link readScatterPoint}), which {@link buildScatterLayer}
+ * reads and {@link stampScatterAttributes} pairs with the markers.
+ *
+ * A row whose `x` is not a number draws no point either. Counted by its value
+ * alone, as {@link drawnRowIndices} counts, such a row made the stamper
+ * expect one marker more than the chart drew, and warn.
+ *
+ * @param series - A scatter-like series that is not a dot plot
+ * @param rows - Its rows
+ * @returns The index of each row that draws a point
+ */
+function scatterRowIndices(series: AnyChartSeries, rows: Array<Record<string, unknown>>): number[] {
+  const ordinalX = drawsOrdinalX(series);
+  return rows.flatMap((row, index) => (readScatterPoint(row, ordinalX) === null ? [] : [index]));
+}
+
 function buildScatterLayer(
   series: AnyChartSeries,
   seriesIndex: number,
   selectors: string | string[] | undefined,
 ): MaidrLayer {
   const rows = extractRawRows(series);
-  let ordinalX = false;
-  try {
-    ordinalX = series.xScale?.()?.getType?.() === 'ordinal';
-  } catch {
-    // A series that cannot be asked is read on a measured scale.
-  }
+  const ordinalX = drawsOrdinalX(series);
   // A scatter point has no gap to announce: it is a position, and a row with
   // no position is not on the chart. So the row is left out rather than read
   // at 0, and the console says how many were.
