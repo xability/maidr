@@ -296,6 +296,37 @@ describe('categoryNamesFor', () => {
     expect(categoryNamesFor(rows, 'at', day)).toEqual({ names: ['Jan 5', null, 'Jan 7'], failed: 0 });
   });
 
+  it('hands the formatter each tick\'s place among the rows that are not missing, as Recharts does (#1917)', () => {
+    // In Chromium, Recharts 3.8.1 calls it with a:0, b:1, c:2 and prints Q1, Q2, Q3.
+    const rows = [{ t: 'a' }, null, { t: 'b' }, undefined, { t: 'c' }];
+    const quarter = (_: unknown, index: number): string => `Q${index + 1}`;
+
+    expect(categoryNamesFor(rows, 't', quarter)).toEqual({ names: ['Q1', null, 'Q2', null, 'Q3'], failed: 0 });
+  });
+
+  it('reads each category after a missing row by the tick the axis prints for it (#1917)', () => {
+    const rows = [{ t: 'a', v: 1 }, null, { t: 'b', v: 2 }, undefined, { t: 'c', v: 3 }] as unknown as Record<string, unknown>[];
+    const quarter = (_: unknown, index: number): string => `Q${index + 1}`;
+
+    render(createElement(MaidrRecharts, {
+      id: 'quarters',
+      data: rows,
+      chartType: 'line',
+      xKey: 't',
+      yKeys: ['v'],
+      children: createElement(
+        LineChart,
+        { width: 400, height: 200, data: rows },
+        createElement(XAxis, { dataKey: 't', tickFormatter: quarter }),
+        createElement(YAxis),
+        createElement(Line, { dataKey: 'v', dot: true, isAnimationActive: false }),
+      ),
+    } as MaidrRechartsProps));
+
+    const points = (seen.at(-1)?.subplots[0][0].layers[0].data as { x: unknown }[][])[0];
+    expect(points.map(point => point.x)).toEqual(['Q1', 'Q2', 'Q3']);
+  });
+
   it('answers nothing without data, a key or a formatter', () => {
     expect(categoryNamesFor(undefined, 'at', day)).toBeUndefined();
     expect(categoryNamesFor(VISITS, undefined, day)).toBeUndefined();
