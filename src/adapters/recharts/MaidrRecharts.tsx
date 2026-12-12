@@ -377,9 +377,11 @@ export function MaidrRecharts({
 
 /**
  * How many ticks the category axis of the chart drew, counted in the
- * chart's own article and again whenever its content changes: Recharts
- * draws the ticks after its first render, and draws others when the chart
- * is resized.
+ * chart's own article and again whenever the axis changes: Recharts draws
+ * the ticks after its first render, and draws others when the chart is
+ * resized. A reader on the chart keeps their place across the new
+ * conversion and hears its names from their next focus on, as with any new
+ * data for a chart that is not live.
  *
  * Recharts 3 draws a tick's label in `.recharts-xAxis-tick-labels`, apart
  * from the axis; Recharts 2 inside `.recharts-xAxis`.
@@ -396,6 +398,7 @@ function useDrawnTickCount(id: string, horizontal: boolean, watch: boolean): num
     if (article === null)
       return undefined;
     const axis = horizontal ? 'yAxis' : 'xAxis';
+    const containers = `.recharts-${axis}-tick-labels, .recharts-${axis}`;
     const labels = `.recharts-${axis}-tick-labels .recharts-cartesian-axis-tick-value, .recharts-${axis} .recharts-cartesian-axis-tick-value`;
     // None drawn yet is not a count: Recharts draws its ticks after its own
     // first render, and an axis under `hide` never does.
@@ -403,8 +406,17 @@ function useDrawnTickCount(id: string, horizontal: boolean, watch: boolean): num
       const drawn = article.querySelectorAll(labels).length;
       setCount(drawn === 0 ? undefined : drawn);
     };
+    // Only a change to the axis is counted again, not the outline and the
+    // text MAIDR draws in the same article on every key.
+    const touchesAxis = (record: MutationRecord): boolean =>
+      (record.target instanceof Element && record.target.closest(containers) !== null)
+      || [...record.addedNodes, ...record.removedNodes].some(node =>
+        node instanceof Element && (node.matches(containers) || node.querySelector(containers) !== null));
     read();
-    const observer = new MutationObserver(read);
+    const observer = new MutationObserver((records) => {
+      if (records.some(touchesAxis))
+        read();
+    });
     observer.observe(article, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, [id, horizontal, watch]);
