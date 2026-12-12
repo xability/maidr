@@ -4679,9 +4679,12 @@ function stampRadarAttributes(
     return;
   }
 
+  // Every mark is (re)stamped, so a second bind of the same chart finds the
+  // marks a first bind stamped and stamps them again in the same order, as
+  // the polar column's wedges are. Skipping them found none and warned that
+  // highlighting was disabled while the first bind's stamps still worked.
   const candidates = queryMarks(markLayer, 'path[id^="ac_path_"]').filter(path =>
-    // Idempotency — skip marks stamped on a prior bind.
-    !path.hasAttribute(RADAR_ATTR) && hasArcCommand(path) && isFilledDataPath(path));
+    hasArcCommand(path) && isFilledDataPath(path));
 
   if (candidates.length !== spokeCount) {
     console.warn(
