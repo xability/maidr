@@ -715,6 +715,8 @@ function readRows(iterator: AnyChartIterator): Array<Record<string, unknown>> {
       // Waterfall: the step that restates the running total rather than
       // changing it
       'isTotal',
+      // Bubble: what its circle is sized by
+      'size',
       // Grouping
       'fill',
       'group',
@@ -1943,16 +1945,14 @@ function stampScatterAttributes(
 
     const group = groups[layer] ?? [];
     const points = bubbles ? group : group.sort((a, b) => (a.x - b.x) || (a.y - b.y));
-    // A row whose size is missing, not a number, a boolean, or negative
-    // without `displayNegative(true)` draws no bubble (measured on AnyChart
-    // 8.0.0, 8.13.0 and 9.0.0), but the layer still reads it. Paired with the
-    // circles in order, every later row was outlined on the next row's
-    // bubble, so such a series is not stamped at all.
+    // The rows counted are the ones the layer keeps, which leaves out a row
+    // whose size draws no bubble (see {@link drawsBubble}). Should the
+    // circles still not match them, pairing them in order would outline
+    // each later row on the next row's bubble, so the series is not stamped.
     if (bubbles && points.length !== drawn.length) {
       console.warn(
         `[maidr/anychart] Highlighting is disabled for bubble series ${s}: `
-        + `it draws ${points.length} bubbles for ${drawn.length} rows. A row `
-        + 'whose size is missing, not a number or negative draws no bubble.',
+        + `it draws ${points.length} bubbles for ${drawn.length} rows.`,
       );
       continue;
     }
@@ -6566,18 +6566,82 @@ function buildStackedAreaLayer(
  * Date strings on a date-time scale are already instants
  * ({@link extractRawRows}).
  *
+ * A bubble series also draws nothing for a row whose size draws no bubble
+ * (see {@link drawsBubble}).
+ *
  * @param row - One row, as {@link extractRawRows} collects it
  * @param ordinalX - Whether the series is drawn against an ordinal x scale
+ * @param bubble - For a bubble series, which sizes it draws; `null` otherwise
  * @returns The point, or `null` for a row with no marker
  */
-function readScatterPoint(row: Record<string, unknown>, ordinalX: boolean): ScatterPoint | null {
+function readScatterPoint(
+  row: Record<string, unknown>,
+  ordinalX: boolean,
+  bubble: BubbleSizes | null = null,
+): ScatterPoint | null {
   const y = readMagnitude(row);
   if (y === null)
+    return null;
+  if (bubble && !drawsBubble(row, bubble))
     return null;
   if (ordinalX)
     return { x: asNumber(row.x), y };
   const x = row.x === undefined || typeof row.x === 'boolean' ? Number.NaN : Number(row.x);
   return Number.isFinite(x) ? { x, y } : null;
+}
+
+/** Which sizes a bubble series draws a bubble for. */
+interface BubbleSizes {
+  /** Whether it draws one for a negative size (`displayNegative(true)`). */
+  displayNegative: boolean;
+}
+
+/**
+ * Which sizes a series draws a bubble for, or `null` when it is not a bubble
+ * series. A series that cannot say draws none for a negative size, as
+ * AnyChart's default does.
+ *
+ * @param series - A scatter-like series
+ * @returns Its bubble sizes, or `null`
+ */
+function readBubbleSizes(series: AnyChartSeries): BubbleSizes | null {
+  if (!isBubbleSeries(series))
+    return null;
+  try {
+    return { displayNegative: series.displayNegative?.() === true };
+  } catch {
+    return { displayNegative: false };
+  }
+}
+
+/**
+ * Whether AnyChart draws a bubble for a row's size.
+ *
+ * Measured on AnyChart 8.0.0, 8.13.0 and 9.0.0, for the size of one bubble of
+ * three, with `displayNegative` off and on:
+ *
+ *   size                                       drawn
+ *   `null`, absent, `NaN`                      nothing
+ *   `true`, `false`, `'abc'`                   nothing
+ *   `0`, `-0`, `''`, `' '`, `'10'`, `'0x10'`   a bubble
+ *   `Infinity`, `'Infinity'`                   a bubble
+ *   `-5`, `'-5'`, `-Infinity`                  a bubble only with `displayNegative(true)`
+ *
+ * That is `Number`'s reading of the size: a bubble for any number but `NaN`,
+ * and for a negative one only when the series displays negative sizes.
+ *
+ * @param row - One row of a bubble series
+ * @param bubble - Which sizes the series draws
+ * @returns True when the row draws a bubble
+ */
+function drawsBubble(row: Record<string, unknown>, bubble: BubbleSizes): boolean {
+  const raw = row.size;
+  if (raw === undefined || raw === null || typeof raw === 'boolean')
+    return false;
+  const size = Number(raw);
+  if (Number.isNaN(size))
+    return false;
+  return size >= 0 || bubble.displayNegative;
 }
 
 /**
@@ -6600,9 +6664,10 @@ function drawsOrdinalX(series: AnyChartSeries): boolean {
  * point for (see {@link readScatterPoint}), which {@link buildScatterLayer}
  * reads and {@link stampScatterAttributes} pairs with the markers.
  *
- * A row whose `x` is not a number draws no point either. Counted by its value
- * alone, as {@link drawnRowIndices} counts, such a row made the stamper
- * expect one marker more than the chart drew, and warn.
+ * A row whose `x` is not a number draws no point either, and neither does a
+ * bubble row whose size draws no bubble. Counted by its value alone, as
+ * {@link drawnRowIndices} counts, such a row made the stamper expect one
+ * marker more than the chart drew, and warn.
  *
  * @param series - A scatter-like series that is not a dot plot
  * @param rows - Its rows
@@ -6610,7 +6675,8 @@ function drawsOrdinalX(series: AnyChartSeries): boolean {
  */
 function scatterRowIndices(series: AnyChartSeries, rows: Array<Record<string, unknown>>): number[] {
   const ordinalX = drawsOrdinalX(series);
-  return rows.flatMap((row, index) => (readScatterPoint(row, ordinalX) === null ? [] : [index]));
+  const bubble = readBubbleSizes(series);
+  return rows.flatMap((row, index) => (readScatterPoint(row, ordinalX, bubble) === null ? [] : [index]));
 }
 
 function buildScatterLayer(
@@ -6620,16 +6686,23 @@ function buildScatterLayer(
 ): MaidrLayer {
   const rows = extractRawRows(series);
   const ordinalX = drawsOrdinalX(series);
+  const bubble = readBubbleSizes(series);
   // A scatter point has no gap to announce: it is a position, and a row with
   // no position is not on the chart. So the row is left out rather than read
-  // at 0, and the console says how many were.
-  const read = rows.map(r => readScatterPoint(r, ordinalX));
+  // at 0, and the console says how many were. So is a bubble row whose size
+  // draws no bubble: read, it was announced as a point the chart does not
+  // show (#1926).
+  const read = rows.map(r => readScatterPoint(r, ordinalX, bubble));
   const data = read.filter((point): point is ScatterPoint => point !== null);
   if (data.length < rows.length) {
     console.warn(
-      `[maidr/anychart] AnyChart draws no point for ${rows.length - data.length} of the `
-      + `${rows.length} rows of series ${seriesIndex}, whose value or x is missing or not `
-      + 'a number. Leaving those rows out.',
+      bubble
+        ? `[maidr/anychart] AnyChart draws no bubble for ${rows.length - data.length} of the `
+        + `${rows.length} rows of series ${seriesIndex}, whose value, x or size is missing, `
+        + 'not a number, or a size that is negative. Leaving those rows out.'
+        : `[maidr/anychart] AnyChart draws no point for ${rows.length - data.length} of the `
+          + `${rows.length} rows of series ${seriesIndex}, whose value or x is missing or not `
+          + 'a number. Leaving those rows out.',
     );
   }
   return {
