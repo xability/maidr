@@ -163,6 +163,8 @@ These may change without a deprecation period; see [Trace type stability](SCHEMA
 
   `anychart.timeline()` is **not** read. It is a third constructor with a series API of its own whose `moment` series are instants rather than intervals, and announcing one as a schedule would describe work the chart never drew; it binds as nothing instead.
 
+A row whose value is `null`, absent, `NaN`, `true`, `false` or a string that is not a number draws nothing in AnyChart, and is announced as missing rather than as 0 on a column, bar, marker, line, area, step, radar or polar chart. So is an infinite value, which has no place on the value axis: AnyChart 8.13.0 does not draw a chart holding `Infinity` at all, and draws every mark of one holding `-Infinity` off the plot. A blank string (`''`) is drawn as a mark of height 0 and is read as 0. A stacked area, scatter, diverging bar or marimekko chart still reads a missing value as 0.
+
 ### Dates
 
 A line, step, area, scatter, column or bar chart on `anychart.scales.dateTime()` is announced in dates, in the zone AnyChart draws its ticks in: "1/15/2024", or "1/15/2024, 9:00 AM" when two points are less than a day apart. A box, a candlestick or a range column on such a scale is named by the same date, written out ("1/15/2024"). That zone is UTC unless the page sets `anychart.format.outputTimezone()`. The positions may be given as milliseconds, as `Date`s or as date strings; a string is read by the page's `anychart.format.parseDateTime`, as AnyChart reads it, so it follows `anychart.format.inputDateTimeFormat()`. Both settings are read when the chart is bound; one changed after binding is not followed. A chart on the default ordinal scale names its categories as written.
