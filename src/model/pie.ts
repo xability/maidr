@@ -619,7 +619,8 @@ export class PieTrace extends AbstractTrace {
    * element k are the same slice. A different count means the selector is
    * addressing something other than the wedges, and index-aligning it anyway
    * would highlight the wrong slice — better to report no highlight for this
-   * layer than a confidently wrong one.
+   * layer than a confidently wrong one. The one exception is a layer that says
+   * its empty slices draw no wedge; see {@link alignWithDrawnSlices}.
    *
    * The elements are turned round with the data when the walk is reversed,
    * so element k of the row is slice k of the walk either way.
@@ -633,14 +634,51 @@ export class PieTrace extends AbstractTrace {
     }
 
     const wedges = Svg.selectAllElements(selector);
-    if (wedges.length !== this.points[0].length) {
+    const drawn = wedges.length === this.points[0].length
+      ? wedges
+      : this.alignWithDrawnSlices(wedges);
+    if (drawn === null) {
       // Discard the just-inserted hidden clones so they don't leak into the
       // DOM (dispose only removes elements reachable via highlightValues).
       wedges.forEach(wedge => wedge.remove());
       return null;
     }
 
-    return [this.walksReversed ? wedges.reverse() : wedges];
+    return [this.walksReversed ? drawn.reverse() : drawn];
+  }
+
+  /**
+   * Pairs the wedges with the slices that draw one, when the layer says a
+   * slice of 0 or with no value draws none (`domMapping.emptyPoints`).
+   *
+   * AnyChart draws three wedges for `[1, 0, 3, 2]`. Each wedge goes to the
+   * next slice in drawn order that sweeps an angle, and every other slice
+   * gets an invisible placeholder, as `BarTrace` gives a bar of 0 one: moving
+   * onto it outlines nothing rather than a neighbour. Only an exact count is
+   * paired; any other is unreadable, as it is without the hint.
+   *
+   * Paired against `layer.data`, the order the slices are drawn in, before
+   * the caller turns the row round for a counterclockwise walk.
+   *
+   * @param wedges - The elements the selector matched, in drawn order
+   * @returns One element per slice in drawn order, or null when the wedges
+   *   cannot be paired
+   */
+  private alignWithDrawnSlices(wedges: SVGElement[]): SVGElement[] | null {
+    if (this.layer.domMapping?.emptyPoints !== 'omitted') {
+      return null;
+    }
+
+    const sweeps = (this.layer.data as PiePoint[]).map((point) => {
+      const value = toBarValue(point.y);
+      return isMeasured(value) && value !== 0;
+    });
+    if (wedges.length !== sweeps.filter(Boolean).length) {
+      return null;
+    }
+
+    let next = 0;
+    return sweeps.map(sweep => (sweep ? wedges[next++] : Svg.createEmptyElement()));
   }
 
   /**

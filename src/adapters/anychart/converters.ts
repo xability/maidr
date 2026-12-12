@@ -3877,7 +3877,10 @@ function stampPieAttributes(
   if (!isPieChart(chart))
     return;
 
-  const sliceCount = readChartRows(chart).filter(isDrawnDatum).length;
+  // A slice with no value or of 0 draws no wedge, so the wedges are paired
+  // with the slices that draw one, and each carries its own slice's index.
+  const drawn = readChartRows(chart).flatMap((row, index) => (drawsPieWedge(row) ? [index] : []));
+  const sliceCount = drawn.length;
   if (sliceCount === 0)
     return;
 
@@ -3940,8 +3943,22 @@ function stampPieAttributes(
 
   const stampCount = Math.min(sliceCount, candidates.length);
   for (let i = 0; i < stampCount; i++) {
-    candidates[i].setAttribute(PIE_ATTR, `${stampPrefix}0-${i}`);
+    candidates[i].setAttribute(PIE_ATTR, `${stampPrefix}0-${drawn[i]}`);
   }
+}
+
+/**
+ * Whether AnyChart draws a wedge for a pie row: one with a numeric value
+ * (see {@link isDrawnDatum}) other than 0.
+ *
+ * Measured on AnyChart 8.0.0, 8.13.0 and 9.0.0, `[1, 0, 3, 2]` draws three
+ * wedges, as `[1, null, 3, 2]` does.
+ *
+ * @param row - A pie row, as {@link readChartRows} collects it
+ * @returns True when the row draws a wedge
+ */
+function drawsPieWedge(row: Record<string, unknown>): boolean {
+  return isDrawnDatum(row) && asNumber(row.value ?? row.y) !== 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -4875,19 +4892,19 @@ function findPolarWedgeLayer(svg: SVGElement): Element | null {
  * wedge of a polar column chart that draws one series.
  *
  * Within the wedge layer DOM order is data order (measured with the rows given
- * out of angular order as well), so wedge k is spoke k. Nothing is stamped
- * unless the wedge count equals the row count: a row with no value draws no
- * wedge, and pairing the rest by position would put every later spoke's
- * outline on its neighbour.
+ * out of angular order as well). A row with no value draws no wedge, so the
+ * wedges are paired with the rows that draw one, and wedge k is stamped with
+ * its own row's index. Nothing is stamped unless the counts agree.
  *
  * @param svg - The chart's SVG
- * @param spokeCount - The series' row count
+ * @param drawnSpokes - The index of each row that draws a wedge (see
+ *   {@link readDrawnRadialSeries})
  * @param stampPrefix - Panel token prefix, empty for a single chart
  * @param seriesIndex - The series' index in the chart
  */
 function stampPolarWedges(
   svg: SVGElement,
-  spokeCount: number,
+  drawnSpokes: number[],
   stampPrefix: string,
   seriesIndex = 0,
 ): void {
@@ -4906,9 +4923,9 @@ function stampPolarWedges(
   // wedges a first bind stamped and stamps them again in the same order.
   const candidates = ownFilledDataPaths(wedgeLayer).filter(isCurvedPath);
 
-  if (candidates.length !== spokeCount) {
+  if (candidates.length !== drawnSpokes.length) {
     console.warn(
-      `[maidr/anychart] Expected ${spokeCount} polar column wedges but found `
+      `[maidr/anychart] Expected ${drawnSpokes.length} polar column wedges but found `
       + `${candidates.length} after filtering. Highlighting is disabled for `
       + 'this chart; pass an explicit `selectors` entry to override.',
     );
@@ -4916,7 +4933,7 @@ function stampPolarWedges(
   }
 
   candidates.forEach((wedge, i) => {
-    wedge.setAttribute(RADAR_ATTR, `${stampPrefix}${seriesIndex}-${i}`);
+    wedge.setAttribute(RADAR_ATTR, `${stampPrefix}${seriesIndex}-${drawnSpokes[i]}`);
   });
 }
 
@@ -4926,8 +4943,11 @@ function stampPolarWedges(
 interface PolarColumnOwner {
   /** The series' index on the chart, which its stamps carry. */
   index: number;
-  /** How many rows it has. */
-  rowCount: number;
+  /**
+   * The index of each of its rows that draws a wedge: every row but a gap
+   * (see {@link readDrawnRadialSeries}).
+   */
+  drawnSpokes: number[];
 }
 
 /**
@@ -4950,12 +4970,12 @@ interface PolarColumnOwner {
  */
 function polarColumnOwners(
   chart: AnyChartInstance,
-  drawn: Array<{ series: AnyChartSeries; seriesIndex: number; spokeCount: number }>,
+  drawn: DrawnRadialSeries[],
 ): PolarColumnOwner[] | null {
   if (readChartType(chart) !== 'polar')
     return null;
   const owners: Array<PolarColumnOwner & { zIndex: number }> = [];
-  for (const { series, seriesIndex, spokeCount } of drawn) {
+  for (const { series, seriesIndex, drawnSpokes } of drawn) {
     if (!isDrawnSeries(series))
       continue;
     if (!drawsPolarWedges(chart, series))
@@ -4972,13 +4992,13 @@ function polarColumnOwners(
     } catch {
       // A series that reports no z-index keeps its place in series order.
     }
-    owners.push({ index: seriesIndex, rowCount: spokeCount, zIndex });
+    owners.push({ index: seriesIndex, drawnSpokes, zIndex });
   }
   if (owners.length === 0)
     return null;
   // `sort` is stable, so layers at the same z-index stay in series order.
   return owners.sort((a, b) => a.zIndex - b.zIndex)
-    .map(({ index, rowCount }) => ({ index, rowCount }));
+    .map(({ index, drawnSpokes }) => ({ index, drawnSpokes }));
 }
 
 /**
@@ -4987,11 +5007,12 @@ function polarColumnOwners(
  *
  * The wedge layers are the `ac_layer_*` groups holding filled curved paths
  * themselves (see {@link findPolarWedgeLayer}), in document order, and layer k
- * belongs to owner k of {@link polarColumnOwners}. Within a layer, wedge j is
- * row j, as for a single series. Nothing is stamped unless there is a layer
- * per owner. A series whose wedge count differs from its row count (a row
- * with no value draws no wedge) is left unstamped, with a warning; the layers
- * are paired by count, not by wedge, so the other series keep theirs.
+ * belongs to owner k of {@link polarColumnOwners}. Within a layer, the wedges
+ * are paired with the rows that draw one, as for a single series (see
+ * {@link stampPolarWedges}). Nothing is stamped unless there is a layer per
+ * owner. A series whose wedge count differs from the count of its rows that
+ * draw one is left unstamped, with a warning; the layers are paired by
+ * count, not by wedge, so the other series keep theirs.
  *
  * Every wedge is (re)stamped, so a second bind stamps the same wedges again.
  *
@@ -5017,18 +5038,18 @@ function stampPolarColumnSeries(
     return;
   }
 
-  owners.forEach(({ index, rowCount }, k) => {
+  owners.forEach(({ index, drawnSpokes }, k) => {
     const wedges = layers[k];
-    if (wedges.length !== rowCount) {
+    if (wedges.length !== drawnSpokes.length) {
       console.warn(
-        `[maidr/anychart] Expected ${rowCount} polar column wedges for series `
+        `[maidr/anychart] Expected ${drawnSpokes.length} polar column wedges for series `
         + `${index} but found ${wedges.length}. Highlighting is disabled for `
         + 'that series; pass an explicit `selectors` entry to override.',
       );
       return;
     }
     wedges.forEach((wedge, j) => {
-      wedge.setAttribute(RADAR_ATTR, `${stampPrefix}${index}-${j}`);
+      wedge.setAttribute(RADAR_ATTR, `${stampPrefix}${index}-${drawnSpokes[j]}`);
     });
   });
 }
@@ -5104,24 +5125,10 @@ function stampRadarAttributes(
   const { series, seriesIndex, spokeCount, drawnSpokes } = drawn[0];
 
   if (drawsPolarWedges(chart, series)) {
-    // `RadarTrace` outlines a series' own marks only when there is one for
-    // every row. Short of that, it draws a circle at a vertex of each shape it
-    // found. A marker's first vertex is on its edge, so measured on AnyChart
-    // 8.13.0 a radar's or a polar line's outline still sits on the row's own
-    // marker, moved by the marker's radius, as a Cartesian line's with a gap
-    // already did. A wedge's vertices include the chart's centre: with `b`
-    // missing, `a`, `c` and `d` were outlined by circles at the centre. So a
-    // polar column is stamped only when every row draws a wedge.
-    if (drawnSpokes.length < spokeCount) {
-      console.warn(
-        '[maidr/anychart] Highlighting is disabled for this polar column chart: '
-        + `${spokeCount - drawnSpokes.length} of its ${spokeCount} rows have no value `
-        + 'and draw no wedge, and MAIDR outlines the wedges only when every row '
-        + 'draws one.',
-      );
-      return;
-    }
-    stampPolarWedges(svg, spokeCount, stampPrefix, seriesIndex);
+    // A row with no value draws no wedge. Its layer says so
+    // (`domMapping.emptyPoints`, see {@link buildLineLayer}), and `RadarTrace`
+    // pairs the wedges with the rows that draw one (#1916).
+    stampPolarWedges(svg, drawnSpokes, stampPrefix, seriesIndex);
     return;
   }
 
@@ -6424,11 +6431,18 @@ function buildLineLayer(
   // elements it resolved (#1007).
   const points = invertedCategories ? [...written].reverse() : written;
   const data: LinePoint[][] = [points];
+  // A row with no value draws no marker, nor a polar column's wedge, so the
+  // marks the stampers name are those of the other rows (#1916). Said only
+  // where there is such a row, so every other layer is emitted as before.
+  const domMapping: NonNullable<MaidrLayer['domMapping']> = {
+    ...(invertedCategories ? { pointOrder: 'reverse' as const } : {}),
+    ...(points.some(point => point.y === null) ? { emptyPoints: 'omitted' as const } : {}),
+  };
   return {
     id: String(seriesIndex),
     type: TraceType.LINE,
     ...(selectors ? { selectors } : {}),
-    ...(invertedCategories ? { domMapping: { pointOrder: 'reverse' as const } } : {}),
+    ...(Object.keys(domMapping).length > 0 ? { domMapping } : {}),
     data,
   };
 }
@@ -7040,11 +7054,16 @@ function buildCandlestickLayer(
 /**
  * Build a PIE layer from already-read slice rows.
  *
- * Slices with no numeric value are dropped rather than carried through as
- * gaps: AnyChart draws no wedge for one, so keeping it would slide every later
- * slice's highlight onto its neighbour. The percentage each slice represents
- * is deliberately not emitted — MAIDR's pie trace derives it from the values,
- * so there is exactly one source of truth for it.
+ * A slice with no numeric value is carried through as a gap and announced as
+ * missing, as the legend AnyChart draws still lists it. AnyChart draws no
+ * wedge for it, nor for a slice of 0 (measured on 8.0.0, 8.13.0 and 9.0.0:
+ * three wedges for `[1, null, 3, 2]` and for `[1, 0, 3, 2]`), so a layer
+ * holding either says so with `domMapping.emptyPoints`, and `PieTrace` pairs
+ * the wedges {@link stampPieAttributes} names with the other slices. Without
+ * it, a gap was dropped from the layer and a 0 left the pie with no highlight
+ * at all (#1916). The percentage each slice represents is deliberately not
+ * emitted — MAIDR's pie trace derives it from the values, so there is exactly
+ * one source of truth for it.
  *
  * @param rows - The chart's (or series') raw data rows, in slice order
  * @param seriesIndex - Index used as the layer id and in the default selector
@@ -7059,12 +7078,12 @@ function buildPieLayer(
   panel?: PanelContext,
   chart?: AnyChartInstance,
 ): MaidrLayer {
-  const data: PiePoint[] = rows
-    .filter(isDrawnDatum)
-    .map(r => ({
-      x: asString(r.x ?? r.name ?? r._index),
-      y: asNumber(r.value ?? r.y),
-    }));
+  // `NaN` is how a gap travels in a `PiePoint`, whose `y` is a number.
+  const data: PiePoint[] = rows.map(r => ({
+    x: asString(r.x ?? r.name ?? r._index),
+    y: isDrawnDatum(r) ? asNumber(r.value ?? r.y) : Number.NaN,
+  }));
+  const hasEmptySlice = rows.some(r => !drawsPieWedge(r));
 
   // Default selector targets the attribute stamped by
   // {@link stampPieAttributes}, which writes one per wedge in slice order.
@@ -7080,6 +7099,7 @@ function buildPieLayer(
     selectors: selectors ?? defaultSelector,
     data,
     ...pieGeometry(isAngle(start) ? start : 0, true),
+    ...(hasEmptySlice ? { domMapping: { emptyPoints: 'omitted' as const } } : {}),
   };
 }
 

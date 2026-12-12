@@ -17,14 +17,19 @@
  * radar's outline sits on each row's own marker, moved by the marker's
  * radius, as a Cartesian line's already did.
  *
- * Two layers still outline nothing for a chart with a gap, and say so: a
- * polar column, whose wedges `RadarTrace` cannot place without one per row,
- * and a column chart with an inverted category axis, whose bars are named
- * one by one.
+ * A column chart with an inverted category axis, whose bars are named one by
+ * one, still outlines nothing for a chart with a gap, and says so.
+ *
+ * A line-family layer with a gap -- a line, area, step, radar, polar line or
+ * marker series, or a polar column -- says that its gap draws no mark
+ * (`domMapping.emptyPoints`), so the trace pairs the marks with the rows that
+ * draw one, on their own marks (#1916). A polar column with a gap was not
+ * stamped at all before that: without the hint, `RadarTrace` put its outlines
+ * on circles at the chart's centre.
  */
 
 import type { AnyChartInstance, AnyChartIterator, AnyChartSeries } from '@adapters/anychart/types';
-import { bindAnyChart } from '@adapters/anychart/converters';
+import { anyChartToMaidr, bindAnyChart } from '@adapters/anychart/converters';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { JSDOM } from 'jsdom';
 
@@ -331,14 +336,49 @@ describe('bindAnyChart (rows that draw no mark)', () => {
     cleanUp(container);
   });
 
-  it('says why a polar column with a gap is not outlined', () => {
+  it('stamps a polar column\'s wedges with their own rows', () => {
     const { container, marks } = renderRadial('polar-column', POLAR_WEDGES);
 
     bindAnyChart(chart('polar', [series('column', rowsOf(null))], container));
 
-    expect(marks.map(mark => mark.getAttribute(SPOKE_ATTR))).toEqual([null, null, null]);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('1 of its 4 rows have no value'));
+    expect(marks.map(mark => mark.getAttribute(SPOKE_ATTR))).toEqual(['0-0', '0-2', '0-3']);
+    expect(warn).not.toHaveBeenCalled();
     cleanUp(container);
+  });
+
+  it('says on a line-family layer with a gap that the gap draws no mark', () => {
+    const cases: Array<[string, string, boolean]> = [
+      ['line', 'line', false],
+      ['area', 'area', false],
+      ['line', 'step-line', false],
+      ['radar', 'line', false],
+      ['polar', 'marker', false],
+      ['polar', 'column', false],
+      ['line', 'line', true],
+    ];
+    for (const [type, kind, inverted] of cases) {
+      const { container } = host(`${type}-${kind}`);
+      const layer = anyChartToMaidr(chart(type, [series(kind, rowsOf(null))], container, inverted))!
+        .subplots[0][0]
+        .layers[0];
+      cleanUp(container);
+
+      expect(layer.domMapping).toEqual(inverted
+        ? { pointOrder: 'reverse', emptyPoints: 'omitted' }
+        : { emptyPoints: 'omitted' });
+    }
+  });
+
+  it('emits a line-family layer without a gap as before', () => {
+    for (const [type, kind, inverted] of [['line', 'line', false], ['radar', 'line', false], ['polar', 'column', false], ['line', 'line', true]] as const) {
+      const { container } = host(`${type}-${kind}-whole`);
+      const layer = anyChartToMaidr(chart(type, [series(kind, rowsOf(2))], container, inverted))!
+        .subplots[0][0]
+        .layers[0];
+      cleanUp(container);
+
+      expect(layer.domMapping).toEqual(inverted ? { pointOrder: 'reverse' } : undefined);
+    }
   });
 
   it('stamps a line\'s markers with their own rows', () => {

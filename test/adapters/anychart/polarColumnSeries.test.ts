@@ -268,11 +268,13 @@ describe('bindAnyChart (polar chart with several column series)', () => {
     cleanUp(container);
   });
 
-  it('leaves only the series with a row that draws no wedge unstamped', () => {
+  it('pairs the wedges of a series with a gap with its rows that draw one', () => {
     // 8.13.0 drew three wedges for the first series when its row b was null,
-    // still in a layer of its own before the second series'.
+    // still in a layer of its own before the second series'. They were left
+    // unstamped; the layer now says its gap draws no wedge, and `RadarTrace`
+    // pairs the three with a, c and d (#1916).
     const { container, drawn } = renderPolar('polar-columns-null', [
-      { fill: '#64b5f6', wedges: FIRST.slice(0, 3) },
+      { fill: '#64b5f6', wedges: [FIRST[0], FIRST[2], FIRST[3]] },
       { fill: '#1976d2', wedges: SECOND },
     ]);
     const chart = polarChart([
@@ -282,10 +284,12 @@ describe('bindAnyChart (polar chart with several column series)', () => {
 
     bindAnyChart(chart);
 
-    expect(spokes(drawn[0])).toEqual([null, null, null]);
+    expect(spokes(drawn[0])).toEqual(['0-0', '0-2', '0-3']);
     expect(spokes(drawn[1])).toEqual(['1-0', '1-1', '1-2', '1-3']);
-    expect(warn.mock.calls.flat().join(' '))
-      .toContain('Expected 4 polar column wedges for series 0 but found 3');
+    expect(warn).not.toHaveBeenCalled();
+    const [gapped, whole] = anyChartToMaidr(chart)!.subplots[0][0].layers;
+    expect(gapped.domMapping).toEqual({ emptyPoints: 'omitted' });
+    expect(whole.domMapping).toBeUndefined();
     cleanUp(container);
   });
 
