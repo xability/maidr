@@ -1298,7 +1298,9 @@ export interface RechartsAdapterConfig {
    * {@link MaidrRecharts} fills it in by calling the `tickFormatter` of the
    * category axis in its own children on every row. Set it when using the
    * hook, which sees no children:
-   * `data.map((row, index) => format(row[xKey], index))`. An entry that is
+   * `data.map((row, index) => format(row[xKey], index))`, where `index`
+   * counts only the rows that are not missing, as Recharts counts its ticks
+   * (a missing row takes `null`). An entry that is
    * not a string with text in it or a finite number leaves its row's value
    * as it is.
    *
