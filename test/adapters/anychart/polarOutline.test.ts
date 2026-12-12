@@ -12,7 +12,7 @@
  */
 
 import type { AnyChartInstance, AnyChartIterator, AnyChartSeries } from '@adapters/anychart/types';
-import { anyChartToMaidr, bindAnyChart } from '@adapters/anychart/converters';
+import { anyChartToMaidr, bindAnyChart, bindAnyCharts } from '@adapters/anychart/converters';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { TraceType } from '@type/grammar';
 import { JSDOM } from 'jsdom';
@@ -187,11 +187,16 @@ function series(seriesType: string, rows: Array<Record<string, unknown>>): AnyCh
   } as unknown as AnyChartSeries;
 }
 
-function polarChart(all: AnyChartSeries[], container?: HTMLElement): AnyChartInstance {
+function polarChart(
+  all: AnyChartSeries[],
+  container?: HTMLElement,
+  xScaleType = 'ordinal',
+): AnyChartInstance {
   return {
     title: () => 'Wind',
     container: () => container ?? '',
     getType: () => 'polar',
+    xScale: () => ({ getType: () => xScaleType }),
     getSeriesCount: () => all.length,
     getSeriesAt: (i: number) => all[i] ?? null,
   } as unknown as AnyChartInstance;
@@ -246,16 +251,83 @@ describe('bindAnyChart (polar polygon and polyline)', () => {
     cleanUp(container);
   });
 
-  it('stamps nothing and says why when a row breaks the stroke', () => {
+  it('stamps nothing and names the gap when a row with no value breaks the stroke', () => {
     const { container } = renderPolar('polar-polygon-gap', { stroke: STROKE_WITH_GAP });
+    const rows = [ROWS[0], { x: 'b', value: null }, ROWS[2], ROWS[3]];
+    const chart = polarChart([series('polygon', rows)], container);
+
+    bindAnyChart(chart);
+
+    expect(stamped(container)).toEqual([]);
+    expect(warn.mock.calls.flat().join(' ')).toContain(
+      'Expected one closed polar outline through 4 points but found none: a row '
+      + 'with no value breaks the outline there.',
+    );
+    cleanUp(container);
+  });
+
+  it('stamps nothing, and blames no row, when no stroke fits rows that all have values', () => {
+    const { container } = renderPolar('polar-polygon-none', { stroke: STROKE_WITH_GAP });
     const chart = polarChart([series('polygon', ROWS)], container);
 
     bindAnyChart(chart);
 
     expect(stamped(container)).toEqual([]);
-    expect(warn.mock.calls.flat().join(' '))
-      .toContain('Expected one closed polar outline through 4 points but found 0');
+    const warned = warn.mock.calls.flat().join(' ');
+    expect(warned).toContain('Expected one closed polar outline through 4 points but found none.');
+    expect(warned).not.toContain('no value');
     cleanUp(container);
+  });
+
+  it('stamps nothing, and says so, when two strokes fit', () => {
+    const { container } = renderPolar('polar-polygon-two');
+    const twin = element('g', { id: 'ac_layer_twin' }, container.querySelector('#ac_chart_6') as Element);
+    element('path', { id: 'ac_path_twin', fill: 'none', stroke: '#1976d2', d: STROKE }, twin);
+    const chart = polarChart([series('polygon', ROWS)], container);
+
+    bindAnyChart(chart);
+
+    expect(stamped(container)).toEqual([]);
+    const warned = warn.mock.calls.flat().join(' ');
+    expect(warned).toContain('found 2, and cannot tell which is this series\'');
+    expect(warned).not.toContain('no value');
+    cleanUp(container);
+  });
+
+  it('stamps the stroke of the one drawn series with its own index', () => {
+    // On a linear x scale, AnyChart 8.13.0 drew nothing for a series 0 whose x
+    // values were strings, and drew series 1's polygon as on its own.
+    const { container } = renderPolar('polar-polygon-second');
+    const chart = polarChart([
+      series('column', ROWS),
+      series('polygon', ROWS.map(({ value }, i) => ({ x: i * 90, value }))),
+    ], container, 'linear');
+
+    bindAnyChart(chart);
+
+    expect(stamped(container)).toEqual(['ac_path_1h=1-outline']);
+    const layers = anyChartToMaidr(chart)!.subplots[0][0].layers;
+    expect(layers).toHaveLength(1);
+    expect(container.querySelectorAll(layers[0].selectors as string)).toHaveLength(1);
+    cleanUp(container);
+  });
+
+  it('prefixes the stamp with the panel token when bound as one of several panels', () => {
+    const left = renderPolar('polar-panel-left');
+    const right = renderPolar('polar-panel-right', { polygon: false });
+    const leftChart = polarChart([series('polygon', ROWS)], left.container);
+    const rightChart = polarChart([series('polyline', ROWS)], right.container);
+
+    const maidr = bindAnyCharts([[leftChart, rightChart]], { id: 'fig' });
+
+    expect(left.stroke.getAttribute(SPOKE_ATTR)).toBe('fig-0-0:0-outline');
+    expect(right.stroke.getAttribute(SPOKE_ATTR)).toBe('fig-0-1:0-outline');
+    // Each panel's selector resolves to its own stroke alone.
+    const [leftLayer, rightLayer] = maidr!.subplots[0].map(subplot => subplot.layers[0]);
+    expect(Array.from(document.querySelectorAll(leftLayer.selectors as string))).toEqual([left.stroke]);
+    expect(Array.from(document.querySelectorAll(rightLayer.selectors as string))).toEqual([right.stroke]);
+    cleanUp(left.container);
+    cleanUp(right.container);
   });
 
   it('stamps the stroke of one row, not the axis line beside it', () => {
