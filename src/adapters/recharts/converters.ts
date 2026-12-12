@@ -211,6 +211,8 @@ function buildPanelSubplot(
     firstPlace: config.firstPlace,
     // Declared for the grid, as `firstPlace` is: the panels' axes are not read.
     timeAxis: config.timeAxis,
+    // Declared for the grid, as `timeAxis` is.
+    numberAxis: config.numberAxis,
     // Each panel's own axis, not the grid's: a panel draws its own chart, so
     // one verdict for all of them would read the first panel's axis onto every
     // other (#1017).
@@ -265,15 +267,135 @@ function buildPanelSubplot(
  *                     panel's container (subplot mode only)
  */
 function buildLayers(config: RechartsAdapterConfig, panelScope?: string): MaidrLayer[] {
-  const { rows, dated } = withInstants(config.data, config.xKey);
-  const read = rows === config.data ? config : { ...config, data: rows };
-  const layers = read.layers
+  const present = withoutMissingRows(config);
+  const { rows, dated } = withInstants(present.data, present.xKey);
+  const read = rows === present.data ? present : { ...present, data: rows };
+  const built = read.layers
     ? buildComposedLayers(read, panelScope)
     : buildSimpleLayers(read, panelScope);
+  // A layer Recharts draws out of place is read from its rows, not outlined.
+  const layers = built.map((layer, index) =>
+    outlinesRows(read.layers?.[index]?.chartType ?? config.chartType, config) ? layer : unoutlined(layer));
   if (dated || config.timeAxis === true)
     return layers.map(withDateAxis);
-  const names = categoryNameMap(rows, config.xKey, config.categoryNames);
+  const names = categoryNameMap(rows, config.xKey, present.categoryNames);
   return names === undefined ? layers : layers.map(layer => withCategoryNames(layer, names));
+}
+
+/** Whether a row of `data` is missing: `null` or `undefined`. */
+function isMissing(row: unknown): boolean {
+  return row === null || row === undefined;
+}
+
+/**
+ * The config with its missing rows left out of `data`, and the entries of
+ * `categoryNames` that name them with them, so the rest still pair by index.
+ *
+ * Recharts draws no mark for a missing row, and the builders read a field
+ * off every row, so one missing row made the whole conversion throw (#1754).
+ *
+ * @param config - The chart's (or one panel's) config
+ * @returns The same config when no row is missing, else a copy without them
+ */
+function withoutMissingRows(config: RechartsAdapterConfig): RechartsAdapterConfig {
+  const { data, categoryNames } = config;
+  if (!data || !data.some(isMissing))
+    return config;
+  const kept = (_: unknown, index: number): boolean => !isMissing(data[index]);
+  return {
+    ...config,
+    data: data.filter(row => !isMissing(row)),
+    ...(categoryNames === undefined ? {} : { categoryNames: categoryNames.filter(kept) }),
+  };
+}
+
+/**
+ * The chart types Recharts places by their values along a number axis, so
+ * that a missing row moves no other row: measured for a line, an area, a
+ * stacked area and a scatter (an empty symbol stands for the missing row,
+ * which the selector does not name). A step is a `<Line>`.
+ */
+const PLACED_BY_VALUE: ReadonlySet<RechartsChartType> = new Set<RechartsChartType>(['line', 'step', 'area', 'stacked_area', 'scatter']);
+
+/**
+ * The chart types Recharts places by row index, among all the rows, missing
+ * ones included: on a category axis, or as a funnel's stages. The rows after
+ * a missing one are drawn one category on (or not at all), so only missing
+ * rows at the end leave the marks where the rows say.
+ */
+const PLACED_BY_INDEX: ReadonlySet<RechartsChartType> = new Set<RechartsChartType>([
+  'bar',
+  'stacked_bar',
+  'dodged_bar',
+  'normalized_bar',
+  'line',
+  'step',
+  'area',
+  'stacked_area',
+  'scatter',
+  'funnel',
+]);
+
+/**
+ * Whether a layer's marks are where its rows say, so its selectors can
+ * outline them, with the missing rows of `data` left out.
+ *
+ * A `<Pie>` leaves out the missing rows itself. Any other chart type not
+ * measured with a missing row, a radar among them (it draws a dot at the
+ * centre for one), is not outlined: a wrong outline is worse than none.
+ *
+ * @param chartType - The layer's chart type
+ * @param config - The chart's (or one panel's) config, with its rows as given
+ * @returns True when the layer keeps its selectors
+ */
+function outlinesRows(chartType: RechartsChartType | undefined, config: RechartsAdapterConfig): boolean {
+  const data = config.data ?? [];
+  const first = data.findIndex(isMissing);
+  if (first === -1 || chartType === 'pie')
+    return true;
+  if (chartType === undefined)
+    return false;
+  if (config.numberAxis === true && PLACED_BY_VALUE.has(chartType))
+    return true;
+  return PLACED_BY_INDEX.has(chartType) && !data.slice(first + 1).some(row => !isMissing(row));
+}
+
+/**
+ * A layer with no selectors: read aloud, and outlining nothing.
+ *
+ * @param layer - The layer as it was built
+ * @returns The same layer without its selectors
+ */
+function unoutlined(layer: MaidrLayer): MaidrLayer {
+  const { selectors, ...rest } = layer;
+  return rest;
+}
+
+/**
+ * What the console says of a chart one of whose layers is not outlined
+ * because `data` has a missing row: that Recharts draws the rows after it
+ * at the wrong category, and that leaving the missing rows out of `data`
+ * puts both the drawing and the reading right.
+ *
+ * @param config - The chart's config
+ * @returns The warning, or `undefined` when every layer is outlined
+ */
+export function missingRowWarning(config: RechartsAdapterConfig): string | undefined {
+  const panels: RechartsAdapterConfig[] = config.subplots
+    ? normalizeRechartsSubplotGrid(config.subplots, config.columns).flat().map(panel => ({
+        ...config,
+        data: panel.data ?? config.data,
+        chartType: panel.chartType,
+        layers: panel.layers,
+      }))
+    : [config];
+  const unread = panels.some(panel => (panel.layers?.map(layer => layer.chartType) ?? [panel.chartType])
+    .some(chartType => !outlinesRows(chartType, panel)));
+  if (!unread)
+    return undefined;
+  return `[maidr/recharts] Chart "${config.id}": data has a missing row (null or undefined). Recharts draws `
+    + 'the values after a missing row at the wrong category, so the chart is read from the rows it has and its '
+    + 'marks are not outlined. Removing the missing rows from data puts both the drawing and the reading right.';
 }
 
 /** Whether a value is a `Date` that names an instant. */
@@ -1277,7 +1399,7 @@ export function ridgelineAreaWarning(
     || ridgelineConfig?.groupKey === undefined || selectorOverride !== undefined || !Array.isArray(data)) {
     return undefined;
   }
-  const groups = [...new Set(data.flatMap(item => ridgelineSampleOf(item, ridgelineConfig)?.group ?? []))];
+  const groups = [...new Set(data.flatMap(item => (isMissing(item) ? undefined : ridgelineSampleOf(item, ridgelineConfig))?.group ?? []))];
   const { areas } = ridgelineConfig;
   if (groups.length === 0 || ridgelineAreaPlaces(groups, areas) !== undefined) {
     return undefined;

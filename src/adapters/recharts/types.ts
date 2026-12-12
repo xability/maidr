@@ -1270,6 +1270,26 @@ export interface RechartsAdapterConfig {
   timeAxis?: boolean;
 
   /**
+   * Whether `xKey` is placed along a number axis: an `<XAxis type="number">`,
+   * or the `<YAxis>` of a chart drawn on its side, which is a number axis
+   * unless it says `type="category"`.
+   *
+   * Read only when `data` has a missing row (`null` or `undefined`). Recharts
+   * places a row on a category axis by its index among all the rows, so the
+   * rows after a missing one are drawn at the wrong category; on a number
+   * axis a line, step, area or scatter is drawn where its values put it, and
+   * those keep their outline. {@link MaidrRecharts} reads it off the axis in
+   * its own children; set it when using the hook, which sees no children.
+   *
+   * An `<XAxis>` without `type` is a category axis in every chart, a
+   * `<ScatterChart>` included. Only the axis along `xKey` is read: a scatter
+   * is taken to have a number axis for its other coordinate too. A bar,
+   * stacked or dodged bar and every other chart type is placed by index
+   * whatever its axis, so for them this changes nothing.
+   */
+  numberAxis?: boolean;
+
+  /**
    * What the category axis prints for each row of `data`, in the same order:
    * the text its `tickFormatter` makes of the row's value under `xKey`. A
    * category is then announced by that text rather than by its value, so
