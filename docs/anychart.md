@@ -167,7 +167,7 @@ A row whose value is `null`, absent, `NaN`, `true`, `false` or a string that is 
 
 Such a row has no outline, and every other row keeps its own: the adapter pairs the marks AnyChart drew with the rows that drew one. On a line, area, radar or polar line the outline is drawn on the row's marker. Two charts with such a row are not outlined at all, and the console says why: a polar column, and a column or bar chart whose category axis is inverted. On a column, bar, dot or lollipop chart with such a row, a row of 0 is not outlined either.
 
-A bubble is outlined on the circle AnyChart draws for it, whatever its size. A row whose `size` is missing, not a number, a boolean, or negative without `displayNegative(true)` draws no bubble. A bubble series with such a row is still read in full, but none of its bubbles is outlined, and the console says why.
+A bubble is outlined on the circle AnyChart draws for it, whatever its size. A row whose `size` is missing, `NaN`, a boolean or a string that is not a number draws no bubble, and neither does a negative size unless the series sets `displayNegative(true)`. A bubble series leaves such a row out, as a scatter does, and a console warning says how many rows it left out. A size of 0, `''`, a numeric string or `Infinity` draws a bubble and is kept.
 
 ### Dates
 

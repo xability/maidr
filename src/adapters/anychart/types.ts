@@ -123,6 +123,11 @@ export interface AnyChartSeries {
    * the chart sets it. Layers are written into the SVG in z-index order.
    */
   zIndex?: () => number;
+  /**
+   * Whether a bubble series draws a bubble for a negative size. Off unless
+   * the chart turns it on.
+   */
+  displayNegative?: () => boolean;
 }
 
 /**

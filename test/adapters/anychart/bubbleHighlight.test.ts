@@ -373,27 +373,27 @@ describe('bindAnyChart (bubble series)', () => {
     cleanUp(container);
   });
 
-  it('stamps no bubble of a series with a row that draws none', () => {
-    // Measured on 8.0.0, 8.13.0 and 9.0.0: a size of -15 and one of `null`
-    // draw no circle. Paired in order, the row of x = 2 was outlined on the
-    // bubble of x = 4, and x = 3 on x = 5.
+  it('stamps no bubble of a series whose circles do not match the rows it keeps', () => {
+    // A row whose size draws no bubble is left out of the layer and of the
+    // count (#1926, see bubbleUndrawnRows.test.ts). Should the circles still
+    // not match the rows, pairing them in order would outline each later row
+    // on the next row's bubble, so the series is not stamped. Here one circle
+    // of three is missing for no reason the adapter reads.
     const rows: Row[] = [
       { x: 1, value: 10, size: 5 },
-      { x: 2, value: 20, size: -15 },
-      { x: 3, value: 15 },
       { x: 4, value: 25, size: 0 },
       { x: 5, value: 5, size: 10 },
     ];
-    const { container, shapes } = createRenderedChart('undrawn', [
-      [circle(128.3, 250.3, 80), circle(399.3, 90.3, 32), circle(489.7, 303.7, 128)],
+    const { container, shapes } = createRenderedChart('unmatched', [
+      [circle(128.3, 250.3, 80), circle(489.7, 303.7, 128)],
     ]);
     const chart = createChart([createSeries('bubble', rows, 'B', { zIndex: () => 30 })], container);
 
     bindAnyChart(chart);
 
-    expect(stamps(shapes[0], POINT_ATTR)).toEqual([null, null, null]);
+    expect(stamps(shapes[0], POINT_ATTR)).toEqual([null, null]);
     expect(warnings()).toContainEqual(expect.stringContaining(
-      'Highlighting is disabled for bubble series 0: it draws 3 bubbles for 5 rows',
+      'Highlighting is disabled for bubble series 0: it draws 2 bubbles for 3 rows',
     ));
 
     cleanUp(container);

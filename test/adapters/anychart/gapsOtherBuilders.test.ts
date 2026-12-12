@@ -278,9 +278,11 @@ describe('anyChartToMaidr (scatter with a row with no position)', () => {
   });
 
   it('keeps a bubble\'s category x on an ordinal scale, read as before', () => {
+    // Each row carries a size: a bubble row with none draws no bubble and is
+    // left out (#1926, see bubbleUndrawnRows.test.ts).
     const layer = onlyLayer(chart('column', [series('bubble', 'P', [
-      { x: 'a', value: 1 },
-      { x: 'b', value: 2 },
+      { x: 'a', value: 1, size: 3 },
+      { x: 'b', value: 2, size: 5 },
     ], 'ordinal')]));
 
     expect(layer.data).toEqual([{ x: 0, y: 1 }, { x: 0, y: 2 }]);
