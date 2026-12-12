@@ -12,7 +12,7 @@ Three capabilities work together:
 
 Data updates are applied **in place**: the user's current position, active modes (text, braille, sonification), and keyboard focus are all preserved while axes ranges, navigation, braille, and text descriptions reflect the new data immediately.
 
-The update itself says nothing while the reader keeps their place, and the outline stays on their point. When the new data cannot keep them there, MAIDR announces where they now are, as a move would. This happens when the data no longer has their point, so they are moved to the nearest one, or when its layers changed, so they start over.
+The update itself says nothing while the reader keeps their place, and the outline stays on their point. A replacement that keeps the same layer and point index stays silent even when the value there changed, for example a streaming window sent as a full replacement; the reader hears the new value on their next key. When the new data cannot keep them there, MAIDR announces where they now are, as a move would. This happens when the data no longer has their point, so they are moved to the nearest one, or when its layers changed, so they start over.
 
 Complete runnable demos: [`examples/live-line.html`](https://github.com/xability/maidr/blob/main/examples/live-line.html) (streaming line chart), [`examples/live-candlestick.html`](https://github.com/xability/maidr/blob/main/examples/live-candlestick.html) (multi-layer simulated stock ticker: candlestick + volume + moving average), and [`examples/live-coinbase.html`](https://github.com/xability/maidr/blob/main/examples/live-coinbase.html) (**real** live market data from Coinbase's public WebSocket feed).
 

@@ -180,6 +180,8 @@ describe('Controller.updateData under a reader in the chart', () => {
     expect(texts).toEqual(['Tick is 2, Reading is 300']);
   });
 
+  // `traceEntry` is true until the reader's first move, when no point is
+  // outlined yet: the update leaves it so.
   it('says nothing to a reader who has not moved to a point yet', () => {
     const reading = readTo(0);
     const texts = shown();
@@ -215,5 +217,62 @@ describe('Controller.updateData under a reader in the chart', () => {
     expect(outlines()).toBe(shownBefore);
     expect(warn.mock.calls.flat().join('\n')).not.toContain('resolved to no element');
     warn.mockRestore();
+  });
+
+  it('outlines nothing for a reader who has not moved to a point yet', () => {
+    document.body.innerHTML = '<article id="maidr-article-bars"><figure><div id="plot"><svg xmlns="http://www.w3.org/2000/svg"><g id="bars"><rect/><rect/><rect/></g></svg></div></figure></article>';
+    const bars = (scale: number): Maidr => ({
+      id: 'bars',
+      subplots: [[{
+        layers: [{
+          id: 'bars',
+          type: TraceType.BAR,
+          axes: { x: { label: 'Slot' }, y: { label: 'Value' } },
+          data: [{ x: 'a', y: scale }, { x: 'b', y: 2 * scale }, { x: 'c', y: 3 * scale }],
+          selectors: '#bars rect',
+        }],
+      }]],
+    });
+    controller = new Controller(bars(1), document.getElementById('plot') as HTMLElement, createMaidrStore());
+
+    controller.updateData(bars(10));
+
+    expect(document.querySelectorAll('[data-maidr-owned]:not([visibility="hidden"])')).toHaveLength(0);
+  });
+
+  it('outlines the point it announces on the layer the reader is on, when that layer got shorter', () => {
+    document.body.innerHTML = '<article id="maidr-article-two"><figure><div id="plot"><svg xmlns="http://www.w3.org/2000/svg">'
+      + '<g id="first"><rect data-k="a1"/><rect data-k="a2"/><rect data-k="a3"/></g>'
+      + '<g id="second"><rect data-k="b1"/><rect data-k="b2"/><rect data-k="b3"/></g>'
+      + '</svg></div></figure></article>';
+    const layer = (id: string, values: number[]): Maidr['subplots'][number][number]['layers'][number] => ({
+      id,
+      type: TraceType.BAR,
+      axes: { x: { label: 'Slot' }, y: { label: 'Value' } },
+      data: values.map((y, index) => ({ x: ['a', 'b', 'c'][index], y })),
+      selectors: `#${id} rect`,
+    });
+    const two = (second: number[]): Maidr => ({ id: 'two', subplots: [[{ layers: [layer('first', [1, 2, 3]), layer('second', second)] }]] });
+    store = createMaidrStore();
+    controller = new Controller(two([10, 20, 30]), document.getElementById('plot') as HTMLElement, store);
+    const run = (command: string): void => {
+      controller?.getContextValue().commandExecutor.executeCommand(command as Keys);
+    };
+    run('MOVE_RIGHT');
+    run('MOVE_TO_NEXT_TRACE');
+    run('MOVE_RIGHT');
+    run('MOVE_RIGHT');
+    const texts = shown();
+
+    // Drawn again with two bars on the second layer, as the chart would be.
+    document.querySelector('[data-k="b3"]')?.remove();
+    controller.updateData(two([40, 50]));
+    // Its copies carry the mark's attributes; the hidden ones are not the outline.
+    const outlined = Array.from(document.querySelectorAll('[data-maidr-owned]:not([visibility="hidden"])'))
+      .map(element => element.getAttribute('data-k') ?? element.querySelector('[data-k]')?.getAttribute('data-k'));
+
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain('50');
+    expect(outlined).toEqual(['b2']);
   });
 });

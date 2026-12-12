@@ -844,9 +844,13 @@ export class Controller implements Disposable {
       this.registerNavigateCallback(maidr.onNavigate);
     }
 
+    // `traceEntry` stays true until the reader's first move: before it no
+    // point is outlined, and none is drawn here.
+    const wasOnPoint = before !== null && !before.traceEntry;
     if (!appended && before !== null && !isSamePlace(before, this.context.captureNavigation())) {
+      // Announced as a move is, which outlines the new place at any depth.
       this.context.notifyStateUpdate();
-    } else if (before !== null && !before.traceEntry) {
+    } else if (wasOnPoint) {
       // Where the reader still is, outlined again without a word.
       this.highlightService.update(this.context.state);
     }
