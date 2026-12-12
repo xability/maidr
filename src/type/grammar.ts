@@ -2368,6 +2368,35 @@ export interface MaidrLayer {
      * of the series, which is worse than the direction being wrong on its own.
      */
     pointOrder?: 'data' | 'reverse';
+    /**
+     * Whether the chart draws a mark for a point that has nothing to show:
+     * a point with no value (`null`, absent, or anything else the trace reads
+     * as missing) and, on a pie, a slice of 0, which sweeps no angle.
+     * `'drawn'` (the default) => the selectors match one element per point,
+     * as every layer has always read them.
+     * `'omitted'` => such a point draws no mark, so the selectors match the
+     * marks of the other points only, in the same order.
+     *
+     * AnyChart draws no wedge for a pie slice of 0 and no marker or wedge
+     * for a row with no value, so a pie of `[1, 0, 3, 2]` has three wedges
+     * for four slices, and a radar of `[1, null, 3, 2.5]` three markers for
+     * four spokes. Paired one to one, they cannot be read: a pie declines
+     * its highlight, and a line falls back to reading vertices off the marks'
+     * outlines, which puts each outline a marker's radius away from its mark,
+     * or on the chart's centre for a polar column's wedges (#1916).
+     *
+     * With `'omitted'`, a layer whose matches are exactly one per point is
+     * read as before. One whose matches are exactly one per point that draws
+     * a mark pairs them, in drawn order, with those points; a point that
+     * draws none outlines nothing. Any other count is read as it is without
+     * this field. `pointOrder` and a counterclockwise `direction` still apply:
+     * the pairing is made in the order the chart draws the points.
+     *
+     * Read by `PieTrace` and by `LineTrace` (and the traces built on it, such
+     * as radar, polar area, step and area) and ignored by every other type.
+     * Omit it unless the chart is known to leave such points unmarked.
+     */
+    emptyPoints?: 'drawn' | 'omitted';
   };
   /**
    * Axis configuration. Every axis (x, y, z) is specified as an {@link AxisConfig}

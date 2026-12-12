@@ -1478,8 +1478,8 @@ export class LineTrace extends AbstractTrace {
    * and use them directly for highlighting (like BarTrace does).
    * Works when the charting library renders individual dot/circle elements.
    */
-  private mapViaDomElements(selectors: string[]): SVGElement[][] | null {
-    const svgElements: SVGElement[][] = [];
+  private mapViaDomElements(selectors: string[]): (SVGElement[] | SVGElement)[][] | null {
+    const svgElements: (SVGElement[] | SVGElement)[][] = [];
     let allFailed = true;
 
     for (let r = 0; r < selectors.length; r++) {
@@ -1502,16 +1502,62 @@ export class LineTrace extends AbstractTrace {
       // for the points' marks, and the second point outlined the template,
       // which draws nothing. Path parsing below already leaves it out.
       const elements = LineTrace.drawnMatches(selectors[r]);
-      if (elements.length === 0 || elements.length !== this.lineValues[r].length) {
+      const cells = elements.length === this.lineValues[r].length
+        ? elements
+        : this.alignWithMeasuredPoints(elements, r);
+      if (elements.length === 0 || cells === null) {
         svgElements.push([]);
         continue;
       }
       allFailed = false;
-      svgElements.push(elements);
+      svgElements.push(cells);
       this.offerStrokeBeside(elements);
     }
 
     return allFailed ? null : svgElements;
+  }
+
+  /**
+   * Pairs a series' marks with its points that have a value, when the layer
+   * says a point with no value draws no mark (`domMapping.emptyPoints`).
+   *
+   * AnyChart draws three markers for `[1, null, 3, 2.5]`. Without the hint
+   * the count differs from the points', so the series falls back to path
+   * parsing, which reads the markers' outlines as vertices and draws its own
+   * circles a marker's radius away from them -- or, for a polar column's
+   * wedges, at the chart's centre. With it, each mark goes to the next point
+   * in drawn order that has a value, and a gap gets an empty cell, as
+   * {@link markersAlongPieces} gives one: moving onto it outlines nothing.
+   * An empty cell rather than a placeholder element, because a placeholder
+   * has a centre (the page's origin) that hovering would find.
+   *
+   * Only an exact count is paired; any other is left to path parsing, as it
+   * is without the hint. Cells are built in drawn order, as the marks are;
+   * {@link mapToSvgElements} puts a reversed series back in data order.
+   *
+   * @param elements - The series' marks, in drawn order
+   * @param row - Index of the series
+   * @returns One cell per point in drawn order, or null when the marks
+   *   cannot be paired
+   */
+  private alignWithMeasuredPoints(
+    elements: SVGElement[],
+    row: number,
+  ): (SVGElement[] | SVGElement)[] | null {
+    if (this.layer.domMapping?.emptyPoints !== 'omitted') {
+      return null;
+    }
+
+    const values = this.lineValues[row];
+    const count = values.length;
+    const measured = Array.from({ length: count }, (_, drawn) =>
+      isMeasured(values[this.drawsPointsReversed ? count - 1 - drawn : drawn]));
+    if (elements.length !== measured.filter(Boolean).length) {
+      return null;
+    }
+
+    let next = 0;
+    return measured.map(hasValue => (hasValue ? elements[next++] : []));
   }
 
   /**

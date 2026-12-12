@@ -784,6 +784,8 @@ describe('anyChartToMaidr (pie chart)', () => {
       { x: 'Bananas', y: 50 },
       { x: 'Cherries', y: 20 },
     ]);
+    // Every slice draws a wedge, so the layer has no hint to give.
+    expect(layer.domMapping).toBeUndefined();
   });
 
   it('carries a rotated start over and declares nothing for the default', () => {
@@ -820,7 +822,11 @@ describe('anyChartToMaidr (pie chart)', () => {
     expect(layer.axes).toEqual({ x: { label: 'Fruit' }, y: { label: 'Units' } });
   });
 
-  it('drops slices with no numeric value, which AnyChart draws no wedge for', () => {
+  it('keeps a slice with no numeric value as a gap, which AnyChart draws no wedge for', () => {
+    // It used to be dropped, which was the only way to keep every later
+    // slice's highlight on its own wedge. AnyChart's legend still lists the
+    // slice, so it is now read, as missing, and the layer says it draws no
+    // wedge (#1916).
     const chart = createPieChart('Fruit', [
       ['Apples', 30],
       ['Bananas', null],
@@ -831,8 +837,10 @@ describe('anyChartToMaidr (pie chart)', () => {
 
     expect(layer.data as PiePoint[]).toEqual([
       { x: 'Apples', y: 30 },
+      { x: 'Bananas', y: Number.NaN },
       { x: 'Cherries', y: 20 },
     ]);
+    expect(layer.domMapping).toEqual({ emptyPoints: 'omitted' });
   });
 
   it('scopes pie selectors to the panel token in multi-panel mode', () => {
@@ -875,15 +883,20 @@ describe('bindAnyChart (pie stamping)', () => {
     container.closest('[data-maidr-anychart-host]')?.remove();
   });
 
-  it('counts only the slices the layer emits, so a null row does not warn', () => {
-    // AnyChart draws no wedge for a valueless row, so a three-row pie renders
-    // two wedges — and the layer emits two slices. Counting the raw rows would
-    // report a shortfall on a chart that is in fact perfectly aligned.
-    const container = createContainerWithSvg('pie-null');
+  it.each([
+    ['a null row', null],
+    ['a row of 0', 0],
+  ])('pairs the wedges with the slices that draw one past %s', (_case, value) => {
+    // AnyChart draws no wedge for a valueless row or for a 0 (measured on
+    // 8.0.0, 8.13.0 and 9.0.0), so a three-row pie renders two wedges. Each
+    // carries its own slice's index, and the layer keeps the slice and says
+    // it draws no wedge, so `PieTrace` pairs the two with Apples and
+    // Cherries (#1916). A 0 used to leave the pie with no highlight.
+    const container = createContainerWithSvg(`pie-empty-${value}`);
     const wedges = appendPieWedges(container, 2);
     const chart = createPieChart(
       'Fruit',
-      [['Apples', 30], ['Bananas', null], ['Cherries', 20]],
+      [['Apples', 30], ['Bananas', value], ['Cherries', 20]],
       { container },
     );
     const warnSpy = jest.spyOn(console, 'warn');
@@ -891,8 +904,15 @@ describe('bindAnyChart (pie stamping)', () => {
     bindAnyChart(chart);
 
     expect(wedges.map(w => w.getAttribute('data-maidr-anychart-pie-slice')))
-      .toEqual(['0-0', '0-1']);
+      .toEqual(['0-0', '0-2']);
     expect(warnSpy.mock.calls.flat().join(' ')).not.toContain('pie wedges');
+    const layer = anyChartToMaidr(chart)!.subplots[0][0].layers[0];
+    expect(layer.data).toEqual([
+      { x: 'Apples', y: 30 },
+      { x: 'Bananas', y: value === null ? Number.NaN : 0 },
+      { x: 'Cherries', y: 20 },
+    ]);
+    expect(layer.domMapping).toEqual({ emptyPoints: 'omitted' });
 
     container.closest('[data-maidr-anychart-host]')?.remove();
   });
