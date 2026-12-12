@@ -3045,6 +3045,129 @@ function resolveRadialType(
 }
 
 /**
+ * The type a radial series' x scale reports, asking the series first and the
+ * chart second, or `undefined` when neither can be asked.
+ *
+ * @param chart - The radial chart
+ * @param series - One of its series
+ * @returns The scale's type, such as `'ordinal'` or `'linear'`
+ */
+function readRadialXScaleType(
+  chart: AnyChartInstance,
+  series: AnyChartSeries,
+): string | undefined {
+  for (const owner of [series, chart] as Array<{ xScale?: () => AnyChartScale | null }>) {
+    try {
+      const type = owner.xScale?.()?.getType?.();
+      if (typeof type === 'string')
+        return type;
+    } catch {
+      // Ask the next owner.
+    }
+  }
+  return undefined;
+}
+
+/**
+ * A radial series' rows, split into those AnyChart places on the circle and
+ * those it draws nothing for.
+ *
+ * On an ordinal x scale every row has a spoke. On any other scale -- a polar
+ * chart's default is linear -- AnyChart places a row by its `x` as a number.
+ * Measured on AnyChart 8.13.0, with `anychart.polar()` left at its linear
+ * scale: string x values (`'a'`, `'b'`, ...) draw no wedge, marker or line for
+ * any series type, numeric strings (`'90'`) are drawn, and on a date-time scale
+ * an x that is not a date is not drawn either. A row with no `x` is placed by
+ * its index. Date strings on a date-time scale have already been read as
+ * instants by {@link extractRawRows}, so they arrive here as numbers.
+ *
+ * A scale that cannot be asked counts as ordinal, so a chart that cannot be
+ * asked keeps the reading it has today.
+ *
+ * @param chart - The radial chart
+ * @param series - One of its series
+ * @returns The placed rows, the number not placed, the scale's type, and the
+ * first x not placed
+ */
+function readPlacedRadialRows(
+  chart: AnyChartInstance,
+  series: AnyChartSeries,
+): {
+  placed: Array<Record<string, unknown>>;
+  unplaced: number;
+  scaleType: string | undefined;
+  example: unknown;
+} {
+  const rows = extractRawRows(series);
+  const scaleType = readRadialXScaleType(chart, series);
+  if (scaleType === undefined || scaleType === 'ordinal')
+    return { placed: rows, unplaced: 0, scaleType, example: undefined };
+  const placed = rows.filter(isPlacedOnMeasuredScale);
+  const example = rows.find(row => !isPlacedOnMeasuredScale(row))?.x;
+  return { placed, unplaced: rows.length - placed.length, scaleType, example };
+}
+
+/**
+ * Whether a row's `x` is one a measured (non-ordinal) scale can place.
+ *
+ * @param row - One row of a radial series
+ * @returns False for an `x` that does not read as a number
+ */
+function isPlacedOnMeasuredScale(row: Record<string, unknown>): boolean {
+  const x = row.x;
+  // A `null` x never gets here as one: `readRows` drops it, and the row is
+  // placed by its index. Otherwise `Number`, as AnyChart reads it: measured on
+  // 8.13.0, a row whose x is `null`, `true`, `false`, `''` or `' '` is drawn,
+  // and one whose x is `'a'` is not.
+  if (x === undefined)
+    return true;
+  return Number.isFinite(Number(x));
+}
+
+/**
+ * The radial series {@link warnUnplacedRadialRows} has already warned about.
+ * A bound chart is read again each time AnyChart redraws it, and the cause has
+ * not changed.
+ */
+const warnedUnplacedSeries = new WeakSet<AnyChartSeries>();
+
+/**
+ * Say that AnyChart drew no mark for some or all of a radial series' rows
+ * because their x values are not numbers on a measured x scale. Said once per
+ * series.
+ *
+ * @param chart - The radial chart
+ * @param series - The series
+ * @param seriesIndex - The series' index in the chart
+ * @param rows - What {@link readPlacedRadialRows} found
+ * @param rows.placed - The rows AnyChart places
+ * @param rows.unplaced - How many rows it draws nothing for
+ * @param rows.scaleType - The x scale's type
+ * @param rows.example - The first x it draws nothing for
+ */
+function warnUnplacedRadialRows(
+  chart: AnyChartInstance,
+  series: AnyChartSeries,
+  seriesIndex: number,
+  rows: { placed: unknown[]; unplaced: number; scaleType: string | undefined; example: unknown },
+): void {
+  if (warnedUnplacedSeries.has(series))
+    return;
+  warnedUnplacedSeries.add(series);
+  const chartType = readChartType(chart) || 'radial';
+  const what = rows.placed.length === 0
+    ? `none of its ${rows.unplaced} points. Skipping the series`
+    : `nothing for ${rows.unplaced} of its ${rows.unplaced + rows.placed.length} `
+      + 'points. Skipping those points';
+  console.warn(
+    `[maidr/anychart] Series ${seriesIndex} of this ${chartType} chart has x `
+    + `values that are not numbers (such as ${JSON.stringify(rows.example)}) on a `
+    + `${rows.scaleType} x scale, so AnyChart draws ${what}. Set an ordinal x `
+    + 'scale (`chart.xScale(\'ordinal\')`) to draw them.',
+  );
+}
+
+/**
  * Read a single-dataset chart's rows from its chart-level data view.
  *
  * A pie, a funnel and a tag cloud are all single-dataset charts: like the
@@ -4329,6 +4452,30 @@ function drawsPolarWedges(chart: AnyChartInstance, series: AnyChartSeries): bool
 }
 
 /**
+ * The series of a radial chart that draw at least one mark, with their index
+ * in the chart and the number of rows they draw (see
+ * {@link readPlacedRadialRows}).
+ *
+ * @param chart - The radial chart
+ * @returns The drawn series, in chart order
+ */
+function readDrawnRadialSeries(
+  chart: AnyChartInstance,
+): Array<{ series: AnyChartSeries; seriesIndex: number; spokeCount: number }> {
+  const drawn: Array<{ series: AnyChartSeries; seriesIndex: number; spokeCount: number }> = [];
+  const count = chart.getSeriesCount();
+  for (let i = 0; i < count; i++) {
+    const series = chart.getSeriesAt(i);
+    if (!series)
+      continue;
+    const spokeCount = readPlacedRadialRows(chart, series).placed.length;
+    if (spokeCount > 0)
+      drawn.push({ series, seriesIndex: i, spokeCount });
+  }
+  return drawn;
+}
+
+/**
  * Locate the SVG `<g>` layer holding a polar column's wedges.
  *
  * Measured on AnyChart 8.0.0, 8.13.0 and 9.0.0: each wedge is one filled
@@ -4362,8 +4509,8 @@ function findPolarWedgeLayer(svg: SVGElement): Element | null {
 }
 
 /**
- * Stamp `data-maidr-anychart-spoke="0-<spokeIndex>"` on every wedge of a
- * single-series polar column chart.
+ * Stamp `data-maidr-anychart-spoke="<seriesIndex>-<spokeIndex>"` on every
+ * wedge of a polar column chart that draws one series.
  *
  * Within the wedge layer DOM order is data order (measured with the rows given
  * out of angular order as well), so wedge k is spoke k. Nothing is stamped
@@ -4374,11 +4521,13 @@ function findPolarWedgeLayer(svg: SVGElement): Element | null {
  * @param svg - The chart's SVG
  * @param spokeCount - The series' row count
  * @param stampPrefix - Panel token prefix, empty for a single chart
+ * @param seriesIndex - The series' index in the chart
  */
 function stampPolarWedges(
   svg: SVGElement,
   spokeCount: number,
   stampPrefix: string,
+  seriesIndex = 0,
 ): void {
   const wedgeLayer = findPolarWedgeLayer(svg);
   if (!wedgeLayer) {
@@ -4405,13 +4554,13 @@ function stampPolarWedges(
   }
 
   candidates.forEach((wedge, i) => {
-    wedge.setAttribute(RADAR_ATTR, `${stampPrefix}0-${i}`);
+    wedge.setAttribute(RADAR_ATTR, `${stampPrefix}${seriesIndex}-${i}`);
   });
 }
 
 /**
- * Stamp `data-maidr-anychart-spoke="0-<spokeIndex>"` on every mark of a radar
- * or polar chart.
+ * Stamp `data-maidr-anychart-spoke="<seriesIndex>-<spokeIndex>"` on every
+ * mark of a radar or polar chart.
  *
  * The line stamper cannot do this job, and that is the whole reason this one
  * exists: it sorts its candidates left to right, because on a Cartesian chart
@@ -4429,9 +4578,10 @@ function stampPolarWedges(
  * drawn with cubic curves, not arcs, so the arc test finds none of them. Its
  * wedges are found by {@link findPolarWedgeLayer} instead.
  *
- * Only a single-series chart is stamped. A second series draws its markers as
- * diamonds (the palette's next entry) in a layer of its own, so there is no
- * shape test that finds both and no ordering that spans them — and a highlight
+ * Only a chart that draws one series is stamped; a series whose x values its
+ * scale cannot place draws nothing and does not count. A second series draws
+ * its markers as diamonds (the palette's next entry) in a layer of its own,
+ * so there is no shape test that finds both and no ordering that spans them — and a highlight
  * that silently covered one series while the reader navigated the other is the
  * failure this whole lookup exists to avoid.
  *
@@ -4445,28 +4595,39 @@ function stampRadarAttributes(
   if (!isRadialChart(chart))
     return;
 
-  const seriesCount = chart.getSeriesCount();
-  if (seriesCount === 0)
+  // Only the series that draw something count, through the same split the
+  // layers are built from: a series whose x values its scale cannot place
+  // draws no mark and is not read, which its layer has already said (#1904).
+  const drawn = readDrawnRadialSeries(chart);
+  if (drawn.length === 0)
     return;
-  if (seriesCount > 1) {
+  if (drawn.length > 1) {
     console.warn(
       '[maidr/anychart] Highlighting is disabled for this radar / polar chart: '
-      + `it draws ${seriesCount} series, whose marks AnyChart renders with a `
+      + `it draws ${drawn.length} series, whose marks AnyChart renders with a `
       + 'different symbol each and in layers of their own. Pass an explicit '
       + '`selectors` entry to override.',
     );
     return;
   }
 
-  const series = chart.getSeriesAt(0);
-  if (!series)
-    return;
-  const spokeCount = extractRawRows(series).length;
-  if (spokeCount === 0)
-    return;
+  const { series, seriesIndex, spokeCount } = drawn[0];
 
   if (drawsPolarWedges(chart, series)) {
-    stampPolarWedges(svg, spokeCount, stampPrefix);
+    stampPolarWedges(svg, spokeCount, stampPrefix, seriesIndex);
+    return;
+  }
+
+  // AnyChart picks a series' marker by its index, drawn or not: measured on
+  // 8.13.0, a line or marker series 1 drawn after a series 0 that drew
+  // nothing has diamonds, which the arc lookup below cannot find.
+  if (seriesIndex !== 0) {
+    console.warn(
+      '[maidr/anychart] Highlighting is disabled for this radar / polar chart: '
+      + `the one series it draws is series ${seriesIndex}, whose markers `
+      + 'AnyChart draws as a shape other than a circle. Pass an explicit '
+      + '`selectors` entry to override.',
+    );
     return;
   }
 
@@ -4499,7 +4660,7 @@ function stampRadarAttributes(
   }
 
   candidates.forEach((mark, i) => {
-    mark.setAttribute(RADAR_ATTR, `${stampPrefix}0-${i}`);
+    mark.setAttribute(RADAR_ATTR, `${stampPrefix}${seriesIndex}-${i}`);
   });
 }
 
@@ -5716,8 +5877,8 @@ function buildLineLayer(
   seriesIndex: number,
   selectors: string | string[] | undefined,
   invertedCategories = false,
+  rows: Array<Record<string, unknown>> = extractRawRows(series),
 ): MaidrLayer {
-  const rows = extractRawRows(series);
   const written: LinePoint[] = rows.map(r => ({
     x: r.x !== undefined ? (typeof r.x === 'number' ? r.x : String(r.x)) : asNumber(r._index),
     y: asNumber(r.value ?? r.y),
@@ -7308,6 +7469,8 @@ function buildDivergingLayer(
  * @param seriesIndex - Index of the series within its chart, used as the layer id
  * @param variant - {@link TraceType.RADAR} or {@link TraceType.POLAR_AREA}
  * @param selectors - The layer's selectors, already resolved by the caller
+ * @param rows - The rows AnyChart places on the circle (see
+ * {@link readPlacedRadialRows})
  * @returns The MAIDR radial layer
  */
 function buildRadarLayer(
@@ -7315,9 +7478,10 @@ function buildRadarLayer(
   seriesIndex: number,
   variant: TraceType.RADAR | TraceType.POLAR_AREA,
   selectors: string | string[] | undefined,
+  rows: Array<Record<string, unknown>>,
 ): MaidrLayer {
   return {
-    ...buildLineLayer(series, seriesIndex, selectors),
+    ...buildLineLayer(series, seriesIndex, selectors, false, rows),
     type: variant,
   };
 }
@@ -7881,6 +8045,14 @@ function buildSubplot(
     if (isRadial) {
       const radialType = resolveRadialType(chart, anyChartType);
       if (radialType) {
+        // A row AnyChart draws nothing for is not read: on a linear x scale
+        // with string x values that is every row, and the layer would read
+        // out a chart that shows no data (#1904).
+        const radialRows = readPlacedRadialRows(chart, series);
+        if (radialRows.unplaced > 0)
+          warnUnplacedRadialRows(chart, series, i, radialRows);
+        if (radialRows.placed.length === 0 && radialRows.unplaced > 0)
+          continue;
         // With overrides present `resolveSelector` answers from them and never
         // reaches its own LINE fallback, which is what the trace type passed
         // here would otherwise select — and the line attribute is one the radar
@@ -7888,7 +8060,7 @@ function buildSubplot(
         const radialSelectors = hasSelectorOverrides
           ? resolveSelector(i, TraceType.LINE, options, panel)
           : radarSelector(i, panel);
-        const layer = buildRadarLayer(series, i, radialType, radialSelectors);
+        const layer = buildRadarLayer(series, i, radialType, radialSelectors, radialRows.placed);
         attachAxes(layer);
         layers.push(layer);
         continue;
