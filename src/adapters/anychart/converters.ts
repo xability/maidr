@@ -2367,19 +2367,31 @@ function asNumber(v: unknown, fallback = 0): number {
 /**
  * A row's magnitude, or `null` where it has none.
  *
- * AnyChart draws no column, bar or marker for a row whose value is `null`,
- * missing, `NaN` or a string that is not a number (measured on 8.13.0, on a
- * column chart and on a polar chart). {@link asNumber} answered `0` for all of
- * these but `NaN`, so a gap was announced as a reading of zero, reachable as
- * the minimum and sonified as one (#1905). `null` is how `LinePoint.y` spells
- * a gap, and the bar family reads `null` and `NaN` alike as one (`toBarValue`).
+ * Measured on AnyChart 8.13.0, on a column chart and on an ordinal polar
+ * chart, for the value of one row of four:
+ *
+ *   value                     drawn                     read as
+ *   `null`, absent, `NaN`     nothing                   gap
+ *   `'x'` (not a number)      nothing                   gap
+ *   `true`, `false`           nothing                   gap
+ *   `''`, `'  '`              a mark of height 0        0
+ *   `Infinity`                nothing: `draw()` throws  gap
+ *   `-Infinity`               every mark off the plot   gap
+ *
+ * {@link asNumber} answered `0` for the first rows of the table (and `1` for
+ * `true`), so a gap was announced as a reading, reachable as the minimum and
+ * sonified as one (#1905). A blank string is drawn as a zero and read as one,
+ * as `Number` reads it. An infinite value is no position on the value axis,
+ * and the bound JSON writes it as `null` in any case. `null` is how
+ * `LinePoint.y` spells a gap, and the bar family reads `null` and `NaN` alike
+ * as one (`toBarValue`).
  *
  * @param row - One row, as {@link readRows} collects it
  * @returns The value as a finite number, or `null` for a gap
  */
 function readMagnitude(row: Record<string, unknown>): number | null {
   const raw = row.value ?? row.y;
-  if (raw === undefined || raw === null)
+  if (raw === undefined || raw === null || typeof raw === 'boolean')
     return null;
   const n = Number(raw);
   return Number.isFinite(n) ? n : null;
