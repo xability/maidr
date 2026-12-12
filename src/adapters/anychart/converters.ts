@@ -4385,6 +4385,117 @@ function stampPolarWedges(
 }
 
 /**
+ * A drawn `column` series of a polar chart with more than one series.
+ */
+interface PolarColumnOwner {
+  /** The series' index on the chart, which its stamps carry. */
+  index: number;
+  /** How many rows it has. */
+  rowCount: number;
+}
+
+/**
+ * The drawn series of a polar chart, in the order AnyChart writes their wedge
+ * layers, when every one of them is a `column` series; `null` otherwise.
+ *
+ * Measured on AnyChart 8.0.0, 8.13.0 and 9.0.0: each column series draws its
+ * wedges into a layer of its own, and the layers are written in z-index
+ * order. A series' z-index is 30 plus 0.00001 for each series added before it,
+ * so by default that is series order; a series raised with `zIndex()` moves
+ * its layer accordingly. A series hidden with `enabled(false)` draws no layer,
+ * and is left out here as the layer builder leaves it out; so is a series
+ * with no value to draw.
+ *
+ * @param chart - A radial chart with more than one series
+ * @returns The owners of the wedge layers, in drawn order, or `null`
+ */
+function polarColumnOwners(chart: AnyChartInstance): PolarColumnOwner[] | null {
+  if (readChartType(chart) !== 'polar')
+    return null;
+  const owners: Array<PolarColumnOwner & { zIndex: number }> = [];
+  const seriesCount = chart.getSeriesCount();
+  for (let i = 0; i < seriesCount; i++) {
+    const series = chart.getSeriesAt(i);
+    if (!series || !isDrawnSeries(series))
+      continue;
+    if (!drawsPolarWedges(chart, series))
+      return null;
+    const rows = extractRawRows(series);
+    // A series with no value to draw draws no wedge layer (measured with
+    // every row null), so it owns none.
+    if (!rows.some(isDrawnDatum))
+      continue;
+    const rowCount = rows.length;
+    let zIndex = 0;
+    try {
+      const reported = series.zIndex?.();
+      if (typeof reported === 'number' && Number.isFinite(reported))
+        zIndex = reported;
+    } catch {
+      // A series that reports no z-index keeps its place in series order.
+    }
+    owners.push({ index: i, rowCount, zIndex });
+  }
+  if (owners.length === 0)
+    return null;
+  // `sort` is stable, so layers at the same z-index stay in series order.
+  return owners.sort((a, b) => a.zIndex - b.zIndex)
+    .map(({ index, rowCount }) => ({ index, rowCount }));
+}
+
+/**
+ * Stamp `data-maidr-anychart-spoke="<seriesIndex>-<spokeIndex>"` on every
+ * wedge of a polar chart whose series are all `column` series.
+ *
+ * The wedge layers are the `ac_layer_*` groups holding filled curved paths
+ * themselves (see {@link findPolarWedgeLayer}), in document order, and layer k
+ * belongs to owner k of {@link polarColumnOwners}. Within a layer, wedge j is
+ * row j, as for a single series. Nothing is stamped unless there is a layer
+ * per owner. A series whose wedge count differs from its row count (a row
+ * with no value draws no wedge) is left unstamped, with a warning; the layers
+ * are paired by count, not by wedge, so the other series keep theirs.
+ *
+ * Every wedge is (re)stamped, so a second bind stamps the same wedges again.
+ *
+ * @param svg - The chart's SVG
+ * @param owners - The drawn column series, in the order their layers are drawn
+ * @param stampPrefix - Panel token prefix, empty for a single chart
+ */
+function stampPolarColumnSeries(
+  svg: SVGElement,
+  owners: PolarColumnOwner[],
+  stampPrefix: string,
+): void {
+  const layers = Array.from(svg.querySelectorAll<SVGGElement>('g[id^="ac_layer_"]'))
+    .map(layer => ownFilledDataPaths(layer).filter(isCurvedPath))
+    .filter(wedges => wedges.length > 0);
+
+  if (layers.length !== owners.length) {
+    console.warn(
+      `[maidr/anychart] Expected ${owners.length} layers of polar column wedges `
+      + `but found ${layers.length}. Highlighting is disabled for this chart; `
+      + 'pass an explicit `selectors` entry to override.',
+    );
+    return;
+  }
+
+  owners.forEach(({ index, rowCount }, k) => {
+    const wedges = layers[k];
+    if (wedges.length !== rowCount) {
+      console.warn(
+        `[maidr/anychart] Expected ${rowCount} polar column wedges for series `
+        + `${index} but found ${wedges.length}. Highlighting is disabled for `
+        + 'that series; pass an explicit `selectors` entry to override.',
+      );
+      return;
+    }
+    wedges.forEach((wedge, j) => {
+      wedge.setAttribute(RADAR_ATTR, `${stampPrefix}${index}-${j}`);
+    });
+  });
+}
+
+/**
  * Stamp `data-maidr-anychart-spoke="0-<spokeIndex>"` on every mark of a radar
  * or polar chart.
  *
@@ -4410,7 +4521,10 @@ function stampPolarWedges(
  * diamonds (the palette's next entry) in a layer of its own, so there is no
  * shape test that finds both and no ordering that spans them — and a highlight
  * that silently covered one series while the reader navigated the other is the
- * failure this whole lookup exists to avoid.
+ * failure this whole lookup exists to avoid. The exception is a polar chart
+ * whose series are all columns: every wedge has the same shape whatever its
+ * series, and the layers holding them are drawn in an order the series report
+ * (see {@link stampPolarColumnSeries}).
  *
  * On any other chart type this is a no-op.
  */
@@ -4426,6 +4540,13 @@ function stampRadarAttributes(
   if (seriesCount === 0)
     return;
   if (seriesCount > 1) {
+    // Columns are the exception: their wedges are found by shape whatever
+    // the series, and each series draws a layer of its own.
+    const columns = polarColumnOwners(chart);
+    if (columns) {
+      stampPolarColumnSeries(svg, columns, stampPrefix);
+      return;
+    }
     console.warn(
       '[maidr/anychart] Highlighting is disabled for this radar / polar chart: '
       + `it draws ${seriesCount} series, whose marks AnyChart renders with a `
