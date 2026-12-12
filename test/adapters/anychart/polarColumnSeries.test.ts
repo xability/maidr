@@ -156,11 +156,16 @@ function series(
   } as unknown as AnyChartSeries;
 }
 
-function polarChart(all: AnyChartSeries[], container?: HTMLElement): AnyChartInstance {
+function polarChart(
+  all: AnyChartSeries[],
+  container?: HTMLElement,
+  xScaleType = 'ordinal',
+): AnyChartInstance {
   return {
     title: () => 'Wind',
     container: () => container ?? '',
     getType: () => 'polar',
+    xScale: () => ({ getType: () => xScaleType }),
     getSeriesCount: () => all.length,
     getSeriesAt: (i: number) => all[i] ?? null,
   } as unknown as AnyChartInstance;
@@ -315,6 +320,29 @@ describe('bindAnyChart (polar chart with several column series)', () => {
     expect(spokes(drawn[0])).toEqual([null, null, null, null]);
     expect(warn.mock.calls.flat().join(' '))
       .toContain('Expected 2 layers of polar column wedges but found 1');
+    cleanUp(container);
+  });
+
+  it('leaves out a series its linear x scale draws nothing for', () => {
+    // On a linear x scale, AnyChart 8.13.0 drew nothing for a line series 0
+    // whose x values were strings, and drew the two column series after it.
+    const { container, drawn } = renderPolar('polar-columns-linear', [
+      { fill: '#1976d2', wedges: FIRST },
+      { fill: '#ef6c00', wedges: SECOND },
+    ]);
+    const numeric = (rows: typeof FIRST_ROWS): Array<Record<string, unknown>> =>
+      rows.map(({ value }, i) => ({ x: i * 90, value }));
+    const chart = polarChart([
+      series('line', FIRST_ROWS, 31),
+      series('column', numeric(FIRST_ROWS), 30.00001),
+      series('column', numeric(SECOND_ROWS), 30.00002),
+    ], container, 'linear');
+
+    bindAnyChart(chart);
+
+    expect(spokes(drawn[0])).toEqual(['1-0', '1-1', '1-2', '1-3']);
+    expect(spokes(drawn[1])).toEqual(['2-0', '2-1', '2-2', '2-3']);
+    expect(warn.mock.calls.flat().join(' ')).not.toContain('Highlighting is disabled');
     cleanUp(container);
   });
 
