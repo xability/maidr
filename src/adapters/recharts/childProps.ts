@@ -488,6 +488,43 @@ export function timeAxisFor(children: ReactNode, horizontal: boolean): boolean {
   return scale === 'time';
 }
 
+/**
+ * Whether the axis carrying `xKey` is a number axis.
+ *
+ * Recharts places a row on a category axis by its index among all the rows,
+ * missing ones included, and on a number axis by its value. The first axis
+ * along the categories decides, found as {@link timeAxisFor} finds it: an
+ * `<XAxis>` is a number axis when it says `type="number"`, and the `<YAxis>`
+ * of a chart drawn on its side unless it says `type="category"`. A chart
+ * with no such axis is drawn on Recharts' own, a category axis.
+ *
+ * @param children - The chart subtree this component was given
+ * @param horizontal - Whether the chart is drawn on its side
+ * @returns True when that axis is a number axis
+ */
+export function numberAxisFor(children: ReactNode, horizontal: boolean): boolean {
+  const axisName = horizontal ? 'YAxis' : 'XAxis';
+  let type: unknown;
+  let found = false;
+
+  const walk = (nodes: ReactNode): void => {
+    Children.forEach(nodes, (child) => {
+      if (found || !isValidElement(child))
+        return;
+      const props = child.props as { type?: unknown; children?: ReactNode };
+      if (displayNameOf(child.type) === axisName) {
+        type = props.type;
+        found = true;
+        return;
+      }
+      walk(props.children);
+    });
+  };
+
+  walk(children);
+  return found && (type ?? (horizontal ? 'number' : 'category')) === 'number';
+}
+
 /** A Recharts axis's `tickFormatter`: given a tick's value and its place, it returns what the axis prints. */
 export type RechartsTickFormatter = (value: unknown, index: number) => unknown;
 
