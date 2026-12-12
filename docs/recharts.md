@@ -155,7 +155,7 @@ This holds for line, step, area and scatter charts and for the category axis of 
 
 A category axis that prints its ticks through a `tickFormatter` is announced by what it prints. A bar chart of timestamps under `<XAxis dataKey="at" tickFormatter={day} />` is read as "Day is Jan 5", not "Day is 1,767,592,800,000".
 
-`<MaidrRecharts>` calls the formatter on each row's value under `xKey`, with the row's place in `data`, and names the category by the string or number it returns. It reads the first `<XAxis>` in `children`, or the first `<YAxis>` when `orientation` is horizontal, and only when:
+`<MaidrRecharts>` calls the formatter on each row's value under `xKey`, with the row's place among the rows of `data` that are not missing (as Recharts numbers its ticks), and names the category by the string or number it returns. It reads the first `<XAxis>` in `children`, or the first `<YAxis>` when `orientation` is horizontal, and only when:
 
 - the axis's `dataKey` is `xKey`;
 - the axis is a category axis: an `<XAxis>` without `type="number"`, or a `<YAxis type="category">`. A number axis formats the ticks it chooses and its positions stay numbers.
