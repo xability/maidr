@@ -2367,19 +2367,31 @@ function asNumber(v: unknown, fallback = 0): number {
 /**
  * A row's magnitude, or `null` where it has none.
  *
- * AnyChart draws no column, bar or marker for a row whose value is `null`,
- * missing, `NaN` or a string that is not a number (measured on 8.13.0, on a
- * column chart and on a polar chart). {@link asNumber} answered `0` for all of
- * these but `NaN`, so a gap was announced as a reading of zero, reachable as
- * the minimum and sonified as one (#1905). `null` is how `LinePoint.y` spells
- * a gap, and the bar family reads `null` and `NaN` alike as one (`toBarValue`).
+ * Measured on AnyChart 8.13.0, on a column chart and on an ordinal polar
+ * chart, for the value of one row of four:
+ *
+ *   value                     drawn                     read as
+ *   `null`, absent, `NaN`     nothing                   gap
+ *   `'x'` (not a number)      nothing                   gap
+ *   `true`, `false`           nothing                   gap
+ *   `''`, `'  '`              a mark of height 0        0
+ *   `Infinity`                nothing: `draw()` throws  gap
+ *   `-Infinity`               every mark off the plot   gap
+ *
+ * {@link asNumber} answered `0` for the first rows of the table (and `1` for
+ * `true`), so a gap was announced as a reading, reachable as the minimum and
+ * sonified as one (#1905). A blank string is drawn as a zero and read as one,
+ * as `Number` reads it. An infinite value is no position on the value axis,
+ * and the bound JSON writes it as `null` in any case. `null` is how
+ * `LinePoint.y` spells a gap, and the bar family reads `null` and `NaN` alike
+ * as one (`toBarValue`).
  *
  * @param row - One row, as {@link readRows} collects it
  * @returns The value as a finite number, or `null` for a gap
  */
 function readMagnitude(row: Record<string, unknown>): number | null {
   const raw = row.value ?? row.y;
-  if (raw === undefined || raw === null)
+  if (raw === undefined || raw === null || typeof raw === 'boolean')
     return null;
   const n = Number(raw);
   return Number.isFinite(n) ? n : null;
@@ -2741,6 +2753,21 @@ function isPieChart(chart: AnyChartInstance): boolean {
 }
 
 /**
+ * Whether a pie is drawn in 3D.
+ *
+ * `anychart.pie3d()` reports `'pie-3d'`, and so does a pie given
+ * `mode3d(true)`: AnyChart 8.0.0 to 9.0.0 answer `getType()` from that
+ * option. See {@link pie3dTopFaces} for what such a pie draws.
+ */
+function isPie3dChart(chart: AnyChartInstance): boolean {
+  try {
+    return chart.getType?.().includes('3d') ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Whether a chart is a heat map.
  *
  * The same substring match {@link stampHeatmapAttributes} and the heat map
@@ -3051,6 +3078,129 @@ function resolveRadialType(
 }
 
 /**
+ * The type a radial series' x scale reports, asking the series first and the
+ * chart second, or `undefined` when neither can be asked.
+ *
+ * @param chart - The radial chart
+ * @param series - One of its series
+ * @returns The scale's type, such as `'ordinal'` or `'linear'`
+ */
+function readRadialXScaleType(
+  chart: AnyChartInstance,
+  series: AnyChartSeries,
+): string | undefined {
+  for (const owner of [series, chart] as Array<{ xScale?: () => AnyChartScale | null }>) {
+    try {
+      const type = owner.xScale?.()?.getType?.();
+      if (typeof type === 'string')
+        return type;
+    } catch {
+      // Ask the next owner.
+    }
+  }
+  return undefined;
+}
+
+/**
+ * A radial series' rows, split into those AnyChart places on the circle and
+ * those it draws nothing for.
+ *
+ * On an ordinal x scale every row has a spoke. On any other scale -- a polar
+ * chart's default is linear -- AnyChart places a row by its `x` as a number.
+ * Measured on AnyChart 8.13.0, with `anychart.polar()` left at its linear
+ * scale: string x values (`'a'`, `'b'`, ...) draw no wedge, marker or line for
+ * any series type, numeric strings (`'90'`) are drawn, and on a date-time scale
+ * an x that is not a date is not drawn either. A row with no `x` is placed by
+ * its index. Date strings on a date-time scale have already been read as
+ * instants by {@link extractRawRows}, so they arrive here as numbers.
+ *
+ * A scale that cannot be asked counts as ordinal, so a chart that cannot be
+ * asked keeps the reading it has today.
+ *
+ * @param chart - The radial chart
+ * @param series - One of its series
+ * @returns The placed rows, the number not placed, the scale's type, and the
+ * first x not placed
+ */
+function readPlacedRadialRows(
+  chart: AnyChartInstance,
+  series: AnyChartSeries,
+): {
+  placed: Array<Record<string, unknown>>;
+  unplaced: number;
+  scaleType: string | undefined;
+  example: unknown;
+} {
+  const rows = extractRawRows(series);
+  const scaleType = readRadialXScaleType(chart, series);
+  if (scaleType === undefined || scaleType === 'ordinal')
+    return { placed: rows, unplaced: 0, scaleType, example: undefined };
+  const placed = rows.filter(isPlacedOnMeasuredScale);
+  const example = rows.find(row => !isPlacedOnMeasuredScale(row))?.x;
+  return { placed, unplaced: rows.length - placed.length, scaleType, example };
+}
+
+/**
+ * Whether a row's `x` is one a measured (non-ordinal) scale can place.
+ *
+ * @param row - One row of a radial series
+ * @returns False for an `x` that does not read as a number
+ */
+function isPlacedOnMeasuredScale(row: Record<string, unknown>): boolean {
+  const x = row.x;
+  // A `null` x never gets here as one: `readRows` drops it, and the row is
+  // placed by its index. Otherwise `Number`, as AnyChart reads it: measured on
+  // 8.13.0, a row whose x is `null`, `true`, `false`, `''` or `' '` is drawn,
+  // and one whose x is `'a'` is not.
+  if (x === undefined)
+    return true;
+  return Number.isFinite(Number(x));
+}
+
+/**
+ * The radial series {@link warnUnplacedRadialRows} has already warned about.
+ * A bound chart is read again each time AnyChart redraws it, and the cause has
+ * not changed.
+ */
+const warnedUnplacedSeries = new WeakSet<AnyChartSeries>();
+
+/**
+ * Say that AnyChart drew no mark for some or all of a radial series' rows
+ * because their x values are not numbers on a measured x scale. Said once per
+ * series.
+ *
+ * @param chart - The radial chart
+ * @param series - The series
+ * @param seriesIndex - The series' index in the chart
+ * @param rows - What {@link readPlacedRadialRows} found
+ * @param rows.placed - The rows AnyChart places
+ * @param rows.unplaced - How many rows it draws nothing for
+ * @param rows.scaleType - The x scale's type
+ * @param rows.example - The first x it draws nothing for
+ */
+function warnUnplacedRadialRows(
+  chart: AnyChartInstance,
+  series: AnyChartSeries,
+  seriesIndex: number,
+  rows: { placed: unknown[]; unplaced: number; scaleType: string | undefined; example: unknown },
+): void {
+  if (warnedUnplacedSeries.has(series))
+    return;
+  warnedUnplacedSeries.add(series);
+  const chartType = readChartType(chart) || 'radial';
+  const what = rows.placed.length === 0
+    ? `none of its ${rows.unplaced} points. Skipping the series`
+    : `nothing for ${rows.unplaced} of its ${rows.unplaced + rows.placed.length} `
+      + 'points. Skipping those points';
+  console.warn(
+    `[maidr/anychart] Series ${seriesIndex} of this ${chartType} chart has x `
+    + `values that are not numbers (such as ${JSON.stringify(rows.example)}) on a `
+    + `${rows.scaleType} x scale, so AnyChart draws ${what}. Set an ordinal x `
+    + 'scale (`chart.xScale(\'ordinal\')`) to draw them.',
+  );
+}
+
+/**
  * Read a single-dataset chart's rows from its chart-level data view.
  *
  * A pie, a funnel and a tag cloud are all single-dataset charts: like the
@@ -3134,6 +3284,132 @@ function findArcMarkLayer(svg: SVGElement): Element | null {
   if (bestLayer)
     return bestLayer;
   return layers.length > 0 ? null : svg;
+}
+
+/**
+ * A path drawn with absolute `M`, `L`, `C` and `A` commands -- all `acgraph`
+ * writes for a pie's faces -- taken apart for {@link pie3dTopFaces}.
+ *
+ * `ys` holds every point's y; `fixed` holds every other number in order:
+ * each point's x and each arc's radii, rotation and flags. Two paths whose
+ * `signature` and `fixed` agree and whose `ys` differ by one constant are the
+ * same shape moved straight up or down. `arcs` lists each arc's radii and
+ * sweep flag.
+ */
+interface PathShape {
+  signature: string;
+  fixed: number[];
+  ys: number[];
+  arcs: Array<{ rx: number; ry: number; sweep: number }>;
+}
+
+/** How far apart two coordinates of a pie face may be and still be equal. */
+const FACE_TOLERANCE = 0.01;
+
+/**
+ * Take a path's `d` apart into a {@link PathShape}.
+ *
+ * @param path - A path element
+ * @returns Its shape, or `null` when it holds any command but an absolute
+ *   `M`, `L`, `C`, `A` or `Z`
+ */
+function readPathShape(path: SVGElement): PathShape | null {
+  const tokens = path.getAttribute('d')?.match(/[a-z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi);
+  if (!tokens)
+    return null;
+  const commands: Array<{ letter: string; values: number[] }> = [];
+  for (const token of tokens) {
+    if (/^[a-z]$/i.test(token))
+      commands.push({ letter: token, values: [] });
+    else if (commands.length > 0)
+      commands[commands.length - 1].values.push(Number(token));
+    else
+      return null;
+  }
+  const shape: PathShape = { signature: '', fixed: [], ys: [], arcs: [] };
+  for (const { letter, values } of commands) {
+    shape.signature += `${letter}${values.length},`;
+    if (letter === 'Z' || letter === 'z')
+      continue;
+    // An arc carries seven numbers, its endpoint last; a move, a line or a
+    // cubic curve carries x, y pairs.
+    const stride = letter === 'A' ? 7 : 2;
+    if (!'MLCA'.includes(letter) || values.length === 0 || values.length % stride !== 0)
+      return null;
+    for (let i = 0; i < values.length; i += stride) {
+      shape.fixed.push(...values.slice(i, i + stride - 1));
+      shape.ys.push(values[i + stride - 1]);
+      if (letter === 'A')
+        shape.arcs.push({ rx: values[i], ry: values[i + 1], sweep: values[i + 4] });
+    }
+  }
+  return shape;
+}
+
+/**
+ * Whether `lower` is `upper` moved straight down.
+ */
+function isLoweredCopy(lower: PathShape, upper: PathShape): boolean {
+  if (lower.signature !== upper.signature)
+    return false;
+  if (lower.fixed.some((value, i) => Math.abs(value - upper.fixed[i]) > FACE_TOLERANCE))
+    return false;
+  const drop = lower.ys[0] - upper.ys[0];
+  return drop > FACE_TOLERANCE
+    && lower.ys.every((y, i) => Math.abs(y - upper.ys[i] - drop) <= FACE_TOLERANCE);
+}
+
+/**
+ * Whether a 3D pie face is one of its curved sides.
+ *
+ * AnyChart draws a curved side as an arc along the top rim, a line down, the
+ * same arc back along the bottom rim and a line up: two arcs with the same
+ * radii and opposite sweep flags. A top or bottom face sweeps its outer arcs
+ * one way and, on a doughnut, its inner arcs the other way, but those have
+ * the smaller inner radii.
+ */
+function isPie3dSide(shape: PathShape): boolean {
+  return shape.arcs.some(arc => shape.arcs.some(other =>
+    arc.sweep !== other.sweep
+    && Math.abs(arc.rx - other.rx) <= FACE_TOLERANCE
+    && Math.abs(arc.ry - other.ry) <= FACE_TOLERANCE));
+}
+
+/**
+ * The top face of each slice of a 3D pie, in data order.
+ *
+ * Measured on AnyChart 8.13.0 (8.14.1 and 9.0.0 drew the same):
+ * `anychart.pie3d()` draws every slice as several filled faces in one layer
+ * -- top, bottom, two flat sides, and the curved sides that face the reader
+ * or sit behind -- so a two-slice pie offers eight filled arc paths where a
+ * flat pie offers two. 8.0.0 draws no bottoms and no back sides, and offers
+ * four. AnyChart paints the faces back to front: it sorts them by a depth
+ * weight, the tops share the heaviest, and the sort keeps faces of equal
+ * weight in the order they were added, which is slice by slice in data
+ * order. So the tops come out in data order, with nothing between them but
+ * curved sides that face the reader.
+ *
+ * Two tests pick the tops out of the filled arc paths:
+ *
+ * - a curved side is dropped by its arcs (see {@link isPie3dSide});
+ * - a bottom face is its slice's top face moved straight down by the pie's
+ *   thickness, so a face with such a twin above it is dropped.
+ *
+ * (A flat side is drawn with straight lines only, so it never gets here.)
+ * What is left is one top face per slice drawn, in document order, which is
+ * the order the layer's prefix selector resolves in.
+ *
+ * @param faces - The filled arc paths of the pie, in document order
+ * @returns The top faces among them, in document order
+ */
+function pie3dTopFaces(faces: SVGElement[]): SVGElement[] {
+  const flat = faces
+    .map(face => ({ face, shape: readPathShape(face) }))
+    .filter(({ shape }) => shape === null || !isPie3dSide(shape));
+  return flat
+    .filter(({ shape }) => shape === null || !flat.some(({ shape: other }) =>
+      other !== null && isLoweredCopy(shape, other)))
+    .map(({ face }) => face);
 }
 
 /**
@@ -3430,11 +3706,8 @@ function stampPieAttributes(
     return;
   }
 
-  const candidates: SVGElement[] = [];
+  let faces: SVGElement[] = [];
   for (const path of queryMarks(wedgeLayer, 'path[id^="ac_path_"]')) {
-    // Idempotency — skip wedges stamped on a prior bind.
-    if (path.hasAttribute(PIE_ATTR))
-      continue;
     if (path.closest('defs, clipPath'))
       continue;
     if (!hasArcCommand(path))
@@ -3457,8 +3730,18 @@ function stampPieAttributes(
     // right slice — the silent mislabel this whole lookup exists to avoid.
     if (path.getAttribute('fill') === 'none')
       continue;
-    candidates.push(path);
+    faces.push(path);
   }
+
+  // A 3D pie draws each slice from several filled faces; only its top face
+  // is the slice a reader sees.
+  if (isPie3dChart(chart))
+    faces = pie3dTopFaces(faces);
+
+  // Idempotency — skip wedges stamped on a prior bind. This comes after the
+  // 3D filter, which needs every face, stamped or not, to tell a top face
+  // from the bottom face under it.
+  const candidates = faces.filter(path => !path.hasAttribute(PIE_ATTR));
 
   if (candidates.length !== sliceCount) {
     console.warn(
@@ -4202,6 +4485,30 @@ function drawsPolarWedges(chart: AnyChartInstance, series: AnyChartSeries): bool
 }
 
 /**
+ * The series of a radial chart that draw at least one mark, with their index
+ * in the chart and the number of rows they draw (see
+ * {@link readPlacedRadialRows}).
+ *
+ * @param chart - The radial chart
+ * @returns The drawn series, in chart order
+ */
+function readDrawnRadialSeries(
+  chart: AnyChartInstance,
+): Array<{ series: AnyChartSeries; seriesIndex: number; spokeCount: number }> {
+  const drawn: Array<{ series: AnyChartSeries; seriesIndex: number; spokeCount: number }> = [];
+  const count = chart.getSeriesCount();
+  for (let i = 0; i < count; i++) {
+    const series = chart.getSeriesAt(i);
+    if (!series)
+      continue;
+    const spokeCount = readPlacedRadialRows(chart, series).placed.length;
+    if (spokeCount > 0)
+      drawn.push({ series, seriesIndex: i, spokeCount });
+  }
+  return drawn;
+}
+
+/**
  * Locate the SVG `<g>` layer holding a polar column's wedges.
  *
  * Measured on AnyChart 8.0.0, 8.13.0 and 9.0.0: each wedge is one filled
@@ -4235,8 +4542,8 @@ function findPolarWedgeLayer(svg: SVGElement): Element | null {
 }
 
 /**
- * Stamp `data-maidr-anychart-spoke="0-<spokeIndex>"` on every wedge of a
- * single-series polar column chart.
+ * Stamp `data-maidr-anychart-spoke="<seriesIndex>-<spokeIndex>"` on every
+ * wedge of a polar column chart that draws one series.
  *
  * Within the wedge layer DOM order is data order (measured with the rows given
  * out of angular order as well), so wedge k is spoke k. Nothing is stamped
@@ -4247,11 +4554,13 @@ function findPolarWedgeLayer(svg: SVGElement): Element | null {
  * @param svg - The chart's SVG
  * @param spokeCount - The series' row count
  * @param stampPrefix - Panel token prefix, empty for a single chart
+ * @param seriesIndex - The series' index in the chart
  */
 function stampPolarWedges(
   svg: SVGElement,
   spokeCount: number,
   stampPrefix: string,
+  seriesIndex = 0,
 ): void {
   const wedgeLayer = findPolarWedgeLayer(svg);
   if (!wedgeLayer) {
@@ -4278,13 +4587,13 @@ function stampPolarWedges(
   }
 
   candidates.forEach((wedge, i) => {
-    wedge.setAttribute(RADAR_ATTR, `${stampPrefix}0-${i}`);
+    wedge.setAttribute(RADAR_ATTR, `${stampPrefix}${seriesIndex}-${i}`);
   });
 }
 
 /**
- * Stamp `data-maidr-anychart-spoke="0-<spokeIndex>"` on every mark of a radar
- * or polar chart.
+ * Stamp `data-maidr-anychart-spoke="<seriesIndex>-<spokeIndex>"` on every
+ * mark of a radar or polar chart.
  *
  * The line stamper cannot do this job, and that is the whole reason this one
  * exists: it sorts its candidates left to right, because on a Cartesian chart
@@ -4302,9 +4611,10 @@ function stampPolarWedges(
  * drawn with cubic curves, not arcs, so the arc test finds none of them. Its
  * wedges are found by {@link findPolarWedgeLayer} instead.
  *
- * Only a single-series chart is stamped. A second series draws its markers as
- * diamonds (the palette's next entry) in a layer of its own, so there is no
- * shape test that finds both and no ordering that spans them — and a highlight
+ * Only a chart that draws one series is stamped; a series whose x values its
+ * scale cannot place draws nothing and does not count. A second series draws
+ * its markers as diamonds (the palette's next entry) in a layer of its own,
+ * so there is no shape test that finds both and no ordering that spans them — and a highlight
  * that silently covered one series while the reader navigated the other is the
  * failure this whole lookup exists to avoid.
  *
@@ -4318,28 +4628,39 @@ function stampRadarAttributes(
   if (!isRadialChart(chart))
     return;
 
-  const seriesCount = chart.getSeriesCount();
-  if (seriesCount === 0)
+  // Only the series that draw something count, through the same split the
+  // layers are built from: a series whose x values its scale cannot place
+  // draws no mark and is not read, which its layer has already said (#1904).
+  const drawn = readDrawnRadialSeries(chart);
+  if (drawn.length === 0)
     return;
-  if (seriesCount > 1) {
+  if (drawn.length > 1) {
     console.warn(
       '[maidr/anychart] Highlighting is disabled for this radar / polar chart: '
-      + `it draws ${seriesCount} series, whose marks AnyChart renders with a `
+      + `it draws ${drawn.length} series, whose marks AnyChart renders with a `
       + 'different symbol each and in layers of their own. Pass an explicit '
       + '`selectors` entry to override.',
     );
     return;
   }
 
-  const series = chart.getSeriesAt(0);
-  if (!series)
-    return;
-  const spokeCount = extractRawRows(series).length;
-  if (spokeCount === 0)
-    return;
+  const { series, seriesIndex, spokeCount } = drawn[0];
 
   if (drawsPolarWedges(chart, series)) {
-    stampPolarWedges(svg, spokeCount, stampPrefix);
+    stampPolarWedges(svg, spokeCount, stampPrefix, seriesIndex);
+    return;
+  }
+
+  // AnyChart picks a series' marker by its index, drawn or not: measured on
+  // 8.13.0, a line or marker series 1 drawn after a series 0 that drew
+  // nothing has diamonds, which the arc lookup below cannot find.
+  if (seriesIndex !== 0) {
+    console.warn(
+      '[maidr/anychart] Highlighting is disabled for this radar / polar chart: '
+      + `the one series it draws is series ${seriesIndex}, whose markers `
+      + 'AnyChart draws as a shape other than a circle. Pass an explicit '
+      + '`selectors` entry to override.',
+    );
     return;
   }
 
@@ -4372,7 +4693,7 @@ function stampRadarAttributes(
   }
 
   candidates.forEach((mark, i) => {
-    mark.setAttribute(RADAR_ATTR, `${stampPrefix}0-${i}`);
+    mark.setAttribute(RADAR_ATTR, `${stampPrefix}${seriesIndex}-${i}`);
   });
 }
 
@@ -5592,8 +5913,8 @@ function buildLineLayer(
   seriesIndex: number,
   selectors: string | string[] | undefined,
   invertedCategories = false,
+  rows: Array<Record<string, unknown>> = extractRawRows(series),
 ): MaidrLayer {
-  const rows = extractRawRows(series);
   const written: LinePoint[] = rows.map(r => ({
     x: r.x !== undefined ? (typeof r.x === 'number' ? r.x : String(r.x)) : asNumber(r._index),
     y: readMagnitude(r),
@@ -5734,13 +6055,14 @@ function buildStackedAreaLayer(
  * A scatter row's position, or `null` where AnyChart draws no point for it.
  *
  * Measured on AnyChart 8.13.0 on `anychart.scatter()`: a row whose value is
- * `null`, absent, `NaN` or a string that is not a number draws no marker, and
- * neither does one whose `x` is `null`, `NaN` or such a string. A row written
- * with no `x` at all is drawn at its index, and the iterator hands that index
- * back as its `x`, so an `x` missing from the row read here is one the
- * iterator answered `null` for.
- * {@link asNumber} read each of these as 0, so the reader was told of a point
- * at 0 that the chart does not show (#1912).
+ * `null`, absent, `NaN`, `true` or a string that is not a number draws no
+ * marker ({@link readMagnitude} has the full table), and neither does one
+ * whose `x` is `null`, `NaN`, `true` or a string that is not a number. A
+ * boolean `x` is not read as a number for that reason. A row written with no
+ * `x` at all is drawn at its index, and the iterator hands that index back as
+ * its `x`, so an `x` missing from the row read here is one the iterator
+ * answered `null` for. {@link asNumber} read each of these as 0, or `true` as
+ * 1, so the reader was told of a point the chart does not show (#1912).
  *
  * On an ordinal x scale a bubble's `x` is a category name that is drawn, so
  * `x` is checked only on another scale, or when the scale cannot be asked.
@@ -5757,7 +6079,7 @@ function readScatterPoint(row: Record<string, unknown>, ordinalX: boolean): Scat
     return null;
   if (ordinalX)
     return { x: asNumber(row.x), y };
-  const x = row.x === undefined ? Number.NaN : Number(row.x);
+  const x = row.x === undefined || typeof row.x === 'boolean' ? Number.NaN : Number(row.x);
   return Number.isFinite(x) ? { x, y } : null;
 }
 
@@ -6969,8 +7291,8 @@ function collectMosaicSeries(
  *
  * `SegmentedTrace` navigates a grid, so every series needs a value at every
  * category even where its own rows have none. A category a series does not
- * carry, and a row whose value is `null`, absent, `NaN` or a string that is
- * not a number, becomes `NaN`, a gap. Measured on AnyChart 8.13.0, a
+ * carry, and a row {@link readMagnitude} reads as a gap (`null`, absent,
+ * `NaN`, `true` or a string that is not a number), becomes `NaN`. Measured on AnyChart 8.13.0, a
  * marimekko draws no tile for either, and the column is as wide as the other
  * series' values make it. Read as 0, the reader heard "0" for a tile the chart
  * does not have. The column totals leave a gap out, and the segmented trace
@@ -7239,6 +7561,8 @@ function buildDivergingLayer(
  * @param seriesIndex - Index of the series within its chart, used as the layer id
  * @param variant - {@link TraceType.RADAR} or {@link TraceType.POLAR_AREA}
  * @param selectors - The layer's selectors, already resolved by the caller
+ * @param rows - The rows AnyChart places on the circle (see
+ * {@link readPlacedRadialRows})
  * @returns The MAIDR radial layer
  */
 function buildRadarLayer(
@@ -7246,9 +7570,10 @@ function buildRadarLayer(
   seriesIndex: number,
   variant: TraceType.RADAR | TraceType.POLAR_AREA,
   selectors: string | string[] | undefined,
+  rows: Array<Record<string, unknown>>,
 ): MaidrLayer {
   return {
-    ...buildLineLayer(series, seriesIndex, selectors),
+    ...buildLineLayer(series, seriesIndex, selectors, false, rows),
     type: variant,
   };
 }
@@ -7812,6 +8137,14 @@ function buildSubplot(
     if (isRadial) {
       const radialType = resolveRadialType(chart, anyChartType);
       if (radialType) {
+        // A row AnyChart draws nothing for is not read: on a linear x scale
+        // with string x values that is every row, and the layer would read
+        // out a chart that shows no data (#1904).
+        const radialRows = readPlacedRadialRows(chart, series);
+        if (radialRows.unplaced > 0)
+          warnUnplacedRadialRows(chart, series, i, radialRows);
+        if (radialRows.placed.length === 0 && radialRows.unplaced > 0)
+          continue;
         // With overrides present `resolveSelector` answers from them and never
         // reaches its own LINE fallback, which is what the trace type passed
         // here would otherwise select — and the line attribute is one the radar
@@ -7819,7 +8152,7 @@ function buildSubplot(
         const radialSelectors = hasSelectorOverrides
           ? resolveSelector(i, TraceType.LINE, options, panel)
           : radarSelector(i, panel);
-        const layer = buildRadarLayer(series, i, radialType, radialSelectors);
+        const layer = buildRadarLayer(series, i, radialType, radialSelectors, radialRows.placed);
         attachAxes(layer);
         layers.push(layer);
         continue;

@@ -6,8 +6,12 @@
  * columns, a line, radar or marker series three markers. AnyChart draws
  * nothing for `b`. The adapter wrote `{ x: 'b', y: 0 }`, and the reader heard
  * "Y is 0" -- a real low reading that is not on the chart (#1905). A value of
- * `NaN` or a string that is not a number (`'x'`) draws nothing either; `NaN`
- * was already read as missing, `'x'` as 0.
+ * `NaN`, `true`, `false` or a string that is not a number (`'x'`) draws
+ * nothing either; `NaN` was already read as missing, `'x'` and `false` as 0
+ * and `true` as 1. `Infinity` makes `draw()` throw and `-Infinity` puts every
+ * mark off the plot; both are read as gaps (the bound JSON already wrote them
+ * as `null`). A blank string (`''`, `'  '`) is drawn as a mark of height 0 and
+ * stays 0.
  *
  * `LinePoint.y` spells a gap `null`, and `BarTrace` reads `null` and `NaN`
  * alike as missing (`toBarValue`). After the fix, measured with the built
@@ -16,9 +20,13 @@
  */
 
 import type { AnyChartInstance, AnyChartIterator, AnyChartSeries } from '@adapters/anychart/types';
+import type { NotificationService } from '@service/notification';
 import type { BarPoint, LinePoint, MaidrLayer } from '@type/grammar';
+import type { TraceState } from '@type/state';
 import { anyChartToMaidr } from '@adapters/anychart/converters';
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
+import { TraceFactory } from '@model/factory';
+import { TextService } from '@service/text';
 import { TraceType } from '@type/grammar';
 import { JSDOM } from 'jsdom';
 
@@ -99,7 +107,7 @@ describe('anyChartToMaidr (a row with no value)', () => {
     ]]);
   });
 
-  it.each([undefined, Number.NaN, 'x'])(
+  it.each([undefined, Number.NaN, 'x', true, false, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
     'reads a polar column row whose value is %p as a gap',
     (missing) => {
       const data = layerFor('polar', 'column', missing).data as LinePoint[][];
@@ -136,6 +144,23 @@ describe('anyChartToMaidr (a row with no value)', () => {
     expect(data[1].y).toBeNaN();
   });
 
+  it.each([true, false, Number.POSITIVE_INFINITY])(
+    'reads a column whose value is %p as a gap',
+    (missing) => {
+      const data = layerFor('column', 'column', missing).data as BarPoint[];
+
+      expect(data[1].y).toBeNaN();
+    },
+  );
+
+  it.each(['', '  '])('reads a blank value (%p), which AnyChart draws at height 0, as 0', (blank) => {
+    const polar = layerFor('polar', 'column', blank).data as LinePoint[][];
+    const column = layerFor('column', 'column', blank).data as BarPoint[];
+
+    expect(polar[0][1]).toEqual({ x: 'b', y: 0 });
+    expect(column[1]).toEqual({ x: 'b', y: 0 });
+  });
+
   it('keeps reading zero, negative and numeric-string values', () => {
     const rows = [{ x: 'a', value: 0 }, { x: 'b', value: -2 }, { x: 'c', value: '4.5' }];
     const one = chart('polar', series('column', rows));
@@ -151,5 +176,37 @@ describe('anyChartToMaidr (a row with no value)', () => {
       { x: 'b', y: -2 },
       { x: 'c', y: 4.5 },
     ]);
+  });
+});
+
+/**
+ * What MAIDR says at the gap, from the layer as `bindAnyChart` hands it over:
+ * through the JSON of the `maidr-data` attribute, the trace factory and the
+ * text service.
+ */
+function announceAtGap(layer: MaidrLayer): string {
+  const bound = JSON.parse(JSON.stringify(layer)) as MaidrLayer;
+  const trace = TraceFactory.create(bound);
+  const text = new TextService({ notify: jest.fn() } as unknown as NotificationService);
+  const listener = jest.fn();
+  const disposable = text.onChange(listener);
+
+  text.update(trace.getStateAt(0, 1) as TraceState);
+  disposable.dispose();
+  return (listener.mock.calls[0][0] as { value: string }).value;
+}
+
+describe('the bound layer (a row with no value)', () => {
+  it.each([
+    ['polar', 'column'],
+    ['radar', 'line'],
+    ['line', 'line'],
+    ['column', 'column'],
+  ])('is announced as missing on a %s chart\'s %s series', (chartType, seriesType) => {
+    const said = announceAtGap(layerFor(chartType, seriesType));
+
+    expect(said).toContain('b');
+    expect(said).toContain('missing');
+    expect(said).not.toMatch(/\b0\b/);
   });
 });

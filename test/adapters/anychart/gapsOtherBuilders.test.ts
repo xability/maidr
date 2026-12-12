@@ -3,7 +3,7 @@
  * chart is not a reading of zero (#1912).
  *
  * Measured on AnyChart 8.13.0 in Chromium, with the second row `b` written as
- * `null`, absent, `NaN` or `'x'`:
+ * `null`, absent, `NaN`, `'x'` or `true`:
  *
  * - a stacked area (`stackMode('value')` or `'percent'`) breaks the band at `b`
  *   and draws no marker there; the band above is stacked on what is left;
@@ -110,7 +110,7 @@ function onlyLayer(one: AnyChartInstance, options?: { diverging: boolean }): Mai
   return layers[0];
 }
 
-const GAPS: unknown[] = [null, undefined, Number.NaN, 'x'];
+const GAPS: unknown[] = [null, undefined, Number.NaN, 'x', true];
 
 describe('anyChartToMaidr (stacked area with a row with no value)', () => {
   it.each([

@@ -39,7 +39,7 @@
 import type { Maidr } from '@type/grammar';
 import type { RechartsAdapterConfig } from './types';
 import { useEffect, useMemo, useRef } from 'react';
-import { convertRechartsToMaidr, ridgelineAreaWarning } from './converters';
+import { convertRechartsToMaidr, missingRowWarning, ridgelineAreaWarning } from './converters';
 
 /**
  * What the console says of a ridgeline with no `ridgelineConfig.plottedKey`:
@@ -124,7 +124,7 @@ export function useWarnOnce(warning: string | undefined): void {
  * It reads nothing out of your chart's own elements either, which
  * `<MaidrRecharts>` does: `stepDirection`, `categoryAxisReversed`,
  * `categoryAxisReversedPerPanel`, `pieAngles`, `dotSeries`, `firstPlace`,
- * `timeAxis` and `categoryNames` are derived there from the `<Line>`,
+ * `timeAxis`, `numberAxis` and `categoryNames` are derived there from the `<Line>`,
  * `<Area>`, `<Radar>`, `<Pie>`, `<XAxis>` and `<YAxis>` inside its children.
  * A category axis's `tickFormatter` is not called here: give what it prints
  * as `categoryNames`, one entry per row of `data`. Through this
@@ -150,6 +150,7 @@ export function useRechartsAdapter(config: RechartsAdapterConfig): Maidr {
     dotSeries,
     firstPlace,
     timeAxis,
+    numberAxis,
     categoryNames,
     xKey,
     yKeys,
@@ -181,6 +182,11 @@ export function useRechartsAdapter(config: RechartsAdapterConfig): Maidr {
     ? plottedKeyWarning(id)
     : undefined);
   useWarnOnce(ridgelineAreaWarning({ id, chartType, data, ridgelineConfig, selectorOverride, subplots, layers }));
+  const missingRows = useMemo(
+    () => missingRowWarning({ id, data, chartType, xKey, layers, subplots, columns, numberAxis }),
+    [id, data, chartType, xKey, layers, subplots, columns, numberAxis],
+  );
+  useWarnOnce(missingRows);
   // Serialised, as `<MaidrRecharts>` serialises what it reads off its
   // children: the list is usually written inline, a new array on every
   // render, and a new MAIDR object makes `<Maidr>` forget the place a reader
@@ -206,6 +212,7 @@ export function useRechartsAdapter(config: RechartsAdapterConfig): Maidr {
         : (JSON.parse(dotSeriesKey) as (string | null)[]),
       firstPlace,
       timeAxis,
+      numberAxis,
       categoryNames: categoryNamesKey === undefined
         ? undefined
         : (JSON.parse(categoryNamesKey) as (string | number | null)[]),
@@ -235,6 +242,6 @@ export function useRechartsAdapter(config: RechartsAdapterConfig): Maidr {
       boxenConfig,
       selectorOverride,
     }),
-    [id, title, subtitle, caption, data, chartType, categoryAxisReversed, categoryAxisReversedPerPanel, stepDirection, pieAngles, dotSeriesKey, firstPlace, timeAxis, categoryNamesKey, xKey, yKeys, layers, subplots, columns, xLabel, yLabel, orientation, fillKeys, binConfig, flowConfig, volcanoConfig, errorConfig, forestConfig, survivalConfig, prCurveConfig, percentileBandConfig, waterfallConfig, ganttConfig, gaugeConfig, parallelConfig, ridgelineConfig, hexbinConfig, boxenConfig, selectorOverride],
+    [id, title, subtitle, caption, data, chartType, categoryAxisReversed, categoryAxisReversedPerPanel, stepDirection, pieAngles, dotSeriesKey, firstPlace, timeAxis, numberAxis, categoryNamesKey, xKey, yKeys, layers, subplots, columns, xLabel, yLabel, orientation, fillKeys, binConfig, flowConfig, volcanoConfig, errorConfig, forestConfig, survivalConfig, prCurveConfig, percentileBandConfig, waterfallConfig, ganttConfig, gaugeConfig, parallelConfig, ridgelineConfig, hexbinConfig, boxenConfig, selectorOverride],
   );
 }
