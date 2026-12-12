@@ -858,6 +858,12 @@ const RADIAL_SERIES_TYPES = new Set([
 const WEDGE_SERIES_TYPES = new Set(['column', 'area', 'polygon']);
 
 /**
+ * The polar series types drawn as one stroke through their points, with no
+ * marker unless the caller turns markers on. See {@link stampPolarOutline}.
+ */
+const POLAR_OUTLINE_SERIES_TYPES = new Set(['polygon', 'polyline']);
+
+/**
  * Attribute name stamped onto every box-plot element (IQR rect, median line,
  * each whisker segment) by {@link stampBoxAttributes}. The value encodes
  * `<seriesIndex>-<boxIndex>` so per-box, per-series selectors can be
@@ -4588,6 +4594,135 @@ interface DrawnRadialSeries {
 }
 
 /**
+ * Whether a radial series draws one stroke through its points: a `polygon` or
+ * `polyline` series of a polar chart. Neither draws a marker unless the
+ * caller turns markers on.
+ *
+ * @param chart - The radial chart the series belongs to
+ * @param series - Its one series
+ * @returns True for a polar polygon or polyline, false otherwise or when the
+ * series cannot name its type
+ */
+function drawsPolarOutline(chart: AnyChartInstance, series: AnyChartSeries): boolean {
+  if (readChartType(chart) !== 'polar')
+    return false;
+  try {
+    return POLAR_OUTLINE_SERIES_TYPES.has(series.seriesType());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the chart draws any filled arc-drawn mark: the markers a radar, a
+ * polar line or a polar polygon with `markers(true)` draws. Marks a previous
+ * bind stamped count too, so a second bind takes the same branch as the first.
+ *
+ * @param svg - The chart's SVG
+ * @returns True when {@link findArcMarkLayer}'s layer holds a filled arc
+ */
+function drawsArcMarks(svg: SVGElement): boolean {
+  const markLayer = findArcMarkLayer(svg);
+  return markLayer !== null
+    && queryMarks(markLayer, 'path[id^="ac_path_"]').some(path =>
+      hasArcCommand(path) && isFilledDataPath(path));
+}
+
+/**
+ * The vertices of a path drawn as one straight run, `M x y L x y x y ...`, or
+ * `null` for any other path: one with a curve or arc, a second moveto, or a
+ * closing `Z`.
+ *
+ * @param d - The path's `d` attribute
+ * @returns The vertices in drawing order, or `null`
+ */
+function straightRunVertices(d: string): Array<{ x: number; y: number }> | null {
+  // Every command letter but `e`, which only ever appears as an exponent.
+  const commands = d.match(/[a-df-z]/gi) ?? [];
+  if (commands.length !== 2 || commands[0] !== 'M' || commands[1] !== 'L')
+    return null;
+  const numbers = (d.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) ?? []).map(Number);
+  if (numbers.length < 4 || numbers.length % 2 !== 0 || !numbers.every(Number.isFinite))
+    return null;
+  const vertices: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < numbers.length; i += 2)
+    vertices.push({ x: numbers[i], y: numbers[i + 1] });
+  return vertices;
+}
+
+/**
+ * Stamp `data-maidr-anychart-spoke="<prefix><seriesIndex>-outline"` on the
+ * stroke of a polar `polygon` or `polyline` drawn without markers, the one
+ * series a radial chart draws.
+ *
+ * Measured on AnyChart 8.0.0, 8.13.0 and 9.0.0: such a series draws no
+ * element per point. A polyline draws one stroke; a polygon draws the same
+ * stroke and a fill beside it. The stroke is one `ac_path_*` path with
+ * `fill="none"`, `M v0 L v1 ... v(n-1) v0`: a vertex per row in data order
+ * (also with the rows given out of angular order on a linear x scale), closed
+ * back to the first vertex. Nothing is drawn per point to stamp, so the stroke
+ * itself is stamped; the layer's selector then resolves to one element for
+ * several points, and MAIDR places its own marker on each vertex of it, as it
+ * does for any line drawn as one path.
+ *
+ * The stroke is the one path in the SVG that is unfilled, stroked, one
+ * straight run, and has exactly a vertex per row plus the closing one, which
+ * equals the first. The axis line is a straight run of two vertices that do
+ * not meet, the grid rings are arcs, and the legend icons are filled. A null
+ * row breaks the stroke: 8.13.0 drew rows `[1, null, 3, 2.5]` as
+ * `M c L d a`, three vertices starting after the gap, so pairing them with the
+ * rows would put each outline on another spoke. The vertex count then differs
+ * and nothing is stamped, with a warning.
+ *
+ * @param svg - The chart's SVG
+ * @param spokeCount - The series' row count
+ * @param stampPrefix - Panel token prefix, empty for a single chart
+ * @param seriesIndex - The series' index in the chart
+ * @param hasGap - Whether a row of the series has no value to draw
+ */
+function stampPolarOutline(
+  svg: SVGElement,
+  spokeCount: number,
+  stampPrefix: string,
+  seriesIndex: number,
+  hasGap: boolean,
+): void {
+  const strokes = queryMarks(svg, 'path[id^="ac_path_"]').filter((path) => {
+    if (path.closest('defs, clipPath'))
+      return false;
+    const fill = path.getAttribute('fill');
+    const stroke = path.getAttribute('stroke');
+    if ((fill !== null && fill !== 'none') || stroke === null || stroke === 'none')
+      return false;
+    const vertices = straightRunVertices(path.getAttribute('d') ?? '');
+    if (vertices === null || vertices.length !== spokeCount + 1)
+      return false;
+    const first = vertices[0];
+    const last = vertices[vertices.length - 1];
+    // AnyChart writes the closing vertex as the first one's exact digits; 0.01 px
+    // only absorbs rounding, far below the distance between two spokes' vertices.
+    return Math.abs(first.x - last.x) < 0.01 && Math.abs(first.y - last.y) < 0.01;
+  });
+
+  if (strokes.length !== 1) {
+    // Only a gap the series' own rows show is named as the cause.
+    const cause = strokes.length > 1
+      ? `found ${strokes.length}, and cannot tell which is this series'`
+      : hasGap
+        ? 'found none: a row with no value breaks the outline there'
+        : 'found none';
+    console.warn(
+      `[maidr/anychart] Expected one closed polar outline through ${spokeCount} `
+      + `points but ${cause}. Highlighting is disabled for this chart; enable `
+      + 'markers on the series or pass an explicit `selectors` entry to override.',
+    );
+    return;
+  }
+
+  strokes[0].setAttribute(RADAR_ATTR, `${stampPrefix}${seriesIndex}-outline`);
+}
+
+/**
  * The series of a radial chart that draw at least one mark, with their index
  * in the chart, the rows their layer reads (see {@link readPlacedRadialRows})
  * and which of those draw a mark. A series whose rows its scale cannot place,
@@ -4714,7 +4849,9 @@ function stampPolarWedges(
  *
  * A polar column is the exception: it draws no marker, and its wedges are
  * drawn with cubic curves, not arcs, so the arc test finds none of them. Its
- * wedges are found by {@link findPolarWedgeLayer} instead.
+ * wedges are found by {@link findPolarWedgeLayer} instead. A polar `polygon` or
+ * `polyline` without markers draws nothing per point, only one stroke through
+ * them; {@link stampPolarOutline} stamps that stroke.
  *
  * Only a chart that draws one series is stamped; a series whose x values its
  * scale cannot place, or whose every row has no value, draws nothing and does
@@ -4774,6 +4911,15 @@ function stampRadarAttributes(
     return;
   }
 
+  // A polygon or polyline with markers turned on is stamped by its markers,
+  // below, as before. Without them its stroke is stamped, whatever its index:
+  // the stroke has no marker shape to differ by.
+  if (drawsPolarOutline(chart, series) && !drawsArcMarks(svg)) {
+    const hasGap = readPlacedRadialRows(chart, series).placed.some(row => !isDrawnDatum(row));
+    stampPolarOutline(svg, spokeCount, stampPrefix, seriesIndex, hasGap);
+    return;
+  }
+
   // AnyChart picks a series' marker by its index, drawn or not: measured on
   // 8.13.0, a line or marker series 1 drawn after a series 0 that drew
   // nothing has diamonds, which the arc lookup below cannot find.
@@ -4802,9 +4948,12 @@ function stampRadarAttributes(
     return;
   }
 
+  // Every mark is (re)stamped, so a second bind of the same chart finds the
+  // marks a first bind stamped and stamps them again in the same order, as
+  // the polar column's wedges are. Skipping them found none and warned that
+  // highlighting was disabled while the first bind's stamps still worked.
   const candidates = queryMarks(markLayer, 'path[id^="ac_path_"]').filter(path =>
-    // Idempotency — skip marks stamped on a prior bind.
-    !path.hasAttribute(RADAR_ATTR) && hasArcCommand(path) && isFilledDataPath(path));
+    hasArcCommand(path) && isFilledDataPath(path));
 
   // A row with no value draws no marker, so the marks are paired with the
   // rows that draw one.
