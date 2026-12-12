@@ -1485,12 +1485,27 @@ function enableLineMarkersIfNeeded(chart: AnyChartInstance): boolean {
  * - non-zero bbox (degenerate spacer paths such as `d="M 0,0"` are
  *   eliminated by the visibility check as well as by this guard).
  *
+ * On a chart with a bubble series, a `<circle>` is kept whatever its size.
+ * AnyChart draws each bubble as a `<circle>` sized by the row's `size`, and
+ * draws markers, legend icons and the rest of a Cartesian chart as `<path>`s
+ * (measured on AnyChart 8.0.0, 8.13.0 and 9.0.0). At the default bubble
+ * sizes on a 600 x 400 chart the bubbles were 30 to 128 px across, so the
+ * size limits kept only the smallest, or none. A bubble layer with no
+ * candidates is no group at all, and every later series took the group
+ * after its own: a second bubble series was stamped on the legend icons.
+ *
  * Returned candidates carry the bbox-center x so callers can sort them
  * left-to-right (which matches data-point order for line charts).
+ *
+ * @param svg - The chart's SVG
+ * @param svgArea - Its area, in px²
+ * @param keepBubbles - Whether the chart draws a bubble series (see
+ *   {@link PointLayerOwner.bubbles})
  */
 function collectLineMarkerCandidates(
   svg: SVGElement,
   svgArea: number,
+  keepBubbles = false,
 ): Array<{ el: SVGElement; x: number }> {
   // Markers are point-sized; these thresholds are deliberately generous
   // upper bounds so that custom marker symbols (square, diamond, star) all
@@ -1524,9 +1539,10 @@ function collectLineMarkerCandidates(
     if (!bbox || bbox.width <= 0 || bbox.height <= 0)
       continue;
 
-    if (svgArea > 0 && bbox.width * bbox.height > svgArea * MAX_AREA_FRACTION)
+    const bubble = keepBubbles && el.tagName.toLowerCase() === 'circle';
+    if (!bubble && svgArea > 0 && bbox.width * bbox.height > svgArea * MAX_AREA_FRACTION)
       continue;
-    if (bbox.width > MAX_MARKER_DIMENSION || bbox.height > MAX_MARKER_DIMENSION)
+    if (!bubble && (bbox.width > MAX_MARKER_DIMENSION || bbox.height > MAX_MARKER_DIMENSION))
       continue;
 
     const widthOverHeight = bbox.width / bbox.height;
@@ -1603,8 +1619,10 @@ function stampLineAttributes(
   const svgArea = svgRect.width * svgRect.height;
 
   // One group of candidates per layer, in the order the layers are drawn,
-  // each sorted left to right.
-  const groups = groupByLayer(collectLineMarkerCandidates(svg, svgArea))
+  // each sorted left to right. A bubble series' circles are a group too, so
+  // that the groups stay paired with the owners.
+  const keepBubbles = owners.some(owner => owner.bubbles);
+  const groups = groupByLayer(collectLineMarkerCandidates(svg, svgArea, keepBubbles))
     .map(group => group.sort((a, b) => a.x - b.x));
 
   for (const [layer, { index: s, family, drawn, passedOver }] of owners.entries()) {
@@ -1689,8 +1707,17 @@ const SCATTER_LIKE_SERIES_TYPES = new Set([
 interface PointLayerOwner {
   /** The series' index on the chart, which its stamps carry. */
   index: number;
-  /** Which stamper stamps its marks. */
-  family: 'line' | 'scatter';
+  /**
+   * Which stamper stamps its marks. `'none'` is a layer no stamper stamps:
+   * the markers a bubble series draws over its bubbles (see
+   * {@link drawsBubbleMarkers}).
+   */
+  family: 'line' | 'scatter' | 'none';
+  /**
+   * Whether the marks are a bubble series' bubbles: `<circle>`s of any size,
+   * drawn in data order (see {@link collectLineMarkerCandidates}).
+   */
+  bubbles: boolean;
   /**
    * The index of each row it draws a mark for (see {@link drawnRowIndices}):
    * its marks are paired with these rows.
@@ -1760,10 +1787,50 @@ function pointLayerOwners(chart: AnyChartInstance): PointLayerOwner[] {
     if (drawn.length === 0)
       continue;
     const passedOver = bars ? zeroRowsBesideGaps(rows, drawn) : new Set<number>();
-    owners.push({ index: s, family, drawn, passedOver, zIndex: pointLayerZIndex(series, family) });
+    const bubbles = family === 'scatter' && isBubbleSeries(series);
+    owners.push({ index: s, family, bubbles, drawn, passedOver, zIndex: pointLayerZIndex(series, family) });
+    // Its markers are a layer of their own, one marker on each bubble, at the
+    // markers' own z-index, as a line's are (measured on AnyChart 8.13.0:
+    // 30.000012 for a bubble series at 30). Left out of the list, that layer
+    // was paired with the next series above it: a line beside the bubbles
+    // was stamped on the bubbles' markers instead of its own.
+    if (bubbles && drawsBubbleMarkers(series))
+      owners.push({ index: s, family: 'none', bubbles: false, drawn, passedOver, zIndex: pointLayerZIndex(series, 'line') });
   }
   // `sort` is stable, so layers at the same z-index stay in series order.
   return owners.sort((a, b) => a.zIndex - b.zIndex);
+}
+
+/**
+ * Whether a series is a bubble series.
+ *
+ * @param series - A scatter-like series
+ * @returns True for a `bubble` series
+ */
+function isBubbleSeries(series: AnyChartSeries): boolean {
+  try {
+    return series.seriesType() === 'bubble';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a bubble series draws markers over its bubbles. Its markers are off
+ * unless the chart turns them on: measured on AnyChart 8.0.0, 8.13.0 and
+ * 9.0.0, `markers().enabled()` is `false` by default, and after
+ * `markers(true)` it is `true` and one marker is drawn at each bubble's
+ * centre.
+ *
+ * @param series - A bubble series
+ * @returns True when its markers are on
+ */
+function drawsBubbleMarkers(series: AnyChartSeries): boolean {
+  try {
+    return series.markers?.().enabled() === true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -1795,7 +1862,8 @@ function pointLayerFamily(series: AnyChartSeries): 'line' | 'scatter' | null {
  * markers at their own, a scatter-like series' points at the series'. Either
  * is 0 when the series reports none.
  *
- * @param series - A series {@link pointLayerFamily} places in `family`
+ * @param series - A series {@link pointLayerFamily} places in `family`, or a
+ *   bubble series, passed as `'line'` for the z-index of its markers
  * @param family - Which marks the series draws
  * @returns The z-index of the layer holding the marks
  */
@@ -1830,6 +1898,12 @@ function pointLayerZIndex(series: AnyChartSeries, family: 'line' | 'scatter'): n
  * series measured at the same x values, the first took both series' points at
  * the first half of the x values.
  *
+ * A bubble series' group is not sorted. Its circles are kept in the order
+ * they are drawn, which is data order (measured on AnyChart 8.0.0, 8.13.0 and
+ * 9.0.0 with rows out of x order and out of size order), and each is stamped
+ * with its row's index. `ScatterTrace` pairs the n-th mark its selector
+ * matches with the n-th point, and the layer's points are in data order.
+ *
  * Idempotent — re-running on a chart that has already been stamped is a
  * no-op.
  */
@@ -1848,7 +1922,8 @@ function stampScatterAttributes(
   // Reuse the line-marker geometric filter; scatter points have the same
   // shape profile (small + roughly square). We attach a y-center to each
   // candidate so the sort can disambiguate points sharing an x-center.
-  const rawCandidates = collectLineMarkerCandidates(svg, svgArea);
+  const keepBubbles = owners.some(owner => owner.bubbles);
+  const rawCandidates = collectLineMarkerCandidates(svg, svgArea, keepBubbles);
   const candidates = rawCandidates.map((c) => {
     let bbox: DOMRect | null = null;
     try {
@@ -1860,14 +1935,27 @@ function stampScatterAttributes(
     return { el: c.el, x: c.x, y };
   });
   // One group of candidates per layer, in the order the layers are drawn.
-  const groups = groupByLayer(candidates)
-    .map(group => group.sort((a, b) => (a.x - b.x) || (a.y - b.y)));
+  const groups = groupByLayer(candidates);
 
-  for (const [layer, { index: s, family, drawn, passedOver }] of owners.entries()) {
+  for (const [layer, { index: s, family, bubbles, drawn, passedOver }] of owners.entries()) {
     if (family !== 'scatter')
       continue;
 
-    const points = groups[layer] ?? [];
+    const group = groups[layer] ?? [];
+    const points = bubbles ? group : group.sort((a, b) => (a.x - b.x) || (a.y - b.y));
+    // A row whose size is missing, not a number, a boolean, or negative
+    // without `displayNegative(true)` draws no bubble (measured on AnyChart
+    // 8.0.0, 8.13.0 and 9.0.0), but the layer still reads it. Paired with the
+    // circles in order, every later row was outlined on the next row's
+    // bubble, so such a series is not stamped at all.
+    if (bubbles && points.length !== drawn.length) {
+      console.warn(
+        `[maidr/anychart] Highlighting is disabled for bubble series ${s}: `
+        + `it draws ${points.length} bubbles for ${drawn.length} rows. A row `
+        + 'whose size is missing, not a number or negative draws no bubble.',
+      );
+      continue;
+    }
     if (points.length !== drawn.length) {
       console.warn(
         `[maidr/anychart] Expected ${drawn.length} scatter marker shapes for `
@@ -1886,8 +1974,11 @@ function stampScatterAttributes(
         continue;
       // The points are sorted by position, which is not data order on a
       // scatter, so the index is the point's place in that order rather
-      // than its row's.
-      c.el.setAttribute(POINT_ATTR, `${stampPrefix}${s}-${i}`);
+      // than its row's. Bubbles are in data order and carry their row's.
+      c.el.setAttribute(POINT_ATTR, `${stampPrefix}${s}-${bubbles ? drawn[i] : i}`);
+      // A bubble is a `<circle>`, whose own `cx` / `cy` place it.
+      if (bubbles)
+        continue;
       // Stamp the bbox-center as `cx` / `cy` so MAIDR's
       // `ScatterTrace.groupSvgElements` can extract coordinates from these
       // <path> elements directly. AnyChart scatter markers render as
