@@ -196,6 +196,35 @@ describe('anyChartToMaidr (radial x values a measured scale cannot place)', () =
     expect(warnings()).toContain('AnyChart draws nothing for 1 of its 4 points');
   });
 
+  it('reads a row whose x is null, a boolean or blank, which AnyChart draws', () => {
+    // Measured on 8.13.0: each of these drew its wedge on a linear scale. A
+    // null x is dropped by the row reader and placed by its index.
+    const rows = [
+      { x: null, value: 1 },
+      { x: true, value: 2 },
+      { x: false, value: 3 },
+      { x: '', value: 4 },
+      { x: ' ', value: 5 },
+    ];
+
+    const data = anyChartToMaidr(polarChart([series('column', rows)]))!
+      .subplots[0][0]
+      .layers[0]
+      .data as LinePoint[][];
+
+    expect(data[0].map(point => point.y)).toEqual([1, 2, 3, 4, 5]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('says so once, however often the chart is read again', () => {
+    const chart = polarChart([series('column', STRING_ROWS), series('line', NUMBER_ROWS)]);
+
+    anyChartToMaidr(chart);
+    anyChartToMaidr(chart);
+
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps reading numeric strings, rows with no x, and every ordinal row', () => {
     const numericStrings = [{ x: '0', value: 1 }, { x: '90', value: 2 }];
     const noX = [{ value: 1 }, { value: 2 }];
@@ -228,6 +257,31 @@ describe('bindAnyChart (radial x values a measured scale cannot place)', () => {
     expect(warnings()).toContain('chart.xScale(\'ordinal\')');
     expect(warnings()).not.toContain('polar column wedges');
     container.remove();
+  });
+
+  it('stamps the wedges of the one series drawn when series 0 draws none', () => {
+    const { container, wedges } = renderPolar('polar-linear-second', [...MIXED_WEDGES, MIXED_WEDGES[0]]);
+    const chart = polarChart([series('column', STRING_ROWS), series('column', NUMBER_ROWS)], 'linear', container);
+
+    bindAnyChart(chart);
+
+    expect(wedges.map(wedge => wedge.getAttribute(SPOKE_ATTR))).toEqual(['1-0', '1-1', '1-2', '1-3']);
+    const selectors = anyChartToMaidr(chart)!.subplots[0][0].layers[0].selectors as string;
+    expect(container.querySelectorAll(selectors)).toHaveLength(4);
+    expect(warnings()).not.toContain('Highlighting is disabled');
+    (container.closest('[data-maidr-anychart-host]') ?? container).remove();
+  });
+
+  it('says why a later series drawn alone is not outlined', () => {
+    // Measured on 8.13.0: series 1 of a polar chart draws diamond markers
+    // even when series 0 drew nothing, and the radar lookup finds circles.
+    const { container } = renderPolar('polar-linear-second-line', []);
+    const chart = polarChart([series('column', STRING_ROWS), series('line', NUMBER_ROWS)], 'linear', container);
+
+    bindAnyChart(chart);
+
+    expect(warnings()).toContain('the one series it draws is series 1');
+    (container.closest('[data-maidr-anychart-host]') ?? container).remove();
   });
 
   it('stamps the drawn wedges with the spokes of the rows it reads', () => {
