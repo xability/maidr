@@ -22,17 +22,18 @@ import { convertRechartsToMaidr } from '@adapters/recharts/converters';
 import { MaidrRecharts } from '@adapters/recharts/MaidrRecharts';
 import { useRechartsAdapter } from '@adapters/recharts/useRechartsAdapter';
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { cleanup, render, renderHook } from '@testing-library/react';
+import { cleanup, render, renderHook, waitFor } from '@testing-library/react';
 import { Orientation } from '@type/grammar';
 import { createElement, Fragment } from 'react';
 import { Bar, BarChart, Line, LineChart, ResponsiveContainer, XAxis, YAxis } from 'recharts';
 
 const seen: MaidrData[] = [];
 
+// In the article `<Maidr>` draws, where the drawn ticks are counted.
 jest.mock('../../../src/maidr-component', () => ({
   Maidr: ({ data, children }: { data: MaidrData; children: ReactNode }): ReactNode => {
     seen.push(data);
-    return children;
+    return createElement('article', { id: `maidr-article-${data.id}` }, children);
   },
 }));
 
@@ -348,6 +349,25 @@ describe('categoryNamesFor', () => {
     expect(unset?.unnamed).toBe(40);
   });
 
+  it('names every row where the axis drew as many ticks as there are rows, and none where it drew fewer (#1921)', () => {
+    expect(categoryNamesFor(MANY, 't', quarterOf, 'preserveEnd', 40)?.names[39]).toBe('Q40');
+    expect(categoryNamesFor(MANY, 't', quarterOf, 'preserveEnd', 11)?.unnamed).toBe(40);
+  });
+
+  it('reads a formatter that throws at one of two places as reading its index (#1921)', () => {
+    const named = categoryNamesFor(MANY, 't', (value: unknown, index: number) => {
+      if (index === 1)
+        throw new Error('no second tick');
+      return String(value);
+    });
+
+    expect(named?.unnamed).toBe(40);
+  });
+
+  it.each([1.5, -1, Number.NaN])('takes an interval of %s as one whose drawn ticks are not known (#1921)', (interval) => {
+    expect(categoryNamesFor(MANY, 't', quarterOf, interval)?.unnamed).toBe(40);
+  });
+
   it('names every row by a formatter that does not read its index, whichever ticks are drawn (#1921)', () => {
     const upper = (value: unknown): string => String(value).toUpperCase();
 
@@ -520,20 +540,54 @@ describe('a formatter that reads its index on an axis Recharts thins (#1921)', (
     return (seen[seen.length - 1].subplots[0][0].layers[0].data as { x: unknown }[]).map(point => point.x);
   }
 
-  it('reads each drawn tick by its label and every other category by its value under interval={2}', () => {
+  it('reads each drawn tick by its label and every other category by its value under interval={2}', async () => {
     const read = xs({ interval: 2 });
 
     expect(read.slice(0, 7)).toEqual(['Q1', 'k1', 'k2', 'Q2', 'k4', 'k5', 'Q3']);
-    expect(warn).toHaveBeenCalledTimes(1);
+    // Said once the drawn ticks are counted.
+    await waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
     expect(warn.mock.calls[0][0]).toContain('26 of 40 categories are read by their values');
   });
 
-  it('reads every category by its value under the default interval, and says so once', () => {
-    const read = xs({});
+  it('reads every category by its value where the default interval leaves ticks out, and says so once', async () => {
+    // jsdom measures no text, so a gap between the ticks is what thins them.
+    const read = xs({ minTickGap: 40 });
 
     expect(read.slice(0, 4)).toEqual(['k0', 'k1', 'k2', 'k3']);
-    expect(warn).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
     expect(warn.mock.calls[0][0]).toContain('Set interval={0}');
+  });
+
+  it('reads every category by its label where the default interval draws every tick, and says nothing', async () => {
+    const few = MANY.slice(0, 5);
+
+    render(createElement(MaidrRecharts, {
+      id: 'few',
+      data: few,
+      chartType: 'bar',
+      xKey: 't',
+      yKeys: ['v'],
+      children: createElement(
+        BarChart,
+        { width: 400, height: 200, data: few },
+        createElement(XAxis, { dataKey: 't', tickFormatter: quarter }),
+        createElement(YAxis, null),
+        createElement(Bar, { dataKey: 'v', isAnimationActive: false }),
+      ),
+    } as MaidrRechartsProps));
+    // Named once Recharts has drawn its ticks and they are counted.
+    const read = (): unknown[] => (seen[seen.length - 1].subplots[0][0].layers[0].data as { x: unknown }[]).map(point => point.x);
+
+    await waitFor(() => expect(read()).toEqual(['Q1', 'Q2', 'Q3', 'Q4', 'Q5']));
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('counts a whole-number interval from the first row on a reversed axis', () => {
+    // In Chromium, `reversed` with `interval={2}` draws k0, k3, k6, … as Q1,
+    // Q2, Q3, …, from the right.
+    const read = xs({ interval: 2, reversed: true });
+
+    expect(read.slice(-7)).toEqual(['Q3', 'k5', 'k4', 'Q2', 'k2', 'k1', 'Q1']);
   });
 
   it('reads every category by its label under interval={0}, and says nothing', () => {

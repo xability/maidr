@@ -633,10 +633,13 @@ function printedName(printed: unknown): string | number | null {
  * \`Q${index + 1}\`` (#1921). A formatter that does not read its index
  * prints the same text whichever ticks are drawn, so every row is named.
  * One that does is named only where the drawn ticks are known: every row
- * under `interval={0}`, every `n + 1`th under a number `n`. Under any other
- * `interval` the ticks drawn depend on the width of their text, which is
- * not measured here, and no row is named. A row left unnamed is counted in
- * `unnamed` and keeps its own value.
+ * under `interval={0}`, every `n + 1`th under a number `n`, counted from the
+ * first row on a `reversed` axis too. Under any other `interval` the ticks
+ * drawn depend on the width of their text: every row is named when the
+ * chart drew as many ticks as it has rows (`drawn`, counted on the page),
+ * and none otherwise, since which rows the drawn ticks stand for is not
+ * known. A row left unnamed is counted in `unnamed` and keeps its own
+ * value.
  *
  * A row the formatter throws on, or returns no text for, answers `null` and
  * keeps its own value. The formatter is the chart's code and runs here while
@@ -647,6 +650,7 @@ function printedName(printed: unknown): string | number | null {
  * @param xKey - The key the categories are under
  * @param format - The axis's formatter, from {@link tickFormatterFor}
  * @param interval - The axis's `interval`, from {@link tickIntervalFor}
+ * @param drawn - How many ticks the axis drew, when they have been counted
  * @returns One name or `null` per row, how many rows the formatter threw on
  *   and the first error, how many rows are left unnamed because their tick
  *   may not be drawn, or `undefined` with nothing to format
@@ -656,6 +660,7 @@ export function categoryNamesFor(
   xKey: string | undefined,
   format: RechartsTickFormatter | undefined,
   interval?: unknown,
+  drawn?: number,
 ): { names: (string | number | null)[]; failed: number; unnamed: number; firstError?: unknown } | undefined {
   if (!data || xKey === undefined || format === undefined)
     return undefined;
@@ -672,7 +677,10 @@ export function categoryNamesFor(
     }
   };
   const places = placesAmongPresent(data);
-  const every = readsIndex(data, xKey, places, format) ? drawnEvery(interval) : 1;
+  const present = places.filter(place => place !== null).length;
+  const every = readsIndex(data, xKey, places, format)
+    ? (drawnEvery(interval) ?? (drawn === present ? 1 : undefined))
+    : 1;
   let unnamed = 0;
   const names = data.map((row, index) => {
     const place = places[index];
@@ -697,6 +705,11 @@ function placesAmongPresent(data: readonly (Record<string, unknown> | null | und
  * Whether a formatter prints something else for a row at another place: the
  * text at the next place is compared with the text at its own. One that
  * throws at only one of the two reads its index too.
+ *
+ * A heuristic. A formatter that reads its index in a way no two neighbouring
+ * places tell apart (`index > 1000`) is taken not to, and named at every
+ * row; one whose text changes between calls for another reason (the time,
+ * a counter) is taken to, and read by value where its ticks are thinned.
  */
 function readsIndex(
   data: readonly (Record<string, unknown> | null | undefined)[],

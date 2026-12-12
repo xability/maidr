@@ -90,7 +90,7 @@ export function tickFormatterWarning(id: string, failed: number, rows: number, e
  */
 export function tickIndexWarning(id: string, unnamed: number, rows: number): string {
   return `[maidr/recharts] Chart "${id}": the category axis's tickFormatter reads its index, and Recharts `
-    + 'passes it the index among the ticks it draws, which leaves some categories without one. '
+    + 'draws only some of the ticks and passes the index among those, so '
     + `${unnamed} of ${rows} categories are read by their values. Set interval={0} on the axis to draw `
     + 'every tick, or pass categoryNames.';
 }
