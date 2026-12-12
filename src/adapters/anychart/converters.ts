@@ -4515,8 +4515,9 @@ function straightRunVertices(d: string): Array<{ x: number; y: number }> | null 
 }
 
 /**
- * Stamp `data-maidr-anychart-spoke="<prefix>0-outline"` on the stroke of a
- * single-series polar `polygon` or `polyline` drawn without markers.
+ * Stamp `data-maidr-anychart-spoke="<prefix><seriesIndex>-outline"` on the
+ * stroke of a polar `polygon` or `polyline` drawn without markers, the one
+ * series a radial chart draws.
  *
  * Measured on AnyChart 8.0.0, 8.13.0 and 9.0.0: such a series draws no
  * element per point. A polyline draws one stroke; a polygon draws the same
@@ -4540,11 +4541,15 @@ function straightRunVertices(d: string): Array<{ x: number; y: number }> | null 
  * @param svg - The chart's SVG
  * @param spokeCount - The series' row count
  * @param stampPrefix - Panel token prefix, empty for a single chart
+ * @param seriesIndex - The series' index in the chart
+ * @param hasGap - Whether a row of the series has no value to draw
  */
 function stampPolarOutline(
   svg: SVGElement,
   spokeCount: number,
   stampPrefix: string,
+  seriesIndex: number,
+  hasGap: boolean,
 ): void {
   const strokes = queryMarks(svg, 'path[id^="ac_path_"]').filter((path) => {
     if (path.closest('defs, clipPath'))
@@ -4558,20 +4563,27 @@ function stampPolarOutline(
       return false;
     const first = vertices[0];
     const last = vertices[vertices.length - 1];
+    // AnyChart writes the closing vertex as the first one's exact digits; 0.01 px
+    // only absorbs rounding, far below the distance between two spokes' vertices.
     return Math.abs(first.x - last.x) < 0.01 && Math.abs(first.y - last.y) < 0.01;
   });
 
   if (strokes.length !== 1) {
+    // Only a gap the series' own rows show is named as the cause.
+    const cause = strokes.length > 1
+      ? `found ${strokes.length}, and cannot tell which is this series'`
+      : hasGap
+        ? 'found none: a row with no value breaks the outline there'
+        : 'found none';
     console.warn(
       `[maidr/anychart] Expected one closed polar outline through ${spokeCount} `
-      + `points but found ${strokes.length}. A row with no value breaks the `
-      + 'outline. Highlighting is disabled for this chart; enable markers on '
-      + 'the series or pass an explicit `selectors` entry to override.',
+      + `points but ${cause}. Highlighting is disabled for this chart; enable `
+      + 'markers on the series or pass an explicit `selectors` entry to override.',
     );
     return;
   }
 
-  strokes[0].setAttribute(RADAR_ATTR, `${stampPrefix}0-outline`);
+  strokes[0].setAttribute(RADAR_ATTR, `${stampPrefix}${seriesIndex}-outline`);
 }
 
 /**
@@ -4743,6 +4755,15 @@ function stampRadarAttributes(
     return;
   }
 
+  // A polygon or polyline with markers turned on is stamped by its markers,
+  // below, as before. Without them its stroke is stamped, whatever its index:
+  // the stroke has no marker shape to differ by.
+  if (drawsPolarOutline(chart, series) && !drawsArcMarks(svg)) {
+    const hasGap = readPlacedRadialRows(chart, series).placed.some(row => !isDrawnDatum(row));
+    stampPolarOutline(svg, spokeCount, stampPrefix, seriesIndex, hasGap);
+    return;
+  }
+
   // AnyChart picks a series' marker by its index, drawn or not: measured on
   // 8.13.0, a line or marker series 1 drawn after a series 0 that drew
   // nothing has diamonds, which the arc lookup below cannot find.
@@ -4753,13 +4774,6 @@ function stampRadarAttributes(
       + 'AnyChart draws as a shape other than a circle. Pass an explicit '
       + '`selectors` entry to override.',
     );
-    return;
-  }
-
-  // A polygon or polyline with markers turned on is stamped by its markers,
-  // below, as before.
-  if (drawsPolarOutline(chart, series) && !drawsArcMarks(svg)) {
-    stampPolarOutline(svg, spokeCount, stampPrefix);
     return;
   }
 
