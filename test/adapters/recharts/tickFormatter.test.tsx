@@ -155,15 +155,12 @@ describe('a category named by its axis\'s tickFormatter', () => {
   });
 
   it('hands the formatter the row\'s value and its place', () => {
-    const calls: unknown[][] = [];
-    const formatter = (value: unknown, index: number): string => {
-      calls.push([value, index]);
-      return `#${index}`;
-    };
+    const formatter = (value: unknown, index: number): string => `${value}#${index}`;
 
-    layerOf({}, barChart({ dataKey: 'at', tickFormatter: formatter }));
+    // Every tick drawn, so each is numbered by its row's place.
+    const layer = layerOf({}, barChart({ dataKey: 'at', interval: 0, tickFormatter: formatter }));
 
-    expect(calls.slice(0, 3)).toEqual(DAYS.map((at, index) => [at, index]));
+    expect((layer.data as { x: unknown }[]).map(point => point.x)).toEqual(DAYS.map((at, index) => `${at}#${index}`));
   });
 
   it('keeps the value of a row the formatter throws on, and says so once', () => {
@@ -293,7 +290,7 @@ describe('categoryNamesFor', () => {
   it('answers one name per row, and none for a missing row', () => {
     const rows = [VISITS[0], null, VISITS[2]];
 
-    expect(categoryNamesFor(rows, 'at', day)).toEqual({ names: ['Jan 5', null, 'Jan 7'], failed: 0 });
+    expect(categoryNamesFor(rows, 'at', day)).toEqual({ names: ['Jan 5', null, 'Jan 7'], failed: 0, unnamed: 0 });
   });
 
   it('hands the formatter each tick\'s place among the rows that are not missing, as Recharts does (#1917)', () => {
@@ -301,7 +298,7 @@ describe('categoryNamesFor', () => {
     const rows = [{ t: 'a' }, null, { t: 'b' }, undefined, { t: 'c' }];
     const quarter = (_: unknown, index: number): string => `Q${index + 1}`;
 
-    expect(categoryNamesFor(rows, 't', quarter)).toEqual({ names: ['Q1', null, 'Q2', null, 'Q3'], failed: 0 });
+    expect(categoryNamesFor(rows, 't', quarter, 0)).toEqual({ names: ['Q1', null, 'Q2', null, 'Q3'], failed: 0, unnamed: 0 });
   });
 
   it('reads each category after a missing row by the tick the axis prints for it (#1917)', () => {
@@ -317,7 +314,7 @@ describe('categoryNamesFor', () => {
       children: createElement(
         LineChart,
         { width: 400, height: 200, data: rows },
-        createElement(XAxis, { dataKey: 't', tickFormatter: quarter }),
+        createElement(XAxis, { dataKey: 't', interval: 0, tickFormatter: quarter }),
         createElement(YAxis),
         createElement(Line, { dataKey: 'v', dot: true, isAnimationActive: false }),
       ),
@@ -325,6 +322,39 @@ describe('categoryNamesFor', () => {
 
     const points = (seen.at(-1)?.subplots[0][0].layers[0].data as { x: unknown }[][])[0];
     expect(points.map(point => point.x)).toEqual(['Q1', 'Q2', 'Q3']);
+  });
+
+  // In Chromium, Recharts 3.8.1 draws 40 categories k0…k39 in 400 px under the
+  // default interval as 11 ticks, k0, k3, k6, k10, …, and calls
+  // `(value, index) => \`Q${index + 1}\`` with k0:0, k3:1, k6:2, …; under
+  // `interval={2}` it draws k0, k3, k6, … as Q1, Q2, Q3, … (#1921).
+  const MANY = Array.from({ length: 40 }, (_, index) => ({ t: `k${index}` }));
+  const quarterOf = (_: unknown, index: number): string => `Q${index + 1}`;
+
+  it('names only the rows whose tick a whole-number interval draws, by their place among the drawn ticks (#1921)', () => {
+    const named = categoryNamesFor(MANY, 't', quarterOf, 2);
+
+    expect(named?.names.slice(0, 7)).toEqual(['Q1', null, null, 'Q2', null, null, 'Q3']);
+    expect(named?.names[39]).toBe('Q14');
+    expect(named?.unnamed).toBe(26);
+  });
+
+  it('names no row by a formatter that reads its index where the drawn ticks depend on their width (#1921)', () => {
+    const named = categoryNamesFor(MANY, 't', quarterOf, 'preserveEnd');
+    const unset = categoryNamesFor(MANY, 't', quarterOf);
+
+    expect(named?.names.every(name => name === null)).toBe(true);
+    expect(named?.unnamed).toBe(40);
+    expect(unset?.unnamed).toBe(40);
+  });
+
+  it('names every row by a formatter that does not read its index, whichever ticks are drawn (#1921)', () => {
+    const upper = (value: unknown): string => String(value).toUpperCase();
+
+    const named = categoryNamesFor(MANY, 't', upper);
+
+    expect(named?.names.slice(0, 4)).toEqual(['K0', 'K1', 'K2', 'K3']);
+    expect(named?.unnamed).toBe(0);
   });
 
   it('answers nothing without data, a key or a formatter', () => {
@@ -465,5 +495,51 @@ describe('the conversion memo under a tickFormatter', () => {
 
     const names = (seen[seen.length - 1].subplots[0][0].layers[0].data as { x: unknown }[]).map(point => point.x);
     expect(names).toEqual(['Day 5', 'Day 6', 'Day 7']);
+  });
+});
+
+describe('a formatter that reads its index on an axis Recharts thins (#1921)', () => {
+  const MANY = Array.from({ length: 40 }, (_, index) => ({ t: `k${index}`, v: index + 1 }));
+  const quarter = (_: unknown, index: number): string => `Q${index + 1}`;
+
+  function xs(axis: Record<string, unknown>): unknown[] {
+    render(createElement(MaidrRecharts, {
+      id: 'thinned',
+      data: MANY,
+      chartType: 'bar',
+      xKey: 't',
+      yKeys: ['v'],
+      children: createElement(
+        BarChart,
+        { width: 400, height: 200, data: MANY },
+        createElement(XAxis, { dataKey: 't', tickFormatter: quarter, ...axis }),
+        createElement(YAxis, null),
+        createElement(Bar, { dataKey: 'v', isAnimationActive: false }),
+      ),
+    } as MaidrRechartsProps));
+    return (seen[seen.length - 1].subplots[0][0].layers[0].data as { x: unknown }[]).map(point => point.x);
+  }
+
+  it('reads each drawn tick by its label and every other category by its value under interval={2}', () => {
+    const read = xs({ interval: 2 });
+
+    expect(read.slice(0, 7)).toEqual(['Q1', 'k1', 'k2', 'Q2', 'k4', 'k5', 'Q3']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain('26 of 40 categories are read by their values');
+  });
+
+  it('reads every category by its value under the default interval, and says so once', () => {
+    const read = xs({});
+
+    expect(read.slice(0, 4)).toEqual(['k0', 'k1', 'k2', 'k3']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain('Set interval={0}');
+  });
+
+  it('reads every category by its label under interval={0}, and says nothing', () => {
+    const read = xs({ interval: 0 });
+
+    expect(read.slice(0, 4)).toEqual(['Q1', 'Q2', 'Q3', 'Q4']);
+    expect(warn).not.toHaveBeenCalled();
   });
 });

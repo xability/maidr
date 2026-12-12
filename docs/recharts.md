@@ -162,6 +162,8 @@ A category axis that prints its ticks through a `tickFormatter` is announced by 
 
 A row keeps its own value when the formatter throws on it or returns anything else, such as nothing, an empty string or an object. A formatter that throws is reported once on the console. The axis's `unit` is not added.
 
+Where Recharts has no room for every tick, it draws only some and passes the formatter each one's index among the drawn ticks. A formatter that does not read its index prints the same text either way, so every category is named. One that does, such as `(value, index) => `Q${index + 1}``, is read by what it prints only where the drawn ticks are known: every category under `interval={0}`, and every `n + 1`th under a number `interval={n}`, with the rest read by their values. Under any other `interval` (the default `preserveEnd`, `preserveStart`, `minTickGap`) the ticks drawn depend on the width of their text, so every category is read by its value. Either case is reported once on the console. Set `interval={0}`, or pass `categoryNames`, to name every category.
+
 The names are not read where the positions are announced as dates (`timeAxis`, a `scale="time"` axis, or `Date` rows; see [Time series](#time-series)), and not in subplot mode, where no panel's axis is read. They apply to line, step and area charts and to the category axis of a bar chart.
 
 `useRechartsAdapter` sees no children and calls no formatter. Give it what the axis prints as `categoryNames`, one entry per row of `data`; `<MaidrRecharts>` takes the same prop, and it wins over the axis:

@@ -79,6 +79,23 @@ export function tickFormatterWarning(id: string, failed: number, rows: number, e
 }
 
 /**
+ * What the console says of a chart whose category axis's `tickFormatter`
+ * reads its index, where some rows are read by their values because their
+ * tick may not be drawn: Recharts numbers only the ticks it draws (#1921).
+ *
+ * @param id - The chart's id
+ * @param unnamed - How many rows are read by their values
+ * @param rows - How many rows the chart has
+ * @returns The warning
+ */
+export function tickIndexWarning(id: string, unnamed: number, rows: number): string {
+  return `[maidr/recharts] Chart "${id}": the category axis's tickFormatter reads its index, and Recharts `
+    + 'passes it the index among the ticks it draws, which leaves some categories without one. '
+    + `${unnamed} of ${rows} categories are read by their values. Set interval={0} on the axis to draw `
+    + 'every tick, or pass categoryNames.';
+}
+
+/**
  * Says a warning on the console once for each mounted chart, from an effect
  * rather than while rendering.
  *

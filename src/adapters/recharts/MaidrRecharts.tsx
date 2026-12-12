@@ -43,10 +43,10 @@ import type { MaidrRechartsProps, RechartsPieAngles, RechartsRidgelineArea, Rech
 import { Children, useMemo } from 'react';
 import { Maidr } from '../../maidr-component';
 import { Orientation } from '../../type/grammar';
-import { areaDataKeyFor, categoryAxisReversedFor, categoryAxisReversedPerPanelFor, categoryNamesFor, dotSeriesFor, firstPlaceFor, numberAxisFor, pieAnglesFor, ridgelineAreasFor, ridgelineAxisReversedFor, sankeyAlignFor, stepDirectionFor, tickFormatterFor, timeAxisFor } from './childProps';
+import { areaDataKeyFor, categoryAxisReversedFor, categoryAxisReversedPerPanelFor, categoryNamesFor, dotSeriesFor, firstPlaceFor, numberAxisFor, pieAnglesFor, ridgelineAreasFor, ridgelineAxisReversedFor, sankeyAlignFor, stepDirectionFor, tickFormatterFor, tickIntervalFor, timeAxisFor } from './childProps';
 import { convertRechartsToMaidr, missingRowWarning, normalizeRechartsSubplotGrid, ridgelineAreaWarning } from './converters';
 import { getPanelClassName } from './selectors';
-import { plottedKeyWarning, tickFormatterWarning, useWarnOnce } from './useRechartsAdapter';
+import { plottedKeyWarning, tickFormatterWarning, tickIndexWarning, useWarnOnce } from './useRechartsAdapter';
 
 /**
  * Renders the multi-panel grid for subplot mode.
@@ -275,13 +275,23 @@ export function MaidrRecharts({
   const datedRows = xKey !== undefined && (data ?? []).some(row => row?.[xKey] instanceof Date);
   const printed = subplots || categoryNames !== undefined || resolvedTimeAxis === true || datedRows
     ? undefined
-    : categoryNamesFor(data, xKey, tickFormatterFor(children, orientation === Orientation.HORIZONTAL, xKey));
+    : categoryNamesFor(
+        data,
+        xKey,
+        tickFormatterFor(children, orientation === Orientation.HORIZONTAL, xKey),
+        tickIntervalFor(children, orientation === Orientation.HORIZONTAL),
+      );
   const resolvedCategoryNames = categoryNames ?? printed?.names;
   const categoryNamesKey = resolvedCategoryNames === undefined ? undefined : JSON.stringify(resolvedCategoryNames);
   // A formatter that throws leaves its rows read by their values, and says
   // so once, from an effect.
   useWarnOnce(printed !== undefined && printed.failed > 0
     ? tickFormatterWarning(id, printed.failed, printed.names.length, printed.firstError)
+    : undefined);
+  // A formatter that reads its index is read only where the drawn ticks are
+  // known, and says so once.
+  useWarnOnce(printed !== undefined && printed.unnamed > 0
+    ? tickIndexWarning(id, printed.unnamed, (data ?? []).filter(row => row != null).length)
     : undefined);
 
   const maidrData = useMemo(
