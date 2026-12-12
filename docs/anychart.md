@@ -112,6 +112,8 @@ These may change without a deprecation period; see [Trace type stability](SCHEMA
 
 `step-area` is the one series that still loses its fill: MAIDR has no stepped area trace, so it keeps its staircase and maps to a step trace. A console warning is emitted when that downgrade occurs.
 
+A row whose value is `null`, absent, `NaN` or a string that is not a number draws nothing in AnyChart, and is announced as missing rather than as 0 on a column, bar, marker, line, area, step, radar or polar chart. A stacked area, scatter, diverging bar or marimekko chart still reads it as 0.
+
 - **Step** series (`step-line`, `step-area`) are piecewise constant — the value is held and then jumps — so they map to MAIDR's step trace rather than to a line, and are announced and navigated as step plots. AnyChart does not expose which step convention a series was drawn with, so the adapter emits no `stepDirection` and MAIDR's description does not name one.
 
 - **Heatmap** charts use AnyChart's separate `anychart-heatmap.min.js` module and expose a chart-level data API (no `getSeriesCount()`). The adapter detects them via `chart.getType()` containing `heat` (`'heat-map'`, or AnyChart 7's `'heatMap'`). A chart with no series API whose type is none of the ones listed here, or that has no `getType()`, is not bound, and the adapter warns with its type: a venn diagram, a gauge, a bullet or a sparkline used to be read as a heat map of one row.

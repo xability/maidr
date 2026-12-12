@@ -2364,6 +2364,27 @@ function asNumber(v: unknown, fallback = 0): number {
   return Number.isNaN(n) ? fallback : n;
 }
 
+/**
+ * A row's magnitude, or `null` where it has none.
+ *
+ * AnyChart draws no column, bar or marker for a row whose value is `null`,
+ * missing, `NaN` or a string that is not a number (measured on 8.13.0, on a
+ * column chart and on a polar chart). {@link asNumber} answered `0` for all of
+ * these but `NaN`, so a gap was announced as a reading of zero, reachable as
+ * the minimum and sonified as one (#1905). `null` is how `LinePoint.y` spells
+ * a gap, and the bar family reads `null` and `NaN` alike as one (`toBarValue`).
+ *
+ * @param row - One row, as {@link readRows} collects it
+ * @returns The value as a finite number, or `null` for a gap
+ */
+function readMagnitude(row: Record<string, unknown>): number | null {
+  const raw = row.value ?? row.y;
+  if (raw === undefined || raw === null)
+    return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
 function asString(v: unknown, fallback = ''): string {
   return v != null ? String(v) : fallback;
 }
@@ -5459,7 +5480,10 @@ function buildBarLayer(
   // go silent (#950 warns about exactly that payload).
   const data: BarPoint[] = rows.map((r) => {
     const category = asString(r.x ?? r.name ?? r._index);
-    const magnitude = asNumber(r.value ?? r.y);
+    // `NaN` rather than `null` for a gap: `BarPoint` declares a number, and
+    // `BarTrace` reads either as missing. The JSON the chart is bound with
+    // writes it as `null`.
+    const magnitude = readMagnitude(r) ?? Number.NaN;
     return horizontal
       ? { x: magnitude, y: category }
       : { x: category, y: magnitude };
@@ -5572,7 +5596,7 @@ function buildLineLayer(
   const rows = extractRawRows(series);
   const written: LinePoint[] = rows.map(r => ({
     x: r.x !== undefined ? (typeof r.x === 'number' ? r.x : String(r.x)) : asNumber(r._index),
-    y: asNumber(r.value ?? r.y),
+    y: readMagnitude(r),
   }));
   // An inverted scale draws the series from its far end while AnyChart goes on
   // stamping its markers in data order, so the written order announces the
