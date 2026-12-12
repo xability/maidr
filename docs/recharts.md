@@ -77,6 +77,7 @@ function AccessibleBarChart() {
 | `yLabel` | `string` | No | Y-axis label. |
 | `orientation` | `Orientation` | No | Bar orientation. Defaults to vertical. |
 | `timeAxis` | `boolean` | No | Whether `xKey`'s values are epoch milliseconds drawn on a time scale, to be announced as dates. Read off `<XAxis scale="time">` in `children` when not given (simple and composed mode only). See [Time series](#time-series). |
+| `numberAxis` | `boolean` | No | Whether `xKey` is placed along a number axis. Read only when `data` has a missing row. Read off `<XAxis type="number">` (or a `<YAxis>` without `type="category"` when `orientation` is horizontal) in `children` when not given (simple and composed mode only). See [Missing rows](#missing-rows). |
 | `categoryNames` | `(string \| number \| null)[]` | No | What the category axis prints for each row of `data`, in the same order. Read by calling the category axis's `tickFormatter` in `children` when not given (simple and composed mode only). See [Tick formatters](#tick-formatters). |
 | `stepDirection` | `StepDirection` | No | Which way a step curve's riser goes, for `step` and the area types. Read off the `<Line type>` / `<Area type>` in `children` when not given (simple and composed mode only). |
 | `pieAngles` | `RechartsPieAngles` | No | A `<Pie>`'s `startAngle` / `endAngle`, in Recharts' own degrees counterclockwise from 3 o'clock (defaults 0 and 360). Read off the `<Pie>` in `children` when not given (simple and composed mode only). MAIDR walks a pie clockwise, so the layer declares which way the wedges were laid out and where the ring begins, and the trace turns the walk round to match. A `polar_area` coxcomb, also a `<Pie>`, is read the same way. |
@@ -175,6 +176,22 @@ const maidrData = useRechartsAdapter({
   categoryNames: data.map((row, index) => day(row.at, index)),
 });
 ```
+
+## Missing rows
+
+A row of `data` that is `null` or `undefined` is left out of the reading: the chart is read from the rows it has.
+
+Recharts draws no mark for a missing row, but on a category axis it places each row by its index among all the rows, missing ones included. With `[{ t: 'a', v: 1 }, null, { t: 'b', v: 2 }, undefined, { t: 'c', v: 3 }]` it draws 1 at a, 2 at c and 3 nowhere. The reading (b is 2, c is 3) then disagrees with the picture, so such a chart is not outlined, and the console says so once. Remove the missing rows from `data`, and both the drawing and the reading are right.
+
+The marks stay outlined where they are drawn where the rows say:
+
+- a line, step, area, stacked area or scatter on a number axis (`<XAxis type="number">`), which Recharts places by value. `<MaidrRecharts>` reads the axis type; with the hook, pass `numberAxis: true`;
+- a pie, which leaves missing rows out;
+- a bar, line, step, area, scatter or funnel whose missing rows all come after the last row it has.
+
+Any other chart with a missing row is read and not outlined.
+
+An `<XAxis>` without `type` is a category axis, in a `<ScatterChart>` as in any other chart: `<XAxis dataKey="x" />` spaces the values evenly in the order of the rows, and with a missing row it draws the points after it in the wrong place. Write `<XAxis dataKey="x" type="number" />` for a scatter drawn by value.
 
 ## Supported Chart Types
 

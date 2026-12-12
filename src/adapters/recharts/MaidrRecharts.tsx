@@ -43,8 +43,8 @@ import type { MaidrRechartsProps, RechartsPieAngles, RechartsRidgelineArea, Rech
 import { Children, useMemo } from 'react';
 import { Maidr } from '../../maidr-component';
 import { Orientation } from '../../type/grammar';
-import { areaDataKeyFor, categoryAxisReversedFor, categoryAxisReversedPerPanelFor, categoryNamesFor, dotSeriesFor, firstPlaceFor, pieAnglesFor, ridgelineAreasFor, ridgelineAxisReversedFor, sankeyAlignFor, stepDirectionFor, tickFormatterFor, timeAxisFor } from './childProps';
-import { convertRechartsToMaidr, normalizeRechartsSubplotGrid, ridgelineAreaWarning } from './converters';
+import { areaDataKeyFor, categoryAxisReversedFor, categoryAxisReversedPerPanelFor, categoryNamesFor, dotSeriesFor, firstPlaceFor, numberAxisFor, pieAnglesFor, ridgelineAreasFor, ridgelineAxisReversedFor, sankeyAlignFor, stepDirectionFor, tickFormatterFor, timeAxisFor } from './childProps';
+import { convertRechartsToMaidr, missingRowWarning, normalizeRechartsSubplotGrid, ridgelineAreaWarning } from './converters';
 import { getPanelClassName } from './selectors';
 import { plottedKeyWarning, tickFormatterWarning, useWarnOnce } from './useRechartsAdapter';
 
@@ -130,6 +130,7 @@ export function MaidrRecharts({
   dotSeries,
   firstPlace,
   timeAxis,
+  numberAxis,
   categoryNames,
   fillKeys,
   binConfig,
@@ -253,6 +254,18 @@ export function MaidrRecharts({
   const resolvedTimeAxis = subplots
     ? timeAxis
     : (timeAxis ?? timeAxisFor(children, orientation === Orientation.HORIZONTAL));
+  // Whether `xKey` is placed along a number axis, which decides whether the
+  // marks after a missing row of `data` are where the rows say. Read the same
+  // way and with the same abstention.
+  const resolvedNumberAxis = subplots
+    ? numberAxis
+    : (numberAxis ?? numberAxisFor(children, orientation === Orientation.HORIZONTAL));
+  // A chart Recharts draws out of place around a missing row says so once.
+  const missingRows = useMemo(
+    () => missingRowWarning({ id, data, chartType, xKey, layers, subplots, columns, numberAxis: resolvedNumberAxis }),
+    [id, data, chartType, xKey, layers, subplots, columns, resolvedNumberAxis],
+  );
+  useWarnOnce(missingRows);
   // What the category axis prints is its `tickFormatter` called on each
   // row, so it is called here, on every render, and what it returns stands
   // in for it below: the function is as new on every render as `children`
@@ -286,6 +299,7 @@ export function MaidrRecharts({
         : (JSON.parse(dotSeriesKey) as (string | null)[]),
       firstPlace: resolvedFirstPlace,
       timeAxis: resolvedTimeAxis,
+      numberAxis: resolvedNumberAxis,
       categoryNames: categoryNamesKey === undefined
         ? undefined
         : (JSON.parse(categoryNamesKey) as (string | number | null)[]),
@@ -333,7 +347,7 @@ export function MaidrRecharts({
     // The three facts read out of `children` stand in for it, so a chart that
     // flips `reversed` is still picked up while a parent re-render that only
     // rebuilds the same subtree is not.
-    [id, title, subtitle, caption, data, chartType, xKey, yKeys, layers, subplots, columns, xLabel, yLabel, orientation, categoryAxisReversed, perPanelKey, resolvedStepDirection, pieAnglesKey, dotSeriesKey, resolvedFirstPlace, resolvedTimeAxis, categoryNamesKey, fillKeys, binConfig, flowConfig, sankeyAlign, volcanoConfig, errorConfig, forestConfig, survivalConfig, prCurveConfig, percentileBandConfig, waterfallConfig, ganttConfig, gaugeConfig, parallelConfig, ridgelineConfig, ridgelinePlottedKey, ridgelineAxisReversed, ridgelineAreasKey, hexbinConfig, boxenConfig, selectorOverride],
+    [id, title, subtitle, caption, data, chartType, xKey, yKeys, layers, subplots, columns, xLabel, yLabel, orientation, categoryAxisReversed, perPanelKey, resolvedStepDirection, pieAnglesKey, dotSeriesKey, resolvedFirstPlace, resolvedTimeAxis, resolvedNumberAxis, categoryNamesKey, fillKeys, binConfig, flowConfig, sankeyAlign, volcanoConfig, errorConfig, forestConfig, survivalConfig, prCurveConfig, percentileBandConfig, waterfallConfig, ganttConfig, gaugeConfig, parallelConfig, ridgelineConfig, ridgelinePlottedKey, ridgelineAxisReversed, ridgelineAreasKey, hexbinConfig, boxenConfig, selectorOverride],
   );
 
   return (

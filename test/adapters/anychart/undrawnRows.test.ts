@@ -85,6 +85,7 @@ function chart(
   all: AnyChartSeries[],
   container: HTMLElement,
   inverted = false,
+  xScaleType = 'ordinal',
 ): AnyChartInstance {
   return {
     title: () => 'T',
@@ -92,7 +93,7 @@ function chart(
     getType: () => type,
     getSeriesCount: () => all.length,
     getSeriesAt: (i: number) => all[i] ?? null,
-    xScale: () => ({ getType: () => 'ordinal', inverted: () => inverted }),
+    xScale: () => ({ getType: () => xScaleType, inverted: () => inverted }),
     yScale: () => ({ inverted: () => false }),
   } as unknown as AnyChartInstance;
 }
@@ -219,7 +220,7 @@ afterEach(() => {
 
 describe('bindAnyChart (rows that draw no mark)', () => {
   it('stamps a column chart\'s columns with their own rows, and not the axis', () => {
-    for (const missing of [null, undefined, Number.NaN, 'x']) {
+    for (const missing of [null, undefined, Number.NaN, 'x', true, false]) {
       const { container, columns, axis } = renderColumns('columns', [[91, null, 274, 228]]);
 
       bindAnyChart(chart('column', [series('column', rowsOf(missing))], container));
@@ -293,6 +294,41 @@ describe('bindAnyChart (rows that draw no mark)', () => {
       expect(warn).not.toHaveBeenCalled();
       cleanUp(container);
     }
+  });
+
+  it('pairs a polar chart\'s markers with the rows its linear scale places and that have a value', () => {
+    // Measured on 8.13.0, `anychart.polar().marker([[0, 1], ['b', 2], [180,
+    // null], [270, 2.5]])`: the linear x scale places no `'b'`, so the layer
+    // reads three rows (#1909), and `180` draws no marker, so two markers are
+    // drawn, for the first and third of those rows.
+    const { container, marks } = renderRadial('polar-linear', [RADAR_MARKERS[0], RADAR_MARKERS[2]]);
+    const rows = [
+      { x: 0, value: 1 },
+      { x: 'b', value: 2 },
+      { x: 180, value: null },
+      { x: 270, value: 2.5 },
+    ];
+
+    bindAnyChart(chart('polar', [series('marker', rows)], container, false, 'linear'));
+
+    expect(marks.map(mark => mark.getAttribute(SPOKE_ATTR))).toEqual(['0-0', '0-2']);
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('radar marks'));
+    cleanUp(container);
+  });
+
+  it('counts a radial series whose every row has no value as drawing nothing', () => {
+    // Its layer is still read, but it draws no mark, so the chart draws one
+    // series and that series' markers are stamped.
+    const { container, marks } = renderRadial('radar-empty-second', RADAR_MARKERS);
+
+    bindAnyChart(chart('radar', [
+      series('line', rowsOf(null)),
+      series('line', rowsOf(null).map(row => ({ ...row, value: null }))),
+    ], container));
+
+    expect(marks.map(mark => mark.getAttribute(SPOKE_ATTR))).toEqual(['0-0', '0-2', '0-3']);
+    expect(warn).not.toHaveBeenCalled();
+    cleanUp(container);
   });
 
   it('says why a polar column with a gap is not outlined', () => {
