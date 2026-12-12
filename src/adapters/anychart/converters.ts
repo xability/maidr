@@ -1331,8 +1331,12 @@ function stampBarAttributes(
     if (series.enabled?.() === false)
       continue;
 
+    // A gap draws no bar, so the bars are paired with the rows that draw one,
+    // and each carries its own row's index.
     const rows = extractRawRows(series);
-    const pointCount = rows.length;
+    const drawn = drawnRowIndices(rows);
+    const passedOver = zeroRowsBesideGaps(rows, drawn);
+    const pointCount = drawn.length;
     if (pointCount === 0)
       continue;
 
@@ -1352,8 +1356,10 @@ function stampBarAttributes(
     const stampCount = Math.min(pointCount, remaining);
     for (let p = 0; p < stampCount; p++) {
       const el = candidates[cursor++];
+      if (passedOver.has(drawn[p]))
+        continue;
       if (!el.hasAttribute(BAR_ATTR))
-        el.setAttribute(BAR_ATTR, `${stampPrefix}${s}-${p}`);
+        el.setAttribute(BAR_ATTR, `${stampPrefix}${s}-${drawn[p]}`);
     }
   }
 }
@@ -1601,23 +1607,25 @@ function stampLineAttributes(
   const groups = groupByLayer(collectLineMarkerCandidates(svg, svgArea))
     .map(group => group.sort((a, b) => a.x - b.x));
 
-  for (const [layer, { index: s, family, pointCount }] of owners.entries()) {
+  for (const [layer, { index: s, family, drawn, passedOver }] of owners.entries()) {
     if (family !== 'line')
       continue;
 
     const markers = groups[layer] ?? [];
-    if (markers.length !== pointCount) {
+    if (markers.length !== drawn.length) {
       console.warn(
-        `[maidr/anychart] Expected ${pointCount} line-marker shapes for `
+        `[maidr/anychart] Expected ${drawn.length} line-marker shapes for `
         + `series ${s} but found ${markers.length}. `
         + 'Highlighting may be incomplete; ensure markers are enabled on the '
         + 'series or pass an explicit `selectors` entry to override.',
       );
     }
 
-    markers.slice(0, pointCount).forEach(({ el }, i) => {
+    markers.slice(0, drawn.length).forEach(({ el }, i) => {
+      if (passedOver.has(drawn[i]))
+        return;
       if (!el.hasAttribute(LINE_ATTR))
-        el.setAttribute(LINE_ATTR, `${stampPrefix}${s}-${i}`);
+        el.setAttribute(LINE_ATTR, `${stampPrefix}${s}-${drawn[i]}`);
     });
   }
 }
@@ -1683,8 +1691,33 @@ interface PointLayerOwner {
   index: number;
   /** Which stamper stamps its marks. */
   family: 'line' | 'scatter';
-  /** How many points it draws. */
-  pointCount: number;
+  /**
+   * The index of each row it draws a mark for (see {@link drawnRowIndices}):
+   * its marks are paired with these rows.
+   */
+  drawn: number[];
+  /** The rows among them whose marks are left unstamped. */
+  passedOver: Set<number>;
+}
+
+/**
+ * Whether a series' layer is read by `BarTrace`: a dot plot (a marker series
+ * against named categories, see {@link resolveMarkerVariant}) or a lollipop
+ * (a `stick` series).
+ *
+ * @param chart - The chart the series belongs to
+ * @param series - A series that draws point-sized marks
+ * @returns True for a dot plot or a lollipop
+ */
+function readsAsBars(chart: AnyChartInstance, series: AnyChartSeries): boolean {
+  let seriesType = '';
+  try {
+    seriesType = series.seriesType();
+  } catch {
+    return false;
+  }
+  return mapSeriesType(seriesType) === TraceType.LOLLIPOP
+    || resolveMarkerVariant(chart, seriesType) === TraceType.DOT;
 }
 
 /**
@@ -1716,10 +1749,18 @@ function pointLayerOwners(chart: AnyChartInstance): PointLayerOwner[] {
     const family = pointLayerFamily(series);
     if (!family)
       continue;
-    const pointCount = extractRawRows(series).length;
-    if (pointCount === 0)
+    // A row with no value draws no mark, so a series of nothing but gaps
+    // draws no layer of marks to pair it with. A scatter layer also leaves
+    // out a row whose x is not a number, which draws no point either.
+    const rows = extractRawRows(series);
+    const bars = readsAsBars(chart, series);
+    const drawn = family === 'scatter' && !bars
+      ? scatterRowIndices(series, rows)
+      : drawnRowIndices(rows);
+    if (drawn.length === 0)
       continue;
-    owners.push({ index: s, family, pointCount, zIndex: pointLayerZIndex(series, family) });
+    const passedOver = bars ? zeroRowsBesideGaps(rows, drawn) : new Set<number>();
+    owners.push({ index: s, family, drawn, passedOver, zIndex: pointLayerZIndex(series, family) });
   }
   // `sort` is stable, so layers at the same z-index stay in series order.
   return owners.sort((a, b) => a.zIndex - b.zIndex);
@@ -1822,23 +1863,30 @@ function stampScatterAttributes(
   const groups = groupByLayer(candidates)
     .map(group => group.sort((a, b) => (a.x - b.x) || (a.y - b.y)));
 
-  for (const [layer, { index: s, family, pointCount }] of owners.entries()) {
+  for (const [layer, { index: s, family, drawn, passedOver }] of owners.entries()) {
     if (family !== 'scatter')
       continue;
 
     const points = groups[layer] ?? [];
-    if (points.length !== pointCount) {
+    if (points.length !== drawn.length) {
       console.warn(
-        `[maidr/anychart] Expected ${pointCount} scatter marker shapes for `
+        `[maidr/anychart] Expected ${drawn.length} scatter marker shapes for `
         + `series ${s} but found ${points.length}. `
         + 'Highlighting may be incomplete; pass an explicit `selectors` entry '
         + 'to override.',
       );
     }
 
-    for (const [i, c] of points.slice(0, pointCount).entries()) {
+    for (const [i, c] of points.slice(0, drawn.length).entries()) {
+      // Only a dot plot passes marks over, and its points sorted by x are in
+      // data order.
+      if (passedOver.has(drawn[i]))
+        continue;
       if (c.el.hasAttribute(POINT_ATTR))
         continue;
+      // The points are sorted by position, which is not data order on a
+      // scatter, so the index is the point's place in that order rather
+      // than its row's.
       c.el.setAttribute(POINT_ATTR, `${stampPrefix}${s}-${i}`);
       // Stamp the bbox-center as `cx` / `cy` so MAIDR's
       // `ScatterTrace.groupSvgElements` can extract coordinates from these
@@ -2401,6 +2449,47 @@ function readMagnitude(row: Record<string, unknown>): number | null {
     return null;
   const n = Number(raw);
   return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * The indices of the rows AnyChart draws a mark for, in data order: every
+ * row but a gap (see {@link readMagnitude}).
+ *
+ * The stampers pair marks with rows by position, so they pair them with these
+ * rows. Paired with every row, a column chart whose `b` was `null` had `c`'s
+ * column stamped as `b`'s, `d`'s as `c`'s and an axis tick as `d`'s, and the
+ * radar stamper found one mark fewer than rows and stamped nothing (#1911).
+ *
+ * @param rows - A series' rows, as {@link readRows} collects them
+ * @returns The index of each row that draws a mark
+ */
+function drawnRowIndices(rows: Array<Record<string, unknown>>): number[] {
+  return rows.flatMap((row, index) => (readMagnitude(row) === null ? [] : [index]));
+}
+
+/**
+ * The drawn rows whose marks are left unstamped on a layer `BarTrace` reads
+ * (a bar, dot or lollipop layer): the rows of 0, in a series with a gap.
+ *
+ * Handed fewer marks than rows, `BarTrace` gives each mark to the next row
+ * that is neither a gap nor 0, since some renderers draw no bar for 0.
+ * AnyChart does draw one, 1 px high (measured on 8.0.0, 8.13.0 and 9.0.0),
+ * and a marker for 0 like any other. Stamped, that mark was outlined for the
+ * next row, and every later mark for the row after its own. With no gap the
+ * counts agree, `BarTrace` pairs the marks one to one, and nothing is left out.
+ *
+ * @param rows - A series' rows
+ * @param drawn - The rows among them that draw a mark (see
+ *   {@link drawnRowIndices})
+ * @returns The rows whose marks are passed over
+ */
+function zeroRowsBesideGaps(
+  rows: Array<Record<string, unknown>>,
+  drawn: number[],
+): Set<number> {
+  if (drawn.length === rows.length)
+    return new Set();
+  return new Set(drawn.filter(index => readMagnitude(rows[index]) === 0));
 }
 
 function asString(v: unknown, fallback = ''): string {
@@ -4490,6 +4579,20 @@ function drawsPolarWedges(chart: AnyChartInstance, series: AnyChartSeries): bool
   }
 }
 
+/** A radial series that draws at least one mark (see {@link readDrawnRadialSeries}). */
+interface DrawnRadialSeries {
+  series: AnyChartSeries;
+  /** The series' index in the chart. */
+  seriesIndex: number;
+  /** How many rows its layer reads: the rows its x scale places. */
+  spokeCount: number;
+  /**
+   * The index, among those rows, of each one that draws a mark: every row but
+   * a gap (see {@link drawnRowIndices}).
+   */
+  drawnSpokes: number[];
+}
+
 /**
  * Whether a radial series draws one stroke through its points: a `polygon` or
  * `polyline` series of a polar chart. Neither draws a marker unless the
@@ -4621,24 +4724,24 @@ function stampPolarOutline(
 
 /**
  * The series of a radial chart that draw at least one mark, with their index
- * in the chart and the number of rows they draw (see
- * {@link readPlacedRadialRows}).
+ * in the chart, the rows their layer reads (see {@link readPlacedRadialRows})
+ * and which of those draw a mark. A series whose rows its scale cannot place,
+ * or whose every row is a gap, draws nothing.
  *
  * @param chart - The radial chart
  * @returns The drawn series, in chart order
  */
-function readDrawnRadialSeries(
-  chart: AnyChartInstance,
-): Array<{ series: AnyChartSeries; seriesIndex: number; spokeCount: number }> {
-  const drawn: Array<{ series: AnyChartSeries; seriesIndex: number; spokeCount: number }> = [];
+function readDrawnRadialSeries(chart: AnyChartInstance): DrawnRadialSeries[] {
+  const drawn: DrawnRadialSeries[] = [];
   const count = chart.getSeriesCount();
   for (let i = 0; i < count; i++) {
     const series = chart.getSeriesAt(i);
     if (!series)
       continue;
-    const spokeCount = readPlacedRadialRows(chart, series).placed.length;
-    if (spokeCount > 0)
-      drawn.push({ series, seriesIndex: i, spokeCount });
+    const { placed } = readPlacedRadialRows(chart, series);
+    const drawnSpokes = drawnRowIndices(placed);
+    if (drawnSpokes.length > 0)
+      drawn.push({ series, seriesIndex: i, spokeCount: placed.length, drawnSpokes });
   }
   return drawn;
 }
@@ -4740,7 +4843,9 @@ function stampPolarWedges(
  * series' markers as circles (its marker palette starts there), and those are
  * the only filled arc-drawn paths on the chart: the radar's web is a polygon,
  * its spokes are straight, and its grid rings carry `fill="none"`. Within the
- * layer that holds them, DOM order is data order, so mark k is spoke k.
+ * layer that holds them, DOM order is data order. A row with no value draws
+ * no marker, so the marks are paired with the rows that draw one, and mark k
+ * is stamped with its own row's index.
  *
  * A polar column is the exception: it draws no marker, and its wedges are
  * drawn with cubic curves, not arcs, so the arc test finds none of them. Its
@@ -4749,7 +4854,8 @@ function stampPolarWedges(
  * them; {@link stampPolarOutline} stamps that stroke.
  *
  * Only a chart that draws one series is stamped; a series whose x values its
- * scale cannot place draws nothing and does not count. A second series draws
+ * scale cannot place, or whose every row has no value, draws nothing and does
+ * not count. A second series draws
  * its markers as diamonds (the palette's next entry) in a layer of its own,
  * so there is no shape test that finds both and no ordering that spans them — and a highlight
  * that silently covered one series while the reader navigated the other is the
@@ -4781,9 +4887,26 @@ function stampRadarAttributes(
     return;
   }
 
-  const { series, seriesIndex, spokeCount } = drawn[0];
+  const { series, seriesIndex, spokeCount, drawnSpokes } = drawn[0];
 
   if (drawsPolarWedges(chart, series)) {
+    // `RadarTrace` outlines a series' own marks only when there is one for
+    // every row. Short of that, it draws a circle at a vertex of each shape it
+    // found. A marker's first vertex is on its edge, so measured on AnyChart
+    // 8.13.0 a radar's or a polar line's outline still sits on the row's own
+    // marker, moved by the marker's radius, as a Cartesian line's with a gap
+    // already did. A wedge's vertices include the chart's centre: with `b`
+    // missing, `a`, `c` and `d` were outlined by circles at the centre. So a
+    // polar column is stamped only when every row draws a wedge.
+    if (drawnSpokes.length < spokeCount) {
+      console.warn(
+        '[maidr/anychart] Highlighting is disabled for this polar column chart: '
+        + `${spokeCount - drawnSpokes.length} of its ${spokeCount} rows have no value `
+        + 'and draw no wedge, and MAIDR outlines the wedges only when every row '
+        + 'draws one.',
+      );
+      return;
+    }
     stampPolarWedges(svg, spokeCount, stampPrefix, seriesIndex);
     return;
   }
@@ -4832,9 +4955,11 @@ function stampRadarAttributes(
   const candidates = queryMarks(markLayer, 'path[id^="ac_path_"]').filter(path =>
     hasArcCommand(path) && isFilledDataPath(path));
 
-  if (candidates.length !== spokeCount) {
+  // A row with no value draws no marker, so the marks are paired with the
+  // rows that draw one.
+  if (candidates.length !== drawnSpokes.length) {
     console.warn(
-      `[maidr/anychart] Expected ${spokeCount} radar marks but found `
+      `[maidr/anychart] Expected ${drawnSpokes.length} radar marks but found `
       + `${candidates.length} after filtering. Highlighting is disabled for `
       + 'this chart; pass an explicit `selectors` entry to override.',
     );
@@ -4842,7 +4967,7 @@ function stampRadarAttributes(
   }
 
   candidates.forEach((mark, i) => {
-    mark.setAttribute(RADAR_ATTR, `${stampPrefix}${seriesIndex}-${i}`);
+    mark.setAttribute(RADAR_ATTR, `${stampPrefix}${seriesIndex}-${drawnSpokes[i]}`);
   });
 }
 
@@ -5965,6 +6090,15 @@ function buildBarLayer(
   // together -- reversing one alone announces a bar and outlines another
   // (#1021, and #988 / #1000 before it).
   if (invertedCategories && data.length > 0) {
+    // One selector per bar, and `BarTrace` outlines none of them when one of
+    // them names no element -- as a gap's does, since it draws no bar.
+    if (rows.some(row => readMagnitude(row) === null)) {
+      console.warn(
+        `[maidr/anychart] Highlighting is disabled for series ${seriesIndex}: `
+        + 'its category axis is inverted and a row with no value draws no bar, '
+        + 'so the bars cannot be named in the order they are drawn.',
+      );
+    }
     data.reverse();
     return {
       id: String(seriesIndex),
@@ -6232,18 +6366,46 @@ function readScatterPoint(row: Record<string, unknown>, ordinalX: boolean): Scat
   return Number.isFinite(x) ? { x, y } : null;
 }
 
+/**
+ * Whether a series is drawn against an ordinal x scale. A series that cannot
+ * be asked is read on a measured scale.
+ *
+ * @param series - A scatter-like series
+ * @returns True for an ordinal x scale
+ */
+function drawsOrdinalX(series: AnyChartSeries): boolean {
+  try {
+    return series.xScale?.()?.getType?.() === 'ordinal';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The indices of the rows a scatter layer keeps: the rows AnyChart draws a
+ * point for (see {@link readScatterPoint}), which {@link buildScatterLayer}
+ * reads and {@link stampScatterAttributes} pairs with the markers.
+ *
+ * A row whose `x` is not a number draws no point either. Counted by its value
+ * alone, as {@link drawnRowIndices} counts, such a row made the stamper
+ * expect one marker more than the chart drew, and warn.
+ *
+ * @param series - A scatter-like series that is not a dot plot
+ * @param rows - Its rows
+ * @returns The index of each row that draws a point
+ */
+function scatterRowIndices(series: AnyChartSeries, rows: Array<Record<string, unknown>>): number[] {
+  const ordinalX = drawsOrdinalX(series);
+  return rows.flatMap((row, index) => (readScatterPoint(row, ordinalX) === null ? [] : [index]));
+}
+
 function buildScatterLayer(
   series: AnyChartSeries,
   seriesIndex: number,
   selectors: string | string[] | undefined,
 ): MaidrLayer {
   const rows = extractRawRows(series);
-  let ordinalX = false;
-  try {
-    ordinalX = series.xScale?.()?.getType?.() === 'ordinal';
-  } catch {
-    // A series that cannot be asked is read on a measured scale.
-  }
+  const ordinalX = drawsOrdinalX(series);
   // A scatter point has no gap to announce: it is a position, and a row with
   // no position is not on the chart. So the row is left out rather than read
   // at 0, and the console says how many were.
