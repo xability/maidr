@@ -2720,6 +2720,21 @@ function isPieChart(chart: AnyChartInstance): boolean {
 }
 
 /**
+ * Whether a pie is drawn in 3D.
+ *
+ * `anychart.pie3d()` reports `'pie-3d'`, and so does a pie given
+ * `mode3d(true)`: AnyChart 8.0.0 to 9.0.0 answer `getType()` from that
+ * option. See {@link pie3dTopFaces} for what such a pie draws.
+ */
+function isPie3dChart(chart: AnyChartInstance): boolean {
+  try {
+    return chart.getType?.().includes('3d') ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Whether a chart is a heat map.
  *
  * The same substring match {@link stampHeatmapAttributes} and the heat map
@@ -3116,6 +3131,132 @@ function findArcMarkLayer(svg: SVGElement): Element | null {
 }
 
 /**
+ * A path drawn with absolute `M`, `L`, `C` and `A` commands -- all `acgraph`
+ * writes for a pie's faces -- taken apart for {@link pie3dTopFaces}.
+ *
+ * `ys` holds every point's y; `fixed` holds every other number in order:
+ * each point's x and each arc's radii, rotation and flags. Two paths whose
+ * `signature` and `fixed` agree and whose `ys` differ by one constant are the
+ * same shape moved straight up or down. `arcs` lists each arc's radii and
+ * sweep flag.
+ */
+interface PathShape {
+  signature: string;
+  fixed: number[];
+  ys: number[];
+  arcs: Array<{ rx: number; ry: number; sweep: number }>;
+}
+
+/** How far apart two coordinates of a pie face may be and still be equal. */
+const FACE_TOLERANCE = 0.01;
+
+/**
+ * Take a path's `d` apart into a {@link PathShape}.
+ *
+ * @param path - A path element
+ * @returns Its shape, or `null` when it holds any command but an absolute
+ *   `M`, `L`, `C`, `A` or `Z`
+ */
+function readPathShape(path: SVGElement): PathShape | null {
+  const tokens = path.getAttribute('d')?.match(/[a-z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi);
+  if (!tokens)
+    return null;
+  const commands: Array<{ letter: string; values: number[] }> = [];
+  for (const token of tokens) {
+    if (/^[a-z]$/i.test(token))
+      commands.push({ letter: token, values: [] });
+    else if (commands.length > 0)
+      commands[commands.length - 1].values.push(Number(token));
+    else
+      return null;
+  }
+  const shape: PathShape = { signature: '', fixed: [], ys: [], arcs: [] };
+  for (const { letter, values } of commands) {
+    shape.signature += `${letter}${values.length},`;
+    if (letter === 'Z' || letter === 'z')
+      continue;
+    // An arc carries seven numbers, its endpoint last; a move, a line or a
+    // cubic curve carries x, y pairs.
+    const stride = letter === 'A' ? 7 : 2;
+    if (!'MLCA'.includes(letter) || values.length === 0 || values.length % stride !== 0)
+      return null;
+    for (let i = 0; i < values.length; i += stride) {
+      shape.fixed.push(...values.slice(i, i + stride - 1));
+      shape.ys.push(values[i + stride - 1]);
+      if (letter === 'A')
+        shape.arcs.push({ rx: values[i], ry: values[i + 1], sweep: values[i + 4] });
+    }
+  }
+  return shape;
+}
+
+/**
+ * Whether `lower` is `upper` moved straight down.
+ */
+function isLoweredCopy(lower: PathShape, upper: PathShape): boolean {
+  if (lower.signature !== upper.signature)
+    return false;
+  if (lower.fixed.some((value, i) => Math.abs(value - upper.fixed[i]) > FACE_TOLERANCE))
+    return false;
+  const drop = lower.ys[0] - upper.ys[0];
+  return drop > FACE_TOLERANCE
+    && lower.ys.every((y, i) => Math.abs(y - upper.ys[i] - drop) <= FACE_TOLERANCE);
+}
+
+/**
+ * Whether a 3D pie face is one of its curved sides.
+ *
+ * AnyChart draws a curved side as an arc along the top rim, a line down, the
+ * same arc back along the bottom rim and a line up: two arcs with the same
+ * radii and opposite sweep flags. A top or bottom face sweeps its outer arcs
+ * one way and, on a doughnut, its inner arcs the other way, but those have
+ * the smaller inner radii.
+ */
+function isPie3dSide(shape: PathShape): boolean {
+  return shape.arcs.some(arc => shape.arcs.some(other =>
+    arc.sweep !== other.sweep
+    && Math.abs(arc.rx - other.rx) <= FACE_TOLERANCE
+    && Math.abs(arc.ry - other.ry) <= FACE_TOLERANCE));
+}
+
+/**
+ * The top face of each slice of a 3D pie, in data order.
+ *
+ * Measured on AnyChart 8.13.0 (8.14.1 and 9.0.0 drew the same):
+ * `anychart.pie3d()` draws every slice as several filled faces in one layer
+ * -- top, bottom, two flat sides, and the curved sides that face the reader
+ * or sit behind -- so a two-slice pie offers eight filled arc paths where a
+ * flat pie offers two. 8.0.0 draws no bottoms and no back sides, and offers
+ * four. AnyChart paints the faces back to front: it sorts them by a depth
+ * weight, the tops share the heaviest, and the sort keeps faces of equal
+ * weight in the order they were added, which is slice by slice in data
+ * order. So the tops come out in data order, with nothing between them but
+ * curved sides that face the reader.
+ *
+ * Two tests pick the tops out of the filled arc paths:
+ *
+ * - a curved side is dropped by its arcs (see {@link isPie3dSide});
+ * - a bottom face is its slice's top face moved straight down by the pie's
+ *   thickness, so a face with such a twin above it is dropped.
+ *
+ * (A flat side is drawn with straight lines only, so it never gets here.)
+ * What is left is one top face per slice drawn, in document order, which is
+ * the order the layer's prefix selector resolves in.
+ *
+ * @param faces - The filled arc paths of the pie, in document order
+ * @returns The top faces among them, in document order
+ */
+function pie3dTopFaces(faces: SVGElement[]): SVGElement[] {
+  const flat = faces
+    .map(face => ({ face, shape: readPathShape(face) }))
+    .filter(({ shape }) => shape === null || !isPie3dSide(shape));
+  return flat
+    .filter(({ shape }) => shape === null || !flat.some(({ shape: other }) =>
+      other !== null && isLoweredCopy(shape, other)))
+    .map(({ face }) => face);
+}
+
+/**
  * Stamp `data-maidr-anychart-pie-slice="0-<sliceIndex>"` on every wedge of an
  * AnyChart pie (or doughnut) chart.
  *
@@ -3409,11 +3550,8 @@ function stampPieAttributes(
     return;
   }
 
-  const candidates: SVGElement[] = [];
+  let faces: SVGElement[] = [];
   for (const path of queryMarks(wedgeLayer, 'path[id^="ac_path_"]')) {
-    // Idempotency — skip wedges stamped on a prior bind.
-    if (path.hasAttribute(PIE_ATTR))
-      continue;
     if (path.closest('defs, clipPath'))
       continue;
     if (!hasArcCommand(path))
@@ -3436,8 +3574,18 @@ function stampPieAttributes(
     // right slice — the silent mislabel this whole lookup exists to avoid.
     if (path.getAttribute('fill') === 'none')
       continue;
-    candidates.push(path);
+    faces.push(path);
   }
+
+  // A 3D pie draws each slice from several filled faces; only its top face
+  // is the slice a reader sees.
+  if (isPie3dChart(chart))
+    faces = pie3dTopFaces(faces);
+
+  // Idempotency — skip wedges stamped on a prior bind. This comes after the
+  // 3D filter, which needs every face, stamped or not, to tell a top face
+  // from the bottom face under it.
+  const candidates = faces.filter(path => !path.hasAttribute(PIE_ATTR));
 
   if (candidates.length !== sliceCount) {
     console.warn(
