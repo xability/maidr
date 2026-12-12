@@ -191,6 +191,8 @@ The marks stay outlined where they are drawn where the rows say:
 
 Any other chart with a missing row is read and not outlined.
 
+An `<XAxis>` without `type` is a category axis, in a `<ScatterChart>` as in any other chart: `<XAxis dataKey="x" />` spaces the values evenly in the order of the rows, and with a missing row it draws the points after it in the wrong place. Write `<XAxis dataKey="x" type="number" />` for a scatter drawn by value.
+
 ## Supported Chart Types
 
 ### Stable chart types

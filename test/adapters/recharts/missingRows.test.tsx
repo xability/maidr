@@ -26,7 +26,7 @@ import { useRechartsAdapter } from '@adapters/recharts/useRechartsAdapter';
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { cleanup, render, renderHook } from '@testing-library/react';
 import { createElement } from 'react';
-import { Line, LineChart, XAxis, YAxis } from 'recharts';
+import { Line, LineChart, Scatter, ScatterChart, XAxis, YAxis } from 'recharts';
 
 const seen: MaidrData[] = [];
 
@@ -256,5 +256,41 @@ describe('<MaidrRecharts> with a missing row', () => {
     expect(seen.at(-1)?.subplots[0][0].layers[0].selectors).toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0][0]).toContain('Chart "m"');
+  });
+
+  // Recharts 3.8.1 gives an `<XAxis>` without `type` the type 'category' in a
+  // `<ScatterChart>` too (`implicitXAxis`; `ScatterChart` sets no axis
+  // default). In Chromium, `<XAxis dataKey="x" />` over x = 1, 2, 5 spaces
+  // them evenly, and with a missing row after the first it draws 2 at 5's
+  // place and 5 nowhere, so the scatter is not outlined.
+  function scatter(axis: Record<string, unknown>): ReturnType<typeof createElement> {
+    return createElement(MaidrRecharts, {
+      id: 's',
+      data: NUMBERED,
+      chartType: 'scatter',
+      xKey: 't',
+      yKeys: ['v'],
+      children: createElement(
+        ScatterChart,
+        { width: 400, height: 200 },
+        createElement(XAxis, { dataKey: 't', ...axis }),
+        createElement(YAxis, { dataKey: 'v' }),
+        createElement(Scatter, { data: NUMBERED, isAnimationActive: false }),
+      ),
+    } as MaidrRechartsProps);
+  }
+
+  it('does not outline a scatter whose <XAxis> gives no type, which Recharts draws by index', () => {
+    render(scatter({}));
+
+    expect(seen.at(-1)?.subplots[0][0].layers[0].selectors).toBeUndefined();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('outlines a scatter whose <XAxis> says type="number", and says nothing', () => {
+    render(scatter({ type: 'number' }));
+
+    expect(seen.at(-1)?.subplots[0][0].layers[0].selectors).toBeDefined();
+    expect(warn).not.toHaveBeenCalled();
   });
 });

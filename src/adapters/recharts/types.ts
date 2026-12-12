@@ -1280,6 +1280,12 @@ export interface RechartsAdapterConfig {
    * axis a line, step, area or scatter is drawn where its values put it, and
    * those keep their outline. {@link MaidrRecharts} reads it off the axis in
    * its own children; set it when using the hook, which sees no children.
+   *
+   * An `<XAxis>` without `type` is a category axis in every chart, a
+   * `<ScatterChart>` included. Only the axis along `xKey` is read: a scatter
+   * is taken to have a number axis for its other coordinate too. A bar,
+   * stacked or dodged bar and every other chart type is placed by index
+   * whatever its axis, so for them this changes nothing.
    */
   numberAxis?: boolean;
 

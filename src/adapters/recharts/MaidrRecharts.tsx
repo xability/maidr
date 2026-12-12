@@ -261,7 +261,11 @@ export function MaidrRecharts({
     ? numberAxis
     : (numberAxis ?? numberAxisFor(children, orientation === Orientation.HORIZONTAL));
   // A chart Recharts draws out of place around a missing row says so once.
-  useWarnOnce(missingRowWarning({ id, data, chartType, xKey, layers, subplots, columns, numberAxis: resolvedNumberAxis }));
+  const missingRows = useMemo(
+    () => missingRowWarning({ id, data, chartType, xKey, layers, subplots, columns, numberAxis: resolvedNumberAxis }),
+    [id, data, chartType, xKey, layers, subplots, columns, resolvedNumberAxis],
+  );
+  useWarnOnce(missingRows);
   // What the category axis prints is its `tickFormatter` called on each
   // row, so it is called here, on every render, and what it returns stands
   // in for it below: the function is as new on every render as `children`

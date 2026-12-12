@@ -182,7 +182,11 @@ export function useRechartsAdapter(config: RechartsAdapterConfig): Maidr {
     ? plottedKeyWarning(id)
     : undefined);
   useWarnOnce(ridgelineAreaWarning({ id, chartType, data, ridgelineConfig, selectorOverride, subplots, layers }));
-  useWarnOnce(missingRowWarning({ id, data, chartType, xKey, layers, subplots, columns, numberAxis }));
+  const missingRows = useMemo(
+    () => missingRowWarning({ id, data, chartType, xKey, layers, subplots, columns, numberAxis }),
+    [id, data, chartType, xKey, layers, subplots, columns, numberAxis],
+  );
+  useWarnOnce(missingRows);
   // Serialised, as `<MaidrRecharts>` serialises what it reads off its
   // children: the list is usually written inline, a new array on every
   // render, and a new MAIDR object makes `<Maidr>` forget the place a reader
