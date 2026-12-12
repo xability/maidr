@@ -40,13 +40,13 @@
 
 import type { JSX, ReactNode } from 'react';
 import type { MaidrRechartsProps, RechartsPieAngles, RechartsRidgelineArea, RechartsSubplotConfig } from './types';
-import { Children, useMemo } from 'react';
+import { Children, useEffect, useMemo, useState } from 'react';
 import { Maidr } from '../../maidr-component';
 import { Orientation } from '../../type/grammar';
-import { areaDataKeyFor, categoryAxisReversedFor, categoryAxisReversedPerPanelFor, categoryNamesFor, dotSeriesFor, firstPlaceFor, numberAxisFor, pieAnglesFor, ridgelineAreasFor, ridgelineAxisReversedFor, sankeyAlignFor, stepDirectionFor, tickFormatterFor, timeAxisFor } from './childProps';
+import { areaDataKeyFor, categoryAxisReversedFor, categoryAxisReversedPerPanelFor, categoryNamesFor, dotSeriesFor, firstPlaceFor, numberAxisFor, pieAnglesFor, ridgelineAreasFor, ridgelineAxisReversedFor, sankeyAlignFor, stepDirectionFor, tickFormatterFor, tickIntervalFor, timeAxisFor } from './childProps';
 import { convertRechartsToMaidr, missingRowWarning, normalizeRechartsSubplotGrid, ridgelineAreaWarning } from './converters';
 import { getPanelClassName } from './selectors';
-import { plottedKeyWarning, tickFormatterWarning, useWarnOnce } from './useRechartsAdapter';
+import { plottedKeyWarning, tickFormatterWarning, tickIndexWarning, useWarnOnce } from './useRechartsAdapter';
 
 /**
  * Renders the multi-panel grid for subplot mode.
@@ -273,15 +273,33 @@ export function MaidrRecharts({
   // positions are announced as dates -- on a time axis, or as `Date` rows --
   // nor over names the config gives.
   const datedRows = xKey !== undefined && (data ?? []).some(row => row?.[xKey] instanceof Date);
-  const printed = subplots || categoryNames !== undefined || resolvedTimeAxis === true || datedRows
+  const formatter = subplots || categoryNames !== undefined || resolvedTimeAxis === true || datedRows
     ? undefined
-    : categoryNamesFor(data, xKey, tickFormatterFor(children, orientation === Orientation.HORIZONTAL, xKey));
+    : tickFormatterFor(children, orientation === Orientation.HORIZONTAL, xKey);
+  // How many ticks the category axis drew, counted on the page once Recharts
+  // has drawn them: a formatter that reads its index is handed the place of
+  // each among the drawn ticks, and which those are depends on their width.
+  const drawnTicks = useDrawnTickCount(id, orientation === Orientation.HORIZONTAL, formatter !== undefined);
+  const printed = formatter === undefined
+    ? undefined
+    : categoryNamesFor(
+        data,
+        xKey,
+        formatter,
+        tickIntervalFor(children, orientation === Orientation.HORIZONTAL),
+        drawnTicks,
+      );
   const resolvedCategoryNames = categoryNames ?? printed?.names;
   const categoryNamesKey = resolvedCategoryNames === undefined ? undefined : JSON.stringify(resolvedCategoryNames);
   // A formatter that throws leaves its rows read by their values, and says
   // so once, from an effect.
   useWarnOnce(printed !== undefined && printed.failed > 0
     ? tickFormatterWarning(id, printed.failed, printed.names.length, printed.firstError)
+    : undefined);
+  // A formatter that reads its index is read only where the drawn ticks are
+  // known, and says so once.
+  useWarnOnce(printed !== undefined && printed.unnamed > 0 && drawnTicks !== undefined
+    ? tickIndexWarning(id, printed.unnamed, (data ?? []).filter(row => row != null).length)
     : undefined);
 
   const maidrData = useMemo(
@@ -355,4 +373,52 @@ export function MaidrRecharts({
       {subplots ? renderPanelGrid(subplots, columns, children) : children}
     </Maidr>
   );
+}
+
+/**
+ * How many ticks the category axis of the chart drew, counted in the
+ * chart's own article and again whenever the axis changes: Recharts draws
+ * the ticks after its first render, and draws others when the chart is
+ * resized. A reader on the chart keeps their place across the new
+ * conversion and hears its names from their next focus on, as with any new
+ * data for a chart that is not live.
+ *
+ * Recharts 3 draws a tick's label in `.recharts-xAxis-tick-labels`, apart
+ * from the axis; Recharts 2 inside `.recharts-xAxis`.
+ *
+ * @param id - The chart's id, which names its `<article>`
+ * @param horizontal - Whether the categories are on the `<YAxis>`
+ * @param watch - Whether to count them at all
+ * @returns The count, or `undefined` while no tick is drawn
+ */
+function useDrawnTickCount(id: string, horizontal: boolean, watch: boolean): number | undefined {
+  const [count, setCount] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    const article = watch ? document.getElementById(`maidr-article-${id}`) : null;
+    if (article === null)
+      return undefined;
+    const axis = horizontal ? 'yAxis' : 'xAxis';
+    const containers = `.recharts-${axis}-tick-labels, .recharts-${axis}`;
+    const labels = `.recharts-${axis}-tick-labels .recharts-cartesian-axis-tick-value, .recharts-${axis} .recharts-cartesian-axis-tick-value`;
+    // None drawn yet is not a count: Recharts draws its ticks after its own
+    // first render, and an axis under `hide` never does.
+    const read = (): void => {
+      const drawn = article.querySelectorAll(labels).length;
+      setCount(drawn === 0 ? undefined : drawn);
+    };
+    // Only a change to the axis is counted again, not the outline and the
+    // text MAIDR draws in the same article on every key.
+    const touchesAxis = (record: MutationRecord): boolean =>
+      (record.target instanceof Element && record.target.closest(containers) !== null)
+      || [...record.addedNodes, ...record.removedNodes].some(node =>
+        node instanceof Element && (node.matches(containers) || node.querySelector(containers) !== null));
+    read();
+    const observer = new MutationObserver((records) => {
+      if (records.some(touchesAxis))
+        read();
+    });
+    observer.observe(article, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [id, horizontal, watch]);
+  return count;
 }

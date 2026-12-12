@@ -556,14 +556,39 @@ export function tickFormatterFor(
   horizontal: boolean,
   xKey: string | undefined,
 ): RechartsTickFormatter | undefined {
+  const axis = categoryAxisOf(children, horizontal);
+  if (axis === undefined || typeof axis.tickFormatter !== 'function' || xKey === undefined || axis.dataKey !== xKey)
+    return undefined;
+  const type = axis.type ?? (horizontal ? 'number' : 'category');
+  return type === 'category' || type === 'auto' ? (axis.tickFormatter as RechartsTickFormatter) : undefined;
+}
+
+/**
+ * The `interval` of the axis {@link tickFormatterFor} reads: which ticks
+ * Recharts draws. A number `n` draws every `n + 1`th tick from the first;
+ * anything else (`'preserveEnd'` when unset) draws those whose text fits.
+ *
+ * @param children - The chart subtree this component was given
+ * @param horizontal - Whether the chart is drawn on its side
+ * @returns The axis's `interval`, or `undefined` without an axis
+ */
+export function tickIntervalFor(children: ReactNode, horizontal: boolean): unknown {
+  return categoryAxisOf(children, horizontal)?.interval;
+}
+
+/** The props of the first `<XAxis>` (or `<YAxis>` on its side) in a chart, found depth-first. */
+function categoryAxisOf(
+  children: ReactNode,
+  horizontal: boolean,
+): { type?: unknown; dataKey?: unknown; tickFormatter?: unknown; interval?: unknown } | undefined {
   const axisName = horizontal ? 'YAxis' : 'XAxis';
-  let axis: { type?: unknown; dataKey?: unknown; tickFormatter?: unknown } | undefined;
+  let axis: { type?: unknown; dataKey?: unknown; tickFormatter?: unknown; interval?: unknown } | undefined;
 
   const walk = (nodes: ReactNode): void => {
     Children.forEach(nodes, (child) => {
       if (axis !== undefined || !isValidElement(child))
         return;
-      const props = child.props as { type?: unknown; dataKey?: unknown; tickFormatter?: unknown; children?: ReactNode };
+      const props = child.props as { type?: unknown; dataKey?: unknown; tickFormatter?: unknown; interval?: unknown; children?: ReactNode };
       if (displayNameOf(child.type) === axisName) {
         axis = props;
         return;
@@ -573,10 +598,7 @@ export function tickFormatterFor(
   };
 
   walk(children);
-  if (axis === undefined || typeof axis.tickFormatter !== 'function' || xKey === undefined || axis.dataKey !== xKey)
-    return undefined;
-  const type = axis.type ?? (horizontal ? 'number' : 'category');
-  return type === 'category' || type === 'auto' ? (axis.tickFormatter as RechartsTickFormatter) : undefined;
+  return axis;
 }
 
 /**
@@ -605,6 +627,20 @@ function printedName(printed: unknown): string | number | null {
  * its categories from those, and in Chromium calls the formatter of
  * `[a, null, b, undefined, c]` with a:0, b:1 and c:2 (#1917).
  *
+ * Where Recharts has no room for every tick it draws some, and numbers them
+ * among the drawn ones: in Chromium, 40 categories under the default
+ * `interval` print Q1, Q2, … under k0, k3, … from `(value, index) =>
+ * \`Q${index + 1}\`` (#1921). A formatter that does not read its index
+ * prints the same text whichever ticks are drawn, so every row is named.
+ * One that does is named only where the drawn ticks are known: every row
+ * under `interval={0}`, every `n + 1`th under a number `n`, counted from the
+ * first row on a `reversed` axis too. Under any other `interval` the ticks
+ * drawn depend on the width of their text: every row is named when the
+ * chart drew as many ticks as it has rows (`drawn`, counted on the page),
+ * and none otherwise, since which rows the drawn ticks stand for is not
+ * known. A row left unnamed is counted in `unnamed` and keeps its own
+ * value.
+ *
  * A row the formatter throws on, or returns no text for, answers `null` and
  * keeps its own value. The formatter is the chart's code and runs here while
  * rendering, so what it throws is caught and counted for the caller to
@@ -613,33 +649,100 @@ function printedName(printed: unknown): string | number | null {
  * @param data - The rows the chart is drawn from
  * @param xKey - The key the categories are under
  * @param format - The axis's formatter, from {@link tickFormatterFor}
+ * @param interval - The axis's `interval`, from {@link tickIntervalFor}
+ * @param drawn - How many ticks the axis drew, when they have been counted
  * @returns One name or `null` per row, how many rows the formatter threw on
- *   and the first error, or `undefined` with nothing to format
+ *   and the first error, how many rows are left unnamed because their tick
+ *   may not be drawn, or `undefined` with nothing to format
  */
 export function categoryNamesFor(
   data: readonly (Record<string, unknown> | null | undefined)[] | undefined,
   xKey: string | undefined,
   format: RechartsTickFormatter | undefined,
-): { names: (string | number | null)[]; failed: number; firstError?: unknown } | undefined {
+  interval?: unknown,
+  drawn?: number,
+): { names: (string | number | null)[]; failed: number; unnamed: number; firstError?: unknown } | undefined {
   if (!data || xKey === undefined || format === undefined)
     return undefined;
   let failed = 0;
   let firstError: unknown;
-  let place = 0;
-  const names = data.map((row) => {
-    if (row == null)
-      return null;
-    const index = place++;
+  const call = (value: unknown, index: number): string | number | null => {
     try {
-      return printedName(format(row[xKey], index));
+      return printedName(format(value, index));
     } catch (error) {
       if (failed === 0)
         firstError = error;
       failed += 1;
       return null;
     }
+  };
+  const places = placesAmongPresent(data);
+  const present = places.filter(place => place !== null).length;
+  const every = readsIndex(data, xKey, places, format)
+    ? (drawnEvery(interval) ?? (drawn === present ? 1 : undefined))
+    : 1;
+  let unnamed = 0;
+  const names = data.map((row, index) => {
+    const place = places[index];
+    if (row == null || place === null)
+      return null;
+    if (every === undefined || place % every !== 0) {
+      unnamed += 1;
+      return null;
+    }
+    return call(row[xKey], place / every);
   });
-  return failed === 0 ? { names, failed } : { names, failed, firstError };
+  return failed === 0 ? { names, failed, unnamed } : { names, failed, unnamed, firstError };
+}
+
+/** Each row's place among the rows that are not missing, or `null` for a missing row (#1917). */
+function placesAmongPresent(data: readonly (Record<string, unknown> | null | undefined)[]): (number | null)[] {
+  let place = 0;
+  return data.map(row => (row == null ? null : place++));
+}
+
+/**
+ * Whether a formatter prints something else for a row at another place: the
+ * text at the next place is compared with the text at its own. One that
+ * throws at only one of the two reads its index too.
+ *
+ * A heuristic. A formatter that reads its index in a way no two neighbouring
+ * places tell apart (`index > 1000`) is taken not to, and named at every
+ * row; one whose text changes between calls for another reason (the time,
+ * a counter) is taken to, and read by value where its ticks are thinned.
+ */
+function readsIndex(
+  data: readonly (Record<string, unknown> | null | undefined)[],
+  xKey: string,
+  places: readonly (number | null)[],
+  format: RechartsTickFormatter,
+): boolean {
+  const printed = (value: unknown, index: number): string | number | null | Error => {
+    try {
+      return printedName(format(value, index));
+    } catch {
+      // Thrown on purpose to stand apart from any text; the throw itself is
+      // reported where the name is read.
+      return new Error('threw');
+    }
+  };
+  return data.some((row, index) => {
+    const place = places[index];
+    if (row == null || place === null)
+      return false;
+    const here = printed(row[xKey], place);
+    const there = printed(row[xKey], place + 1);
+    return here instanceof Error || there instanceof Error ? !(here instanceof Error && there instanceof Error) : here !== there;
+  });
+}
+
+/**
+ * Every how many ticks Recharts draws one, where that is known: `n + 1` for
+ * a whole number `interval` `n`, else `undefined`, since it then draws the
+ * ticks whose text fits.
+ */
+function drawnEvery(interval: unknown): number | undefined {
+  return typeof interval === 'number' && Number.isInteger(interval) && interval >= 0 ? interval + 1 : undefined;
 }
 
 /**

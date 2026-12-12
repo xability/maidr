@@ -37,6 +37,7 @@ import { HexbinExample } from './examples/HexbinExample';
 import { BoxenExample } from './examples/BoxenExample';
 import { ComposedChartExample } from './examples/ComposedChartExample';
 import { FacetExample } from './examples/FacetExample';
+import { TickLabelsExample } from './examples/TickLabelsExample';
 
 const examples: { name: string; component: () => JSX.Element }[] = [
   { name: 'Bar Chart', component: BarChartExample },
@@ -76,6 +77,7 @@ const examples: { name: string; component: () => JSX.Element }[] = [
   { name: 'Boxen', component: BoxenExample },
   { name: 'Composed Chart', component: ComposedChartExample },
   { name: 'Faceted (Multi-Panel)', component: FacetExample },
+  { name: 'Tick Labels', component: TickLabelsExample },
 ];
 
 export function App(): JSX.Element {
