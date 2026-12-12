@@ -112,7 +112,7 @@ These may change without a deprecation period; see [Trace type stability](SCHEMA
 
 `step-area` is the one series that still loses its fill: MAIDR has no stepped area trace, so it keeps its staircase and maps to a step trace. A console warning is emitted when that downgrade occurs.
 
-A row whose value is `null`, absent, `NaN` or a string that is not a number draws nothing in AnyChart, and is announced as missing rather than as 0 on a column, bar, marker, line, area, step, radar or polar chart. A stacked area, scatter, diverging bar or marimekko chart still reads it as 0.
+A row whose value is `null`, absent, `NaN` or a string that is not a number draws nothing in AnyChart, and is announced as missing rather than as 0 on a column, bar, marker, line, area, stacked area, step, radar, polar, diverging bar or marimekko chart. A marimekko category that a series has no row for is announced as missing too. A scatter point has no gap to announce, so on a scatter chart such a row is left out, as is a row whose `x` is `null`, `NaN` or a string that is not a number off an ordinal x scale, and a console warning says how many rows were left out.
 
 - **Step** series (`step-line`, `step-area`) are piecewise constant — the value is held and then jumps — so they map to MAIDR's step trace rather than to a line, and are announced and navigated as step plots. AnyChart does not expose which step convention a series was drawn with, so the adapter emits no `stepDirection` and MAIDR's description does not name one.
 
