@@ -1,3 +1,44 @@
+# [5.1.0](https://github.com/xability/maidr/compare/v5.0.0...v5.1.0) (2026-12-14)
+
+
+### Bug Fixes
+
+* **anychart:** announce a row with no value as missing, not 0 ([#1910](https://github.com/xability/maidr/issues/1910)) ([40b6c31](https://github.com/xability/maidr/commit/40b6c313decd95049b49d3958ab330814188b80c)), closes [#1905](https://github.com/xability/maidr/issues/1905)
+* **anychart:** bind nothing for a chart type the adapter does not know ([#1901](https://github.com/xability/maidr/issues/1901)) ([6c0fc08](https://github.com/xability/maidr/commit/6c0fc083fb23ebefd00b480d92a68cf025323b24)), closes [#1897](https://github.com/xability/maidr/issues/1897)
+* **anychart:** highlight each bubble of a bubble series ([#1927](https://github.com/xability/maidr/issues/1927)) ([d68fc99](https://github.com/xability/maidr/commit/d68fc993846ef2b18306de31accd4b40c3c5e344))
+* **anychart:** leave out a bubble row whose size draws no bubble ([#1928](https://github.com/xability/maidr/issues/1928)) ([5e8d76d](https://github.com/xability/maidr/commit/5e8d76db67af2e8702a62383e2c0642b557b8f7b)), closes [#1925](https://github.com/xability/maidr/issues/1925) [#1919](https://github.com/xability/maidr/issues/1919)
+* **anychart:** outline each point of a polar polygon or polyline ([#1915](https://github.com/xability/maidr/issues/1915)) ([ed8484e](https://github.com/xability/maidr/commit/ed8484eef0af46808003c4e45b6799171a947f2e)), closes [#1909](https://github.com/xability/maidr/issues/1909)
+* **anychart:** outline each polar column wedge ([#1900](https://github.com/xability/maidr/issues/1900)) ([2596250](https://github.com/xability/maidr/commit/25962508be129fe89b048acdb27c95f9c7b77ba0))
+* **anychart:** outline the top face of each 3d pie slice ([#1908](https://github.com/xability/maidr/issues/1908)) ([47d098e](https://github.com/xability/maidr/commit/47d098e6db611d62c17d449c76c8e7aec4e9abe4))
+* **anychart:** outline the wedges of every polar column series ([#1924](https://github.com/xability/maidr/issues/1924)) ([8096b90](https://github.com/xability/maidr/commit/8096b90c53ed5aac9ec43d258497c6619783f50d))
+* **anychart:** pair marks only with the rows that draw one ([#1920](https://github.com/xability/maidr/issues/1920)) ([d76992f](https://github.com/xability/maidr/commit/d76992f68029ecda06acecf5d1d46f7fdd4f7939)), closes [#1910](https://github.com/xability/maidr/issues/1910) [#1911](https://github.com/xability/maidr/issues/1911) [#1919](https://github.com/xability/maidr/issues/1919)
+* **anychart:** read a missing value as a gap on stacked area, diverging, marimekko and scatter ([#1919](https://github.com/xability/maidr/issues/1919)) ([0f1b2dc](https://github.com/xability/maidr/commit/0f1b2dc2d408d46bd8072821579d2d7188b43216)), closes [#1905](https://github.com/xability/maidr/issues/1905) [#1910](https://github.com/xability/maidr/issues/1910)
+* **anychart:** read a negative pie slice as AnyChart draws it ([#1935](https://github.com/xability/maidr/issues/1935)) ([5d3efae](https://github.com/xability/maidr/commit/5d3efae846db4f8e66cca56889b6a3624d816c5e)), closes [#1933](https://github.com/xability/maidr/issues/1933) [#1934](https://github.com/xability/maidr/issues/1934)
+* **anychart:** skip polar rows a linear x scale draws nothing for ([#1909](https://github.com/xability/maidr/issues/1909)) ([bb39c0d](https://github.com/xability/maidr/commit/bb39c0d6c9640868502a9cb7fe44bf367feed365)), closes [#1904](https://github.com/xability/maidr/issues/1904) [#1904](https://github.com/xability/maidr/issues/1904)
+* **anychart:** stamp a radar's markers again when it is bound twice ([#1922](https://github.com/xability/maidr/issues/1922)) ([27ac97f](https://github.com/xability/maidr/commit/27ac97f1ea3a5a5608772a98d5404e94ee31237a)), closes [#1900](https://github.com/xability/maidr/issues/1900)
+* **anychart:** warn once when the page loads AnyChart 7, which the adapter does not support ([#1897](https://github.com/xability/maidr/issues/1897)) ([a9d4c7f](https://github.com/xability/maidr/commit/a9d4c7f298f07d7ba3419dbcf02348578c830e92))
+* **audio:** play the chart activation cue on Tab entry ([#1885](https://github.com/xability/maidr/issues/1885)) ([f767dbf](https://github.com/xability/maidr/commit/f767dbf32b1442f95faf2a729d68ad03a5c4fa09))
+* **examples:** bind live chart layers to their tactile shapes ([#1883](https://github.com/xability/maidr/issues/1883)) ([aa52b13](https://github.com/xability/maidr/commit/aa52b131346c36d08382cb4f12dd524cbfe87398))
+* **extrema:** name the chart type in the go to dialog as the chart names it ([#1899](https://github.com/xability/maidr/issues/1899)) ([603fc1b](https://github.com/xability/maidr/commit/603fc1bd12f757cf4cc75c017514e38c0af664ba)), closes [#1898](https://github.com/xability/maidr/issues/1898)
+* **format:** read a declared format without a locale in the reader's language ([#1879](https://github.com/xability/maidr/issues/1879)) ([379619a](https://github.com/xability/maidr/commit/379619a9d8ce520aea6c2b31b9d9f53ee887051f)), closes [#1875](https://github.com/xability/maidr/issues/1875)
+* **format:** read percent, fixed and scientific formats in the reader's language ([#1892](https://github.com/xability/maidr/issues/1892)) ([2e12718](https://github.com/xability/maidr/commit/2e12718d6b1b1cd740570fd6615b804130b6d83c)), closes [#1891](https://github.com/xability/maidr/issues/1891)
+* **i18n:** correct korean, japanese, chinese and hindi readings a native reader would trip on ([#1896](https://github.com/xability/maidr/issues/1896)) ([f6c1d50](https://github.com/xability/maidr/commit/f6c1d501bb7f35f08b31bb7ef3aec240b584a2bd)), closes [#1773](https://github.com/xability/maidr/issues/1773)
+* **i18n:** punctuate two numbers and a percentage as the reader's language does ([#1890](https://github.com/xability/maidr/issues/1890)) ([6256986](https://github.com/xability/maidr/commit/62569867ff0fc063c9bef62f0efa36864a45f8be)), closes [#1877](https://github.com/xability/maidr/issues/1877)
+* **i18n:** say one thing one way in the german, spanish, french and italian packs ([#1895](https://github.com/xability/maidr/issues/1895)) ([f342c84](https://github.com/xability/maidr/commit/f342c84aa43a1a033165f5c2fafe1a035093c2f9)), closes [#1773](https://github.com/xability/maidr/issues/1773)
+* keep a reader's place and outline through an in-place update, and say when it moved ([#1930](https://github.com/xability/maidr/issues/1930)) ([7c8977f](https://github.com/xability/maidr/commit/7c8977fe9097715e6695516c9edc54fc3d95337b)), closes [#1929](https://github.com/xability/maidr/issues/1929)
+* **percentile-band:** read the innermost band with the median when no band is one sigma ([#1889](https://github.com/xability/maidr/issues/1889)) ([9b3e379](https://github.com/xability/maidr/commit/9b3e379a94f38cd8e3442148bf807ff8cc52460b)), closes [#1888](https://github.com/xability/maidr/issues/1888)
+* **recharts:** name categories by an index-reading tickFormatter only where ticks are known ([#1923](https://github.com/xability/maidr/issues/1923)) ([8a60fe4](https://github.com/xability/maidr/commit/8a60fe49d72c615e180249056f87905c4ce2134d)), closes [#1921](https://github.com/xability/maidr/issues/1921)
+* **recharts:** number tick formatter calls among the rows that are not missing ([#1918](https://github.com/xability/maidr/issues/1918)) ([50ebc41](https://github.com/xability/maidr/commit/50ebc4109db073c8aa455230a01409f1f1345cc5)), closes [#1917](https://github.com/xability/maidr/issues/1917)
+* **recharts:** read a chart whose data has a missing row ([#1907](https://github.com/xability/maidr/issues/1907)) ([ca00c01](https://github.com/xability/maidr/commit/ca00c0110bbd7b0893123c5f531986af198602b8)), closes [#1754](https://github.com/xability/maidr/issues/1754)
+* **tactile:** render volume bars at their own vertical scale ([#1882](https://github.com/xability/maidr/issues/1882)) ([f9ea2c7](https://github.com/xability/maidr/commit/f9ea2c7d36eb6e6271780b197c1b31b0db522bc4))
+* **tactile:** show Gantt outlines immediately and keep empty lanes ([#1884](https://github.com/xability/maidr/issues/1884)) ([a9ea07e](https://github.com/xability/maidr/commit/a9ea07e3c736dae9e46526ada4dd6f1ab8d80c9f))
+* **vegalite:** warn when dates without a time are drawn on the day before ([#1893](https://github.com/xability/maidr/issues/1893)) ([31517c9](https://github.com/xability/maidr/commit/31517c91d31d3f3283cdc3d20ed7cf94dec01197)), closes [#1751](https://github.com/xability/maidr/issues/1751)
+
+
+### Features
+
+* **grammar:** let a layer say its empty points draw no mark ([#1933](https://github.com/xability/maidr/issues/1933)) ([1d66334](https://github.com/xability/maidr/commit/1d663341b3813915790b53dfacea9f60115e5cd0)), closes [#1916](https://github.com/xability/maidr/issues/1916)
+
 # [5.0.0](https://github.com/xability/maidr/compare/v4.18.1...v5.0.0) (2026-12-07)
 
 
