@@ -30,6 +30,7 @@
 
 import type { PrCurveDeclaration } from '@type/declaration';
 import type {
+  AxisConfig,
   AxisFormat,
   BarPoint,
   CandlestickPoint,
@@ -78,6 +79,7 @@ import {
   warnUnreadMedian,
 } from '../shared/percentileBandOption';
 import { cssEscape } from '../shared/selectorUtil';
+import { readTimesOfDay } from '../shared/timeOfDay';
 import { FIELD_REF_FALLBACKS, readDeclarationSlot, warnUnresolvedRef } from '../shared/traceDeclaration';
 import { buildDataSelector, ensureContainerId, nextId } from './selectors';
 
@@ -325,7 +327,7 @@ export function createMaidrFromGoogleChart(
   return {
     id,
     ...(title ? { title } : {}),
-    subplots: [[subplot]],
+    subplots: readTimesOfDay([[subplot]]),
   };
 }
 
@@ -460,7 +462,7 @@ export function createMaidrFromGoogleCharts(
   return {
     id,
     ...(title ? { title } : {}),
-    subplots,
+    subplots: readTimesOfDay(subplots),
   };
 }
 
@@ -1337,13 +1339,21 @@ function buildScatterLayer(
   // Use chart API to find and mark the correct SVG circle elements
   const selector = markScatterElements(chart, container, data);
 
+  function axis(column: number): AxisConfig {
+    const type = dt.getColumnType(column);
+    return {
+      label: dt.getColumnLabel(column) || undefined,
+      ...(type === 'date' || type === 'datetime' ? { format: { type: 'date' as const } } : {}),
+    };
+  }
+
   return {
     id: nextId('layer'),
     type: TraceType.SCATTER,
     ...(selector ? { selectors: selector } : {}),
     axes: {
-      x: { label: dt.getColumnLabel(0) || undefined },
-      y: { label: dt.getColumnLabel(1) || undefined },
+      x: axis(0),
+      y: axis(1),
     },
     data,
   };
