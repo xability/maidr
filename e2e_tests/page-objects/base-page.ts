@@ -57,18 +57,10 @@ export class BasePage {
    */
   public async navigateTo(path: string): Promise<void> {
     try {
+      // A relative path, so `page.goto` joins it to the `baseURL` the browser
+      // context was created with; the leading slash is stripped because
+      // Playwright resolves that from the root, past the base.
       const normalizedPath = path.startsWith('/') ? path.substring(1) : path;
-      let baseURL = '';
-
-      try {
-        baseURL = (this.page as any)._browserContext._options?.baseURL || '';
-
-        if (baseURL && !baseURL.endsWith('/')) {
-          baseURL = `${baseURL}/`;
-        }
-      } catch (err) {
-        console.warn('Could not determine baseURL from browser context', err);
-      }
 
       await this.page.goto(normalizedPath, {
         timeout: 30000,
