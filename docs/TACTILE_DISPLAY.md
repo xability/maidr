@@ -84,12 +84,24 @@ own:
   implemented in Firefox or Safari, and WebHID, which reaches a Monarch, is not
   in Chromium on Android either.
 - **A page permitted to use it.** Inside an iframe — which is how charts are
-  embedded in notebooks — the frame needs `allow="bluetooth"` for a Dot Pad's
-  wireless path, `allow="serial"` for its cabled one, and `allow="hid"` for a
-  Monarch. A frame without them cannot reach the device however the page is
-  served. Each is gated separately, so a page may permit one and not another;
-  MAIDR greys out whichever button cannot work rather than letting you press it
-  and fail.
+  embedded in notebooks — the frame's `allow` attribute decides whether it may
+  use `bluetooth` (a Dot Pad's wireless path), `serial` (its cabled one) and
+  `hid` (a Monarch):
+  - A frame on the page's own origin, such as a `srcdoc` frame, needs no
+    `allow`. A feature the attribute does not name falls back to its default,
+    `self`, which covers the frame.
+  - A frame that may end up on another origin names each feature with both
+    origins:
+    `allow="bluetooth 'self' 'src'; serial 'self' 'src'; hid 'self' 'src'"`.
+  - Not the bare `allow="bluetooth; serial; hid"`. A feature named without an
+    allowlist goes to `'src'` alone, the origin the frame was loaded from. On a
+    page opened from disk (`file:`) that origin is opaque and matches nothing,
+    so the frame is denied the device.
+
+  A page that is itself embedded in a page on another origin also needs its
+  outer frame to delegate the features. Each feature is gated separately, so a
+  page may permit one and not another; MAIDR greys out whichever button cannot
+  work rather than letting you press it and fail.
 - **A click.** The browser only opens its picker while a user gesture is in
   progress, which is why connecting is a button in Settings or a key on the
   chart, and cannot happen automatically on load.
