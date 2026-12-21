@@ -105,9 +105,9 @@ The chart type comes from Excel (`Excel.ChartType`), so nothing has to be declar
 | Doughnut | `Doughnut`, `DoughnutExploded` | `pie`, from the first ring |
 | Pie of pie | `PieOfPie` | two `pie` subplots: the pie, and the points split off it |
 | Bar of pie | `BarOfPie` | a `pie` subplot, and a `bar` subplot of the points split off it |
-| Scatter | `XYScatter` | `point`, one layer per series |
+| Scatter | `XYScatter` | `point`, one layer; with several series, each point carries its series as its category |
 | Scatter with lines | `XYScatterLines`, `XYScatterLinesNoMarkers`, `XYScatterSmooth`, `XYScatterSmoothNoMarkers` | `line` over numeric x |
-| Bubble | `Bubble`, `Bubble3DEffect` | `point`, each bubble's size as its `z`, one layer per series |
+| Bubble | `Bubble`, `Bubble3DEffect` | `point`, each bubble's size as its `z`; several series as a scatter's |
 | Stock, open-high-low-close | `StockOHLC` | `candlestick` |
 | Stock, volume-open-high-low-close | `StockVOHLC` | `candlestick`, and a `bar` layer of the volume |
 | Stock, high-low-close | `StockHLC` | `candlestick` with no open |
@@ -157,6 +157,7 @@ Some charts draw what Excel computed from the data rather than the data itself â
 - **Map.** Each region is read with its value. Office.js names the regions and gives no position for them, so they are read as a list in the order of the data; the picture is Excel's own map.
 - **Surface and contour.** The grid is the categories across and the series down, as the contour view draws them, its first series at the bottom row. The series axis' title names the rows and the value axis' title the cells.
 - **Bubble.** Each bubble's size is its point's `z`, announced with its position and sonified, and named by the header cell above the sizes with ExcelApi 1.15 (`Bubble size` without one). A bubble whose size is blank, zero or negative is one Excel does not draw by default, and is left out.
+- **Scatter and bubble with several series.** The series are one `point` layer: each point carries its series' name as its category (`zGroup`), and the layer lists the series in legend order (`scatterGroups.levels`). From that MAIDR offers the whole cloud first, then a view of each series, each series with a sound of its own; <kbd>Page Up</kbd> and <kbd>Page Down</kbd> move between them. Excel's legend has no title, so the categories are announced without a field name. Three cases keep a layer per series instead, named after the series: series measured on the secondary value axis are a layer apart from those on the primary one; series whose names do not tell them apart (two alike, a blank one, or one that is only a colour such as `#ff0000`); and bubble series whose size headers differ, since one layer has one name and one scale for `z`.
 
 ## How the Chart Is Read
 
@@ -198,7 +199,7 @@ Once the figure is focused, the standard MAIDR shortcuts apply:
 | Move between data points | Arrow keys | Arrow keys |
 | Replay the current point | Space | Space |
 | Go to extremes | Ctrl + Arrow | Cmd + Arrow |
-| Switch between layers (a combo chart's groups, a scatter's series) | Page Up / Page Down | Page Up / Page Down |
+| Switch between layers (a combo chart's groups, a scatter's whole cloud and each of its series) | Page Up / Page Down | Page Up / Page Down |
 | Toggle Sonification | S | S |
 | Toggle Braille Mode | B | B |
 | Toggle Text Mode | T | T |
