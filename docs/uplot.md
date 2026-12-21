@@ -117,8 +117,8 @@ uPlot draws every series through a `paths` function and does not record what kin
 | Stepped or spline line | `uPlot.paths.stepped(...)` or `uPlot.paths.spline(...)` | a row of that scale's `line` layer |
 | Bar | `uPlot.paths.bars(...)` | a `bar` layer per series |
 | Stacked bar | bar series joined by `bands`, read with `stacked: true` (see [Stacked Charts](#stacked-charts)) | one `stacked_bar` layer per stack, one row per series, and a total per category |
-| Scatter | points only: `paths: () => null` with `points: { show: true }`, or `uPlot.paths.points(...)` | a `point` (scatter) layer per series |
-| Faceted scatter | every series of a faceted chart (`mode: 2`) | a `point` (scatter) layer per series |
+| Scatter | points only: `paths: () => null` with `points: { show: true }`, or `uPlot.paths.points(...)` | one `point` (scatter) layer; several series are its categories (see [Scatter Plot](#scatter-plot)) |
+| Faceted scatter | every series of a faceted chart (`mode: 2`) | one `point` (scatter) layer; several series are its categories |
 
 ### Experimental chart types
 
@@ -291,6 +291,12 @@ new uPlot({
 }, [sizes, latency], document.getElementById('chart'));
 ```
 
+Several points-only series on the same scales — and the series of a faceted chart (`mode: 2`) — are one cloud split by a legend, and are read as **one** layer whose points each carry their series' `label` as their category, in series order. From it MAIDR offers the whole cloud and a view per series (Page Up / Page Down), each series with its own instrument; the highlight and a click on the plot find the right series' point in every view. Lines, areas and bars on the same chart keep their own layers.
+
+The series stay one layer each where the legend does not make them one cloud: series drawn against different scales, a series hidden from the legend (`show: false`), a series with no `label` of its own, or two series with the same label. Label every series to have them read together.
+
+A faceted series' third data column (the size or colour a custom `paths` function draws from) is not read: uPlot does not say what the column holds, so the adapter has nothing to name it by.
+
 ## Labels
 
 | What | Where it comes from, first match wins |
@@ -302,7 +308,7 @@ new uPlot({
 
 uPlot fills in `Value` (and `Time` for a time scale's x series) as the label of every series you leave unlabelled. The adapter treats those as unlabelled, so two unnamed lines are announced as `Series 1` and `Series 2` rather than both as `Value`.
 
-In a multi-line layer the series name is announced as the group ("Group is CPU %"). A bar, scatter or fan chart layer, which holds one series, takes the series name as its own: Page Up and Page Down announce it ("Layer 2 of 2: Latency (ms)"), and the chart title stays the chart's.
+In a multi-line layer the series name is announced as the group ("Group is CPU %"). A scatter layer holding several series announces the series as each point's category, and names its views by it. A bar, single-series scatter or fan chart layer, which holds one series, takes the series name as its own: Page Up and Page Down announce it ("Layer 2 of 2: Latency (ms)"), and the chart title stays the chart's.
 
 ## Time Axes
 
@@ -328,6 +334,7 @@ uPlot has one way to change data: `u.setData(newData)`, which replaces all of it
 
 - When every series is the previous one with points **added at the end** — and optionally the same number of points **dropped from the front**, the sliding window a streaming chart keeps — the new points are streamed to MAIDR one by one through `appendData`, with MAIDR's `maxWidth` window set for each series so it drops exactly what uPlot dropped. The highlight stays on the reader's point as the window slides. Monitor mode (**M**) sonifies and announces each point as it arrives on the focused layer.
 - Anything else — a revised value, a series added or removed, a window that shrank — silently replaces the data in place.
+- A scatter layer holding several series lists its points by their index in the data and then by series, so a tick that adds a point to every series, or slides every series along together, is streamed like any other. On a faceted chart whose series differ in length, points added to a shorter series alone fall among the longer one's and replace the data in place instead.
 
 Either way the reader's position, modes and focus are kept. Nothing extra is needed on the page:
 

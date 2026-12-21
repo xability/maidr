@@ -294,11 +294,12 @@ function resolveHighlight(
 
   // A point cloud names its selection by data index; see NavigateCallback.
   if (source.kind === 'scatter') {
-    const seriesIdx = source.seriesIdxs[0];
     const indices = event.pointIndices ?? [];
     const boxes: OverlayBox[] = [];
     let cursor: { left: number; top: number } | null = null;
     for (const index of indices) {
+      // A layer of several series says which one drew each of its points.
+      const seriesIdx = source.pointSeries?.[index] ?? source.seriesIdxs[0];
       const k = source.sourceIdxs[0]?.[index];
       const point = k === undefined ? null : rawPoint(u, source, seriesIdx, k);
       if (point === null) {
@@ -393,7 +394,11 @@ function targetAtCursor(u: UPlotInstance, sources: ReadonlyMap<string, UPlotLaye
       if (typeof k !== 'number') {
         continue;
       }
-      const col = source.sourceIdxs[row]?.indexOf(k) ?? -1;
+      // A scatter layer of several series keeps one list of points, each
+      // naming its series; any other row has its own list.
+      const col = source.pointSeries
+        ? source.pointSeries.findIndex((owner, index) => owner === seriesIdx && source.sourceIdxs[0]?.[index] === k)
+        : source.sourceIdxs[row]?.indexOf(k) ?? -1;
       const point = col < 0 ? null : rawPoint(u, source, seriesIdx, k);
       if (point === null) {
         continue;

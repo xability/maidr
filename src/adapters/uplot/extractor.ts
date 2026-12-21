@@ -38,6 +38,7 @@ import type {
   UPlotSeriesMaidrOptions,
 } from './types';
 import { Orientation, TraceType } from '../../type/grammar';
+import { legendText, MAX_SCATTER_VIEWS } from '../../util/scatterGroup';
 import { validateDeclaration } from '../shared/traceDeclaration';
 
 /**
@@ -63,6 +64,12 @@ export interface UPlotLayerSource {
    * is one row, indexed by the layer's `data` index.
    */
   sourceIdxs: number[][];
+  /**
+   * A scatter layer holding several series only: the `u.series` index each
+   * point of the layer's `data` was read from. `sourceIdxs[0]` gives the
+   * point's index into that series' columns, as it does for one series.
+   */
+  pointSeries?: number[];
   /** The scale the x values are drawn against. */
   xScale: string;
   /** The scale the y values are drawn against. */
@@ -108,7 +115,7 @@ export function extractUPlotData(
   options: MaidrUPlotOptions = {},
 ): UPlotExtraction {
   const faceted = (u.mode ?? 1) === 2;
-  const built = faceted ? readFaceted(u, options) : readAligned(u, options);
+  const built = mergeScatterSeries(u, faceted ? readFaceted(u, options) : readAligned(u, options), options);
 
   const title = options.title ?? readTitle(u);
   const maidr: Maidr = {
@@ -450,6 +457,114 @@ function readFaceted(u: UPlotInstance, options: MaidrUPlotOptions): BuiltLayers 
     sources.set(layerId, { kind: 'scatter', seriesIdxs: [i], sourceIdxs: [idxs], xScale, yScale });
   }
 
+  return { layers, sources };
+}
+
+// ---------------------------------------------------------------------------
+// Scatter series as one cloud
+// ---------------------------------------------------------------------------
+
+/** The id of the layer that holds every scatter series of a chart. */
+const SCATTER_CLOUD_ID = 'scatter';
+
+/**
+ * Folds a chart's scatter series into one layer whose points name their
+ * series, when the series are one cloud split by a legend.
+ *
+ * Read as a layer each, the reader never hears the whole cloud. As one layer
+ * with the series name in each point's `zGroup`, MAIDR offers the whole cloud
+ * and a view per series. Lines, areas and bars on the same chart keep their
+ * own layers; the cloud takes the place of the first scatter series.
+ *
+ * The points are ordered by their index in the data, then by series, not
+ * series after series. `u.setData` with points added at the end then adds
+ * them at the end of the layer too, and a window slid along drops them from
+ * its front, which is what lets `./live` stream the update rather than
+ * replace the data silently.
+ *
+ * The series stay a layer each, as before, when they are more than a legend:
+ *
+ * - series on different scales, whose points share no coordinate space, or
+ *   read with different x axis formats;
+ * - a series hidden from the legend, whose points are not on the canvas;
+ * - a series with no label of its own, or two with the same label: the
+ *   legend does not tell those points apart;
+ * - more series than MAIDR makes views for.
+ *
+ * @param u - The instance
+ * @param built - The layers as read, one per scatter series
+ * @param options - Adapter options
+ * @returns The layers with the scatter series folded, or `built` unchanged
+ */
+function mergeScatterSeries(u: UPlotInstance, built: BuiltLayers, options: MaidrUPlotOptions): BuiltLayers {
+  const clouds = built.layers.filter(layer => built.sources.get(layer.id)?.kind === 'scatter');
+  if (clouds.length < 2 || clouds.length > MAX_SCATTER_VIEWS) {
+    return built;
+  }
+  const first = built.sources.get(clouds[0].id);
+  const levels: string[] = [];
+  for (const layer of clouds) {
+    const source = built.sources.get(layer.id);
+    const name = legendText(layer.name);
+    if (
+      !first || !source || name === undefined || levels.includes(name)
+      || source.xScale !== first.xScale || source.yScale !== first.yScale
+      || u.series[source.seriesIdxs[0]]?.show === false
+      || JSON.stringify(layer.axes?.x) !== JSON.stringify(clouds[0].axes?.x)
+    ) {
+      return built;
+    }
+    levels.push(name);
+  }
+  if (!first) {
+    return built;
+  }
+
+  const entries: { k: number; level: number; seriesIdx: number; point: ScatterPoint }[] = [];
+  clouds.forEach((layer, level) => {
+    const source = built.sources.get(layer.id);
+    (layer.data as ScatterPoint[]).forEach((point, index) => {
+      entries.push({
+        k: source?.sourceIdxs[0]?.[index] ?? index,
+        level,
+        seriesIdx: source?.seriesIdxs[0] ?? 0,
+        point: { ...point, zGroup: levels[level] },
+      });
+    });
+  });
+  entries.sort((a, b) => a.k - b.k || a.level - b.level);
+
+  const cloud: MaidrLayer = {
+    id: SCATTER_CLOUD_ID,
+    type: TraceType.SCATTER,
+    // The axis names the scale, not any one series, unless the author
+    // labelled the axis.
+    axes: layerAxes(u, clouds[0].axes?.x ?? {}, first.yScale, null, options),
+    // uPlot's legend has no title, so the legend is named by MAIDR.
+    scatterGroups: { levels },
+    data: entries.map(entry => entry.point),
+  };
+  const sources = new Map<string, UPlotLayerSource>();
+  const layers: MaidrLayer[] = [];
+  for (const layer of built.layers) {
+    const source = built.sources.get(layer.id);
+    if (!clouds.includes(layer)) {
+      layers.push(layer);
+      if (source) {
+        sources.set(layer.id, source);
+      }
+    } else if (layer === clouds[0]) {
+      layers.push(cloud);
+      sources.set(cloud.id, {
+        kind: 'scatter',
+        seriesIdxs: clouds.map(member => built.sources.get(member.id)?.seriesIdxs[0] ?? 0),
+        sourceIdxs: [entries.map(entry => entry.k)],
+        pointSeries: entries.map(entry => entry.seriesIdx),
+        xScale: first.xScale,
+        yScale: first.yScale,
+      });
+    }
+  }
   return { layers, sources };
 }
 
