@@ -106,6 +106,12 @@ export interface AnyChartSeries {
    */
   xScale?: () => AnyChartScale | null;
   /**
+   * The y scale the series is drawn against, which a series can be given of
+   * its own. Only compared with its siblings': series on different scales are
+   * not one cloud.
+   */
+  yScale?: () => AnyChartScale | null;
+  /**
    * Marker configuration accessor.
    *
    * Only present on series types that support marker rendering
@@ -292,6 +298,16 @@ export interface AnyChartInstance {
    */
   xScale?: () => AnyChartScale | null;
 
+  /**
+   * The chart's legend. Read for the title drawn over it, which names what
+   * the series of a scatter are categories of; the title is drawn only when
+   * both it and the legend are enabled.
+   */
+  legend?: () => {
+    enabled?: () => boolean;
+    title?: () => { enabled?: () => boolean; text?: () => unknown } | undefined;
+  } | undefined;
+
   /** Chart type string (e.g. "bar", "line", "pie"). */
   getType?: () => string;
   /**
@@ -380,6 +396,11 @@ export interface AnyChartBinderOptions {
   axes?: {
     x?: string;
     y?: string;
+    /**
+     * What a bubble's size measures. A bubble series has no axis for it, so
+     * left out it is called `Size`, AnyChart's own word.
+     */
+    z?: string;
   };
 
   /**

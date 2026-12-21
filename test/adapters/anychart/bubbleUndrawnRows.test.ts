@@ -276,7 +276,7 @@ describe('bindAnyChart (bubble rows that draw no bubble)', () => {
 
     expect(stamps(shapes[0], POINT_ATTR)).toEqual(['0-0', '0-3', '0-4']);
     expect(anyChartToMaidr(chart)!.subplots[0][0].layers[0].data)
-      .toEqual([{ x: 1, y: 10 }, { x: 4, y: 25 }, { x: 5, y: 5 }]);
+      .toEqual([{ x: 1, y: 10, z: 5 }, { x: 4, y: 25, z: 0 }, { x: 5, y: 5, z: 10 }]);
     expect(warn.mock.calls.map(call => String(call[0])))
       .not
       .toContainEqual(expect.stringContaining('Highlighting is disabled'));
@@ -300,7 +300,12 @@ describe('bindAnyChart (bubble rows that draw no bubble)', () => {
 
     expect(stamps(shapes[0], POINT_ATTR)).toEqual(['0-0', '0-1', '0-3', '0-4']);
     expect(anyChartToMaidr(chart)!.subplots[0][0].layers[0].data)
-      .toEqual([{ x: 1, y: 10 }, { x: 2, y: 20 }, { x: 4, y: 25 }, { x: 5, y: 5 }]);
+      .toEqual([
+        { x: 1, y: 10, z: 5 },
+        { x: 2, y: 20, z: -15 },
+        { x: 4, y: 25, z: 0 },
+        { x: 5, y: 5, z: 10 },
+      ]);
 
     cleanUp(container);
   });

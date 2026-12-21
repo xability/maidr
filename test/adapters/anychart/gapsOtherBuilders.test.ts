@@ -285,6 +285,6 @@ describe('anyChartToMaidr (scatter with a row with no position)', () => {
       { x: 'b', value: 2, size: 5 },
     ], 'ordinal')]));
 
-    expect(layer.data).toEqual([{ x: 0, y: 1 }, { x: 0, y: 2 }]);
+    expect(layer.data).toEqual([{ x: 0, y: 1, z: 3 }, { x: 0, y: 2, z: 5 }]);
   });
 });

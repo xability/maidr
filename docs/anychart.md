@@ -167,6 +167,10 @@ A row whose value is `null`, absent, `NaN`, `true`, `false` or a string that is 
 
 Such a row has no outline, and every other row keeps its own: the adapter pairs the marks AnyChart drew with the rows that drew one. On a line, area, step, radar or polar line or marker series the outline is the row's own marker, and on a polar column the row's own wedge. A column or bar chart whose category axis is inverted is not outlined at all when it has such a row, and the console says why. On a column, bar, dot or lollipop chart with such a row, a row of 0 is not outlined either.
 
+Two or more `marker` or `bubble` series on the same scales — a scatter with a legend — are read as **one** point layer. Each point carries its series' name as its category and the layer lists the names in legend order, under the legend's title when the chart turns one on (`chart.legend().title('Team')`). MAIDR reads the whole cloud first, each series on an instrument of its own, and Page Up / Page Down move to a view of one series at a time. Series stay a layer each when they are drawn against scales of their own, when markers sit beside bubbles, when two series share a name, and when `selectors` names the marks of each series. A hidden series is left out, and one series alone is a plain layer with no category.
+
+A bubble's `size` is read as a measured third quantity and announced with the point as **Size**, the word AnyChart's own tooltip uses, or as the `axes.z` passed to the adapter. It is the row's value, not the radius drawn: an empty string or `Infinity` draws a bubble and measures nothing, so that bubble is announced without one.
+
 A bubble is outlined on the circle AnyChart draws for it, whatever its size. A row whose `size` is missing, `NaN`, a boolean or a string that is not a number draws no bubble, and neither does a negative size unless the series sets `displayNegative(true)`. A bubble series leaves such a row out, as a scatter does, and a console warning says how many rows it left out. A size of 0, `''`, a numeric string or `Infinity` draws a bubble and is kept.
 
 ### Dates

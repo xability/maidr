@@ -236,7 +236,7 @@ describe('bindAnyChart (bubble series)', () => {
     // A circle is placed by its own `cx` / `cy`, which are left as drawn.
     expect(shapes[0].map(el => el.getAttribute('cx'))).toEqual(['309', '399.3', '128.3', '489.7', '218.7']);
     const layer = anyChartToMaidr(chart)!.subplots[0][0].layers[0];
-    expect(layer.data).toEqual(rows.map(({ x, value }) => ({ x, y: value })));
+    expect(layer.data).toEqual(rows.map(({ x, value, size }) => ({ x, y: value, z: size })));
     expect(layer.selectors).toBe(`[${POINT_ATTR}^="0-"]`);
 
     cleanUp(container);
