@@ -139,6 +139,8 @@ export interface ChartJsDataset {
   data: ChartJsDataValue[];
   type?: string;
   stack?: string;
+  /** Set by the page to keep the dataset off the canvas. */
+  hidden?: boolean;
   /** Id of the x scale this dataset is plotted against (defaults to `'x'`). */
   xAxisID?: string;
   /** Id of the y scale this dataset is plotted against (defaults to `'y'`). */

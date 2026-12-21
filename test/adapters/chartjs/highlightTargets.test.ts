@@ -76,10 +76,12 @@ describe('chart.js highlight target resolution', () => {
     });
 
     it('routes scatter layers to their own dataset (formerly parseInt(layer.id))', () => {
+      // Two datasets with one label are not told apart by the legend, so
+      // they stay a layer each.
       const chart = createChart('scatter', {
         datasets: [
-          { label: 'S1', data: [{ x: 1, y: 1 }] },
-          { label: 'S2', data: [{ x: 2, y: 2 }, { x: 2, y: 3 }] },
+          { label: 'S', data: [{ x: 1, y: 1 }] },
+          { label: 'S', data: [{ x: 2, y: 2 }, { x: 2, y: 3 }] },
         ],
       });
 
@@ -99,6 +101,30 @@ describe('chart.js highlight target resolution', () => {
       // A consumer that has not learned about `pointIndices` sends the -1 pair
       // through unchanged, and gets nothing rather than an arbitrary mark.
       expect(resolve('1', -1, -1)).toEqual([]);
+    });
+
+    it('routes each point of a series cloud to the dataset and element that drew it', () => {
+      // The datasets are one layer, and MAIDR's views per series report
+      // indices into that layer's data: the datasets' points in chart order,
+      // entries that are not points left out.
+      const chart = createChart('scatter', {
+        datasets: [
+          { label: 'S1', data: [{ x: 1, y: 1 }, null, { x: 4, y: 4 }] },
+          { label: 'S2', data: [{ x: 2, y: 2 }, { x: 2, y: 3 }] },
+        ],
+      });
+
+      const { layers, resolvePoints } = setup(chart);
+
+      expect(layers).toHaveLength(1);
+      expect((layers[0].data as { zGroup?: string }[]).map(point => point.zGroup))
+        .toEqual(['S1', 'S1', 'S2', 'S2']);
+      expect(resolvePoints('0', [0])).toEqual([{ datasetIndex: 0, index: 0 }]);
+      expect(resolvePoints('0', [1])).toEqual([{ datasetIndex: 0, index: 2 }]);
+      expect(resolvePoints('0', [2, 3])).toEqual([
+        { datasetIndex: 1, index: 0 },
+        { datasetIndex: 1, index: 1 },
+      ]);
     });
 
     it('maps pie navigation to the slice, skipping gap markers', () => {
@@ -175,11 +201,12 @@ describe('chart.js highlight target resolution', () => {
 
       const { resolvePoints } = setup(chart);
 
-      // Bottom-first rows: panel 0 is the y2 band (S2, S3), panel 1 is y (S1).
+      // Bottom-first rows: panel 0 is the y2 band, whose two datasets (S2,
+      // S3) are one cloud; panel 1 is y (S1).
       expect(resolvePoints('0_0', [0])).toEqual([{ datasetIndex: 1, index: 0 }]);
       expect(resolvePoints('1_0', [0])).toEqual([{ datasetIndex: 0, index: 0 }]);
-      // Second layer of the y2 panel = dataset 2; both of its points.
-      expect(resolvePoints('0_1', [0, 1])).toEqual([
+      // The cloud's later points are dataset 2's, by their own element index.
+      expect(resolvePoints('0_0', [1, 2])).toEqual([
         { datasetIndex: 2, index: 0 },
         { datasetIndex: 2, index: 1 },
       ]);
