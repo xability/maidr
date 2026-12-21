@@ -134,8 +134,19 @@ export interface MuiSeriesConfig {
   area?: boolean;
   /** Line: the d3 curve the line is drawn with; `step*` draws a staircase. */
   curve?: string;
-  /** Scatter: which dataset columns hold x, y and the point id. */
-  datasetKeys?: { x?: string; y?: string; id?: string };
+  /**
+   * Scatter: which dataset columns hold x, y and the point id, and the values
+   * a size or colour axis maps (`z` is MUI's older name for `colorValue`).
+   */
+  datasetKeys?: { x?: string; y?: string; id?: string; sizeValue?: string; colorValue?: string; z?: string };
+  /** Scatter: the x and y axis the series is drawn on, when not the first. */
+  xAxisId?: string | number;
+  yAxisId?: string | number;
+  /** Scatter: the `zAxis` that sizes the markers, and the one that colours them. */
+  sizeAxisId?: string;
+  colorAxisId?: string;
+  /** Scatter: MUI's older name for `colorAxisId`. */
+  zAxisId?: string;
   /** Pie: angles in degrees clockwise from 12 o'clock. */
   startAngle?: number;
   endAngle?: number;
@@ -201,10 +212,29 @@ export interface MuiChartProps {
   valueMax?: number;
   /** Radar: the spokes. */
   radar?: { metrics?: readonly (string | MuiRadarMetric)[]; max?: number };
-  /** Heatmap: the colour axis, whose scale decides which cells are drawn. */
-  zAxis?: readonly { colorMap?: MuiColorMap }[];
+  /**
+   * Heatmap: the colour axis, whose scale decides which cells are drawn.
+   * Scatter: the axes that size and colour the markers by a third value.
+   */
+  zAxis?: readonly MuiZAxisConfig[];
   /** Funnel: the stage names, when the data items carry none. */
   categoryAxis?: { categories?: readonly unknown[] };
+}
+
+/**
+ * The part of an MUI X z axis the adapter reads: what maps a value to a
+ * colour or a marker size, and where the values come from.
+ */
+export interface MuiZAxisConfig {
+  id?: string;
+  /** One value per point, read ahead of the point's own. */
+  data?: readonly unknown[];
+  /** The dataset column that holds them, in place of `data`. */
+  dataKey?: string;
+  valueGetter?: (row: never) => unknown;
+  colorMap?: MuiColorMap;
+  /** Scatter: sizes the markers; `'ordinal'` sorts values into classes. */
+  sizeMap?: { type?: 'continuous' | 'piecewise' | 'ordinal' };
 }
 
 /**

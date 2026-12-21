@@ -72,7 +72,7 @@ The kind of chart is read from the component's name (`BarChart`, `LineChart`, `S
 | Horizontal bar | `BarChart` | ✅ | `layout="horizontal"`; the categories are read from the y axis. |
 | Line chart | `LineChart` | ✅ | Every series is one line of a multi-line layer. A `null` value is a gap. Each point names its series by its `label`, or as `Series 1`, `Series 2` and so on when there are several; a lone line without a `label`, like a sparkline's, names none. |
 | Step chart | `LineChart` | ✅ | Series with `curve: 'stepAfter'`, `'stepBefore'` or `'step'`. |
-| Scatter plot | `ScatterChart` | ✅ | One layer per series; switch layers with Page Up / Page Down. A point outside an explicit axis `min`/`max` is not drawn, and is left out. |
+| Scatter plot | `ScatterChart` | ✅ | One layer; with several series, each point names its series and MAIDR adds a view per series (Page Up / Page Down). A value sized or coloured through a `zAxis` is read as a third value. A point outside an explicit axis `min`/`max` is not drawn, and is left out. |
 | Pie / doughnut | `PieChart` | ⚠️ | A doughnut is the same component with an `innerRadius`. Several series (nested rings) become one layer per ring. See the notes below for sorted and partial pies. |
 | Sparkline | `SparkLineChart` | ✅ | Read as the line (or, with `plotType="bar"`, the bar chart) it draws; `curve` as a `LineChart`'s. With `area`, it is the experimental area chart below. |
 | Heatmap | `Heatmap` (Pro) | ✅ | The first series, as MUI draws it; the first y category is the top row, and an axis without `data` is numbered from 0. A cell the data leaves out, or leaves without a value, is announced as a gap; every cell MUI draws (its `zAxis` colour map gives it a colour) is outlined. |
@@ -224,6 +224,41 @@ An axis whose positions are `Date`s is announced as dates ("1/31/2024"), in the 
 ```
 
 With a `dataset`, name the columns through the series' `datasetKeys: { x: 'height', y: 'weight' }`, or read each row with a `valueGetter`, as MUI does. Bar and line series read a `dataset` through `dataKey` or `valueGetter` in the same way.
+
+A chart of several series is one layer. Each point carries its series' legend name as its group (`zGroup`), and the names are listed in the order of the `series` prop (`scatterGroups.levels`); a series without a `label` is `Series 1`, `Series 2` and so on. MAIDR reads the whole cloud first, each series with a sound of its own, and offers one view per series after it: Page Up and Page Down move between them. A chart of one series is a plain layer with no groups.
+
+```tsx
+<MaidrMuiCharts id="scatter-groups" title="Height vs Weight by Team">
+  <ScatterChart
+    width={600}
+    height={360}
+    xAxis={[{ label: 'Height (cm)' }]}
+    yAxis={[{ label: 'Weight (kg)' }]}
+    series={[
+      { label: 'Rowing', data: [{ id: 0, x: 188, y: 84 }, { id: 1, x: 192, y: 90 }] },
+      { label: 'Cycling', data: [{ id: 2, x: 176, y: 66 }, { id: 3, x: 181, y: 70 }] },
+    ]}
+  />
+</MaidrMuiCharts>
+```
+
+The series stay one layer each, switched with Page Up and Page Down, where one layer could not hold them: a series on a second x or y axis (`xAxisId`, `yAxisId`), two series with the same `label`, or series that do not all measure the same third value.
+
+A bubble chart's size is read as each point's third value (`z`): the `sizeValue` a `zAxis` with a continuous or piecewise `sizeMap` sizes the marker by. Without a size, the `colorValue` a continuous or piecewise `colorMap` colours it by is read instead. It is announced under the dataset column it comes from (`datasetKeys.sizeValue`, `datasetKeys.colorValue`, or the z axis's `dataKey`), since MUI's z axis has no label; points written inline name no column. A point without a number there has no third value. A value no `zAxis` scales changes nothing in the drawing and is not read, and neither is one an `ordinal` map sorts into classes.
+
+```tsx
+<MaidrMuiCharts id="bubble-example" title="Height vs Weight, sized by Age">
+  <ScatterChart
+    width={600}
+    height={360}
+    dataset={people}
+    xAxis={[{ label: 'Height (cm)' }]}
+    yAxis={[{ label: 'Weight (kg)' }]}
+    zAxis={[{ sizeMap: { type: 'continuous', min: 18, max: 80, size: [4, 24] } }]}
+    series={[{ datasetKeys: { id: 'id', x: 'height', y: 'weight', sizeValue: 'age' } }]}
+  />
+</MaidrMuiCharts>
+```
 
 #### Pie / Doughnut
 

@@ -15,7 +15,7 @@ import { useMuiChartsAdapter } from './useMuiChartsAdapter';
  *   `stack` → stacked bars; `layout="horizontal"` → horizontal bars
  * - `<LineChart>` → line chart; `area` series → area chart; series sharing a
  *   `stack` → stacked area chart
- * - `<ScatterChart>` → scatter plot, one layer per series
+ * - `<ScatterChart>` → scatter plot, one layer whose points name their series
  * - `<PieChart>` → pie chart (a doughnut is the same component with an
  *   `innerRadius`)
  * - `<SparkLineChart>` → line or bar; `<Gauge>` → gauge; `<RadarChart>` →
