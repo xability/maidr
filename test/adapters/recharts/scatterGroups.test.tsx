@@ -207,6 +207,28 @@ describe('a recharts scatter of several series', () => {
     expect(rank(symbols.map(symbol => centre(symbol)[0]))).toEqual(rank(points.map(point => point.x)));
     expect(rank(symbols.map(symbol => centre(symbol)[1]))).toEqual(rank(points.map(point => -point.y)));
   });
+
+  it('is read and not outlined where the <Scatter>s are declared in another order than yKeys', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const [layer] = mount(
+      { id: 'swapped', chartType: 'scatter', xKey: 'depth', yKeys: ['bay', 'cape'], data: WIDE },
+      createElement(
+        ComposedChart,
+        { width: 400, height: 300, data: WIDE },
+        createElement(XAxis, { dataKey: 'depth', type: 'number' }),
+        createElement(YAxis, { type: 'number' }),
+        createElement(Scatter, { dataKey: 'cape', isAnimationActive: false }),
+        createElement(Scatter, { dataKey: 'bay', isAnimationActive: false }),
+      ),
+    );
+
+    // The n-th symbol would be the other series' point, so none is named.
+    expect(layer.selectors).toBeUndefined();
+    expect((layer.data as ScatterPoint[]).map(point => point.zGroup)).toEqual(['bay', 'bay', 'bay', 'cape', 'cape', 'cape']);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('yKeys'));
+    warn.mockRestore();
+  });
 });
 
 describe('a recharts scatter of one series', () => {

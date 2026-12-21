@@ -2371,7 +2371,21 @@ function joinScatterSeries(
   const points = layers.flatMap((layer, series) =>
     (layer.data as ScatterPoint[]).map(point => ({ ...point, zGroup: names[series] })));
   const everyRowDrawn = data.every(row => yKeys.every(yKey => isPlotted(row?.[yKey])));
-  const selector = everyRowDrawn
+  // The `<Scatter>`s the chart declares, where `<MaidrRecharts>` could read
+  // them: declared in another order than `yKeys`, the n-th symbol is another
+  // series' point, and the outline would sit on a point the reader was not
+  // told about. Such a chart is read and not outlined, and says why.
+  const declared = config.dotSeries;
+  const declaredInOrder = declared === undefined || declared.includes(null)
+    || (declared.length === yKeys.length && declared.every((key, series) => key === yKeys[series]));
+  if (!declaredInOrder && selectorOverride === undefined) {
+    console.warn(
+      `[maidr/recharts] The <Scatter> elements are declared as ${JSON.stringify(declared)} and yKeys is `
+      + `${JSON.stringify(yKeys)}, so the points are read without an outline. List yKeys in the order the `
+      + `<Scatter> elements are declared.`,
+    );
+  }
+  const selector = everyRowDrawn && (declaredInOrder || selectorOverride !== undefined)
     ? selectorOverride ?? getRechartsSelector('scatter', undefined, config.id, panelScope)
     : undefined;
   const { name: _name, selectors: _selectors, scatterGroups: _groups, ...first } = layers[0];

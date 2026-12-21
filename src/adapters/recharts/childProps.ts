@@ -281,6 +281,10 @@ const SERIES_COMPONENT: Partial<Record<RechartsChartType, { name: string; dotsBy
   stacked_area: { name: 'Area', dotsByDefault: false },
   normalized_area: { name: 'Area', dotsByDefault: false },
   radar: { name: 'Radar', dotsByDefault: false },
+  // Every `<Scatter>` draws its symbols. Read for the order the series are
+  // declared in, which is the order their symbols are in the page: a chart
+  // of several series is outlined only where that is the order of `yKeys`.
+  scatter: { name: 'Scatter', dotsByDefault: true },
 };
 
 /**

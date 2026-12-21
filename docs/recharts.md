@@ -534,7 +534,7 @@ Where each `<Scatter>` draws rows of its own, pass every row in `data`, a group'
 </MaidrRecharts>
 ```
 
-Either way highlighting pairs the symbols with the points by position: Recharts draws each `<Scatter>` in the order it is declared and its symbols in row order, and writes nothing on a symbol that says which series drew it. A chart of several `yKeys` in which some row has no value under one of them draws fewer symbols than it has points, and is read without a highlight. Two series under one name (the same entry twice in `fillKeys`) stay one layer each, as do the scatter layers of a composed chart (`layers`), which are drawn among bars and lines and named one by one.
+Either way highlighting pairs the symbols with the points by position: Recharts draws each `<Scatter>` in the order it is declared and its symbols in row order, and writes nothing on a symbol that says which series drew it. A chart of several `yKeys` in which some row has no value under one of them draws fewer symbols than it has points, and is read without a highlight. So is one whose `<Scatter>` elements carry their `dataKey` and are declared in another order than `yKeys`: `<MaidrRecharts>` reads that order off `children` and warns in the console. Two series under one name (the same entry twice in `fillKeys`) stay one layer each, as do the scatter layers of a composed chart (`layers`), which are drawn among bars and lines and named one by one.
 
 ##### Bubble chart
 
