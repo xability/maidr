@@ -1214,8 +1214,8 @@ axis can instead use `z: "Bay"` and `axes.z.label: "Team"`.
 
 The optional `scatterGroups.levels` orders both sounds and views.
 Unlisted names follow in first-seen order. A missing category has a
-localized name. The palette uses eight instrument families with three
-articulations, so larger legends reuse sounds. Each name is still readable.
+localized name. After eight groups, the palette reuses instrument families
+with different decay times. Each name is still readable.
 A layer with 2 to 256 observed categories offers a combined view and one
 per category. Larger legends retain one view so an ID column cannot create
 thousands of layers. Empty categories do not create views.
