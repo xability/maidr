@@ -26,6 +26,21 @@ export const MAX_BRAILLE_LINES = 20;
 // manual input.
 export const MAX_BRAILLE_SIZE = 160;
 
+/** How the third coordinate of a scatter point sounds. */
+export type ScatterDepthMode = 'spatial' | 'echo' | 'off';
+const DEFAULT_SCATTER_DEPTH_MODE: ScatterDepthMode = 'spatial';
+
+/**
+ * Keep the selected radio button and the sound in sync on older saved settings.
+ * @param value - A stored preference or a radio button value
+ * @returns The selected cue, falling back to the default for an unknown value
+ */
+export function normalizeScatterDepthMode(value: unknown): ScatterDepthMode {
+  return value === 'spatial' || value === 'echo' || value === 'off'
+    ? value
+    : DEFAULT_SCATTER_DEPTH_MODE;
+}
+
 /**
  * Upper bound on `general.echoCount`.
  *
@@ -232,9 +247,10 @@ export interface GeneralSettings {
    */
   language: LanguageSetting;
   volume: number;
+  scatterDepthMode: ScatterDepthMode;
   /**
-   * Maximum number of echoes for 3D charts. A point with z = zMax produces this
-   * many echoes; lower z values produce proportionally fewer. 0 disables echoes.
+   * Maximum number of echoes in counted echo mode. A saved count of zero
+   * keeps both depth cues silent, including for readers upgrading to room sound.
    */
   echoCount: number;
   /**
@@ -300,6 +316,7 @@ export const DEFAULT_SETTINGS: Settings = {
   general: {
     language: 'auto',
     volume: 50,
+    scatterDepthMode: DEFAULT_SCATTER_DEPTH_MODE,
     echoCount: DEFAULT_ECHO_COUNT,
     echoVolume: 50,
     echoDuration: DEFAULT_ECHO_DURATION,

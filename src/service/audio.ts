@@ -1,16 +1,18 @@
 import type { Disposable } from '@type/disposable';
 import type { Observer } from '@type/observable';
+import type { ScatterDepthMode } from '@type/settings';
 import type { AudioState, PlotState, PointerGuidanceState } from '@type/state';
 import type { MessageKey } from '@util/i18n';
 import type { AudioPaletteEntry } from './audioPalette';
 import type { NotificationService } from './notification';
 import type { SettingsService } from './settings';
 import { TraceType } from '@type/grammar';
-import { clampEchoCount, clampEchoDuration } from '@type/settings';
+import { clampEchoCount, clampEchoDuration, normalizeScatterDepthMode } from '@type/settings';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { AudioPaletteIndex, AudioPaletteService } from './audioPalette';
 import { resolvePointerGuidanceBeep } from './pointerGuidance';
+import { createScatterRoom, SCATTER_DIRECT_LOSS, scatterInstrument } from './scatterAudio';
 
 interface SpatialPosition {
   x: number;
@@ -86,6 +88,12 @@ const POINTER_GUIDANCE_VOLUME = 0.35;
 
 const DEFAULT_DURATION = 0.3;
 const DEFAULT_PALETTE_INDEX = AudioPaletteIndex.SINE_BASIC;
+// Keep ordinary chords together without building an arbitrarily large audio
+// graph on one keypress. After the initial burst, replenish a batch at a time
+// at the rate that the 300 ms envelopes finish.
+const SCATTER_BATCH_SIZE = 16;
+const SCATTER_VOICES = 128;
+const SCATTER_BATCH_MS = Math.ceil(DEFAULT_DURATION * 1000 * SCATTER_BATCH_SIZE / SCATTER_VOICES);
 
 enum AudioMode {
   OFF = 'off',
@@ -106,6 +114,7 @@ const AUDIO_MODE_MESSAGE_KEY: Record<AudioMode, MessageKey> = {
 
 enum AudioSettings {
   VOLUME = 'general.volume',
+  SCATTER_DEPTH_MODE = 'general.scatterDepthMode',
   ECHO_COUNT = 'general.echoCount',
   ECHO_VOLUME = 'general.echoVolume',
   ECHO_DURATION = 'general.echoDuration',
@@ -184,6 +193,9 @@ export class AudioService implements Observer<PlotState>, Disposable {
   private readonly pendingEchoTimeouts: Set<AudioId>;
 
   private volume: number;
+  private scatterDepthMode: ScatterDepthMode;
+  private scatterRoom: ConvolverNode | null = null;
+  private scatterDepthActive = false;
   private maxEchoCount: number;
   // Multiplier (0-1) applied to the main tone's volume for the Nth echo.
   // Each echo position lerps from 1.0 (original tone) to this value at i = maxEchoCount.
@@ -228,6 +240,7 @@ export class AudioService implements Observer<PlotState>, Disposable {
     this.chordChainId = null;
 
     this.volume = this.normalizeVolume(settings.get<number>(AudioSettings.VOLUME));
+    this.scatterDepthMode = normalizeScatterDepthMode(settings.get(AudioSettings.SCATTER_DEPTH_MODE));
     this.maxEchoCount = this.normalizeEchoCount(settings.get<number>(AudioSettings.ECHO_COUNT));
     this.echoVolume = this.normalizeEchoVolume(settings.get<number>(AudioSettings.ECHO_VOLUME));
     this.echoDuration = this.normalizeEchoDuration(settings.get<number>(AudioSettings.ECHO_DURATION));
@@ -237,8 +250,19 @@ export class AudioService implements Observer<PlotState>, Disposable {
       if (event.affectsSetting(AudioSettings.VOLUME)) {
         this.volume = this.normalizeVolume(event.get<number>(AudioSettings.VOLUME));
       }
+      if (event.affectsSetting(AudioSettings.SCATTER_DEPTH_MODE)) {
+        this.scatterDepthMode = normalizeScatterDepthMode(event.get(AudioSettings.SCATTER_DEPTH_MODE));
+        if (this.scatterDepthActive) {
+          this.cancelPendingEchoes();
+        }
+        this.disconnectScatterRoom();
+      }
       if (event.affectsSetting(AudioSettings.ECHO_COUNT)) {
         this.maxEchoCount = this.normalizeEchoCount(event.get<number>(AudioSettings.ECHO_COUNT));
+        if (this.maxEchoCount === 0) {
+          this.cancelPendingEchoes();
+          this.disconnectScatterRoom();
+        }
       }
       if (event.affectsSetting(AudioSettings.ECHO_VOLUME)) {
         this.echoVolume = this.normalizeEchoVolume(event.get<number>(AudioSettings.ECHO_VOLUME));
@@ -353,6 +377,7 @@ export class AudioService implements Observer<PlotState>, Disposable {
     // paces itself past those by reading echoTailDeadline.
     this.cancelPendingEchoes();
     this.cancelChordChain();
+    this.scatterDepthActive = !state.empty && state.type === 'trace' && !!state.audio?.scatterDepth;
 
     // Play audio only if turned on.
     if (this.mode === AudioMode.OFF) {
@@ -451,6 +476,8 @@ export class AudioService implements Observer<PlotState>, Disposable {
     }
 
     const audio = state.audio;
+    // A filtered scatter group keeps its place on the chart's full X scale.
+    const panning = audio.scatterPan ? { ...audio.panning, ...audio.scatterPan } : audio.panning;
 
     // A gap carries no magnitude to pitch. Interpolating it would hand the
     // oscillator a non-finite frequency, so sound it the way an out-of-bounds
@@ -462,7 +489,7 @@ export class AudioService implements Observer<PlotState>, Disposable {
     // but a non-finite magnitude from any trace is just as unplayable, and
     // this service has no business knowing which type sent it.
     if (typeof audio.freq.raw === 'number' && !Number.isFinite(audio.freq.raw)) {
-      this.playEmptyTone(audio.panning);
+      this.playEmptyTone(panning);
       return;
     }
 
@@ -475,10 +502,11 @@ export class AudioService implements Observer<PlotState>, Disposable {
       ? this.audioPalette.getPaletteEntry(groupIndex)
       : undefined;
 
+    const echoZ = !audio.scatterDepth || this.scatterDepthMode === 'echo' ? audio.zIntensity : undefined;
     if (audio.isContinuous) {
       this.playSmooth(
         audio.freq,
-        audio.panning,
+        panning,
         paletteEntry,
         audio.volumeMultiplier,
         audio.volumeScale,
@@ -486,94 +514,76 @@ export class AudioService implements Observer<PlotState>, Disposable {
     } else if (Array.isArray(audio.freq.raw)) {
       const values = audio.freq.raw as number[];
       if (values.length === 0) {
-        this.playZeroTone(audio.panning);
+        this.playZeroTone(panning);
         return;
       }
 
       // Per-tone stereo slots, parallel to freq.raw, when the chord spans
       // different x positions (a scatter ROW plays one note per point).
       // Falls back to the shared position for the common case.
-      const panAt = (i: number): number => audio.panX?.[i] ?? audio.panning.x;
-
-      // zIntensity is also per-tone (array) or shared (scalar). Drives the
-      // 3D echo cue downstream of each tone.
-      const zArray = Array.isArray(audio.zIntensity) ? audio.zIntensity : undefined;
-      const zScalar = typeof audio.zIntensity === 'number' ? audio.zIntensity : undefined;
+      const panAt = (i: number): number => audio.panX?.[i] ?? panning.x;
 
       let currentIndex = 0;
       const playRate = this.mode === AudioMode.SEPARATE ? 50 : 0;
-      const activeIds = new Array<AudioId>();
+      const spatial = audio.scatterDepth && this.scatterDepthMode === 'spatial' && this.maxEchoCount > 0;
+      const colored = audio.scatterTimbre !== undefined || spatial;
+      // Nested zero-delay timers are clamped by browsers. One per point
+      // spreads a 128-note chord over half a second. Leave arpeggios and
+      // counted echo trains on their original one-note schedules.
+      const batchSize = colored && !playRate && echoZ === undefined ? SCATTER_BATCH_SIZE : 1;
+      const voices = playRate ? Math.ceil(DEFAULT_DURATION * 1000 / playRate) : SCATTER_VOICES;
+      const scale = colored ? 1 / Math.sqrt(Math.min(values.length, voices)) : 1;
       const playNext = (): void => {
-        if (currentIndex < values.length) {
+        const end = Math.min(currentIndex + batchSize, values.length);
+        while (currentIndex < end) {
           const i = currentIndex++;
           const toneFreq = {
             min: audio.freq.min,
             max: audio.freq.max,
             raw: values[i],
           };
-          const tonePanning: Panning = {
-            x: panAt(i),
-            y: audio.panning.y,
-            rows: audio.panning.rows,
-            cols: audio.panning.cols,
-          };
-          this.playTone(toneFreq, tonePanning, paletteEntry);
-          this.scheduleEchoes(
-            toneFreq,
-            tonePanning,
-            paletteEntry,
-            zArray !== undefined ? zArray[i] : zScalar,
-          );
-          // Register the chain timer so stopAll()/dispose() can cancel a
-          // pending step; otherwise a queued tone fires against a closed
-          // AudioContext after disposal. Also held in chordChainId so a new
-          // navigation step can cancel a chord the user has already left.
-          const chainId = setTimeout(() => {
-            this.activeAudioIds.delete(chainId);
-            this.chordChainId = null;
-            // Sound may have been turned off since this step was queued. The
-            // echo timers make the same check for the same reason: OFF must
-            // silence what is already in flight, not just what comes next.
-            if (this.mode === AudioMode.OFF) {
-              return;
-            }
-            playNext();
-          }, playRate);
-          this.activeAudioIds.set(chainId, []);
-          this.chordChainId = chainId;
-          activeIds.push(chainId);
-        } else {
-          this.stop(activeIds);
+          this.playDataTone(audio, toneFreq, { ...panning, x: panAt(i) }, paletteEntry, i, scale);
         }
+        if (currentIndex >= values.length) {
+          return;
+        }
+        // A single pending step can be cancelled on navigation, mute or
+        // disposal, even when there are thousands of observations left.
+        const delay = batchSize > 1 && currentIndex >= SCATTER_VOICES ? SCATTER_BATCH_MS : playRate;
+        this.chordChainId = setTimeout(() => {
+          this.chordChainId = null;
+          if (this.mode !== AudioMode.OFF) {
+            playNext();
+          }
+        }, delay);
       };
 
       // Marked before the chord starts, not from inside the chain: the last
       // tone of a staggered chord schedules its echoes playRate * (n - 1) ms
       // from now, and autoplay reads this deadline on the current step.
-      this.markEchoTail(audio.zIntensity, Math.max(0, values.length - 1) * playRate);
+      this.markEchoTail(echoZ, Math.max(0, values.length - 1) * playRate);
       playNext();
     } else {
       const value = audio.freq.raw as number;
-      const zScalar = typeof audio.zIntensity === 'number' ? audio.zIntensity : undefined;
+      const zScalar = typeof echoZ === 'number' ? echoZ : undefined;
       if (value === 0 && (audio.zeroClick || AudioService.isZeroMagnitude(audio))) {
         // A trace can opt into a percussive click for exact zeros (e.g. the
         // candlestick delta layer, where zero means "on the reference line").
         if (audio.zeroClick) {
-          this.playClickTone(audio.panning);
+          this.playClickTone(panning);
         } else {
-          this.playZeroTone(audio.panning);
+          this.playZeroTone(panning);
         }
         // A zero-magnitude point still carries a z value; the echo train is the
         // only channel that conveys it, so it plays over the zero/click marker.
-        this.scheduleEchoes(audio.freq, audio.panning, paletteEntry, zScalar);
+        this.scheduleEchoes(audio.freq, panning, paletteEntry, zScalar);
         this.markEchoTail(zScalar);
       } else if (audio.glide) {
         // The glide already uses the full note duration to carry direction;
         // layering echoes on it would blur the sweep it exists to convey.
-        this.playGlideTone(audio.freq, audio.panning, audio.glide);
+        this.playGlideTone(audio.freq, panning, audio.glide);
       } else {
-        this.playTone(audio.freq, audio.panning, paletteEntry);
-        this.scheduleEchoes(audio.freq, audio.panning, paletteEntry, zScalar);
+        this.playDataTone(audio, audio.freq, panning, paletteEntry);
         this.markEchoTail(zScalar);
       }
     }
@@ -601,7 +611,9 @@ export class AudioService implements Observer<PlotState>, Disposable {
     if (!Number.isFinite(min) || !Number.isFinite(max)) {
       return true;
     }
-    if (audio.ordinal === true) {
+    // A scatter point on the axis has the same pitch and instrument in the
+    // group and when inspected, even if zero is the minimum of the scale.
+    if (audio.ordinal === true || audio.scatterDepth || audio.scatterTimbre !== undefined || audio.scatterPan) {
       return false;
     }
     return audio.positional !== true || Math.min(min, max) >= 0;
@@ -742,17 +754,42 @@ export class AudioService implements Observer<PlotState>, Disposable {
     return audioId;
   }
 
+  /** A single point or the corresponding note of a scatter chord. */
+  private playDataTone(
+    audio: AudioState,
+    freq: Frequency,
+    panning: Panning,
+    palette: AudioPaletteEntry | undefined,
+    i = 0,
+    scale = 1,
+  ): void {
+    const index = Array.isArray(audio.scatterTimbre) ? audio.scatterTimbre[i] : audio.scatterTimbre;
+    const instrument = index !== undefined && Number.isInteger(index) && index >= 0
+      ? scatterInstrument(index)
+      : palette;
+    const z = Array.isArray(audio.zIntensity) ? audio.zIntensity[i] : audio.zIntensity;
+    const mode = audio.scatterDepth ? this.scatterDepthMode : 'echo';
+    const depth = mode === 'spatial' && this.maxEchoCount > 0 && z !== undefined && Number.isFinite(z)
+      ? MathUtil.clamp(z, 0, 1)
+      : 0;
+    this.playTone(freq, panning, instrument, scale * (1 - SCATTER_DIRECT_LOSS * depth), 0, depth);
+    if (mode === 'echo') {
+      this.scheduleEchoes(freq, panning, instrument, z, scale);
+    }
+  }
+
   private playTone(
     freq: Frequency,
     panning: Panning,
     paletteEntry?: AudioPaletteEntry,
     volumeScale: number = 1,
     reverbAmount: number = 0,
+    depth = 0,
   ): AudioId {
     const frequency = MathUtil.interpolate(freq.raw as number, freq.min, freq.max, this.minFrequency, this.maxFrequency);
     const x = this.stereoSlotOf(panning);
     // Y-axis not used for stereo panning
-    return this.playOscillator(frequency, { x, y: 0 }, paletteEntry, volumeScale, reverbAmount);
+    return this.playOscillator(frequency, { x, y: 0 }, paletteEntry, volumeScale, reverbAmount, depth);
   }
 
   /**
@@ -766,10 +803,13 @@ export class AudioService implements Observer<PlotState>, Disposable {
     volume: number,
     startTime: number,
     duration: number,
+    depth = 0,
   ): number[] | null {
     if (paletteEntry?.timbreModulation) {
       const { attack, decay, sustain, release } = paletteEntry.timbreModulation;
-      const attackTime = duration * attack;
+      // Round the onset by up to 22 ms. The note ends at the same time,
+      // keeping the cue independent of pitch, pan and autoplay cadence.
+      const attackTime = duration * attack + 0.022 * depth;
       const decayTime = duration * decay;
       const releaseTime = duration * release;
       const sustainTime = duration - attackTime - decayTime - releaseTime;
@@ -808,6 +848,7 @@ export class AudioService implements Observer<PlotState>, Disposable {
     paletteEntry?: AudioPaletteEntry,
     volumeScale: number = 1,
     reverbAmount: number = 0,
+    depth = 0,
   ): AudioId {
     const duration = DEFAULT_DURATION;
     const startTime = this.audioContext.currentTime;
@@ -861,6 +902,7 @@ export class AudioService implements Observer<PlotState>, Disposable {
         oscillatorVolume,
         startTime,
         duration,
+        depth,
       );
 
       if (envelope !== null) {
@@ -890,7 +932,19 @@ export class AudioService implements Observer<PlotState>, Disposable {
     const tailLen = reverbActive ? MAX_ECHO_REVERB_TAIL * reverb : 0;
     let convolver: ConvolverNode | null = null;
     let wetGain: GainNode | null = null;
-    if (reverbActive) {
+    if (depth > 0) {
+      // One shared short room for the entire chord. Send each note after
+      // panning, with its own reflected/direct ratio.
+      if (!this.scatterRoom) {
+        this.scatterRoom = createScatterRoom(this.audioContext);
+        this.scatterRoom.connect(this.compressor);
+      }
+      wetGain = this.audioContext.createGain();
+      wetGain.gain.value = depth;
+      stereoPanner.connect(this.compressor);
+      stereoPanner.connect(wetGain);
+      wetGain.connect(this.scatterRoom);
+    } else if (reverbActive) {
       convolver = this.audioContext.createConvolver();
       convolver.buffer = this.getReverbIR();
 
@@ -933,7 +987,7 @@ export class AudioService implements Observer<PlotState>, Disposable {
       ? (duration + tailLen) * 1e3 + 50
       : duration * 1e3 * 2;
     const audioId = setTimeout(() => cleanUp(audioId), lifetimeMs);
-    this.activeAudioIds.set(audioId, oscillators);
+    this.activeAudioIds.set(audioId, depth > 0 && wetGain ? [...oscillators, stereoPanner, wetGain] : oscillators);
     return audioId;
   }
 
@@ -955,8 +1009,9 @@ export class AudioService implements Observer<PlotState>, Disposable {
     panning: Panning,
     paletteEntry: AudioPaletteEntry | undefined,
     zIntensity: number | undefined,
+    scale = 1,
   ): void {
-    if (zIntensity === undefined || this.maxEchoCount <= 0) {
+    if (zIntensity === undefined || !Number.isFinite(zIntensity) || this.maxEchoCount <= 0) {
       return;
     }
     // A suspended context reports currentTime === 0, so every echo would be
@@ -988,7 +1043,7 @@ export class AudioService implements Observer<PlotState>, Disposable {
         if (this.mode === AudioMode.OFF || this.audioContext.state !== 'running') {
           return;
         }
-        this.playTone(freq, panning, paletteEntry, volumeScale, reverbAmount);
+        this.playTone(freq, panning, paletteEntry, scale * volumeScale, reverbAmount);
       }, delayMs);
       this.pendingEchoTimeouts.add(timeoutId);
     }
@@ -1030,7 +1085,7 @@ export class AudioService implements Observer<PlotState>, Disposable {
 
     const zValues = Array.isArray(zIntensity) ? zIntensity : [zIntensity];
     const numEchoes = zValues.reduce((longest, z) => {
-      const clamped = MathUtil.clamp(z, 0, 1);
+      const clamped = Number.isFinite(z) ? MathUtil.clamp(z, 0, 1) : 0;
       return Math.max(longest, Math.round(clamped * this.maxEchoCount));
     }, 0);
 
@@ -1049,17 +1104,21 @@ export class AudioService implements Observer<PlotState>, Disposable {
     this.echoTailEndsAt = 0;
   }
 
+  private disconnectScatterRoom(): void {
+    this.scatterRoom?.disconnect();
+    this.scatterRoom = null;
+  }
+
   /**
    * Cancels the pending step of a chord that is still playing out.
    *
-   * A chord plays one tone per timer tick, so without this the chain keeps
+   * A chord plays a note or a batch per timer tick. Without this the chain keeps
    * sounding — and keeps queueing echoes — for a point the user has already
    * navigated away from.
    */
   private cancelChordChain(): void {
     if (this.chordChainId !== null) {
       clearTimeout(this.chordChainId);
-      this.activeAudioIds.delete(this.chordChainId);
       this.chordChainId = null;
     }
   }
@@ -1889,6 +1948,7 @@ export class AudioService implements Observer<PlotState>, Disposable {
       // over the "Sound is off" announcement.
       this.cancelChordChain();
       this.cancelPendingEchoes();
+      this.disconnectScatterRoom();
     }
 
     const mode
@@ -1965,6 +2025,7 @@ export class AudioService implements Observer<PlotState>, Disposable {
   private stopAll(): void {
     this.cancelPendingEchoes();
     this.cancelChordChain();
+    this.disconnectScatterRoom();
     this.activeAudioIds.forEach((node, audioId) => {
       clearTimeout(audioId);
       const nodes = Array.isArray(node) ? node : [node];

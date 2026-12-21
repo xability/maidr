@@ -94,3 +94,23 @@ test('jump within the list, recover at its edge and keep terse readings distinct
   await hear(page, 'ArrowRight', '3 of 4', 'Cedar');
   await hear(page, 'Escape', '4 points');
 });
+
+test('compare depth at a single position, then isolate each instrument at the same station', async ({ page }) => {
+  await page.goto('examples/scatter-depth.html');
+  await expect(page.locator('#reef')).toBeVisible();
+  await page.keyboard.press('Tab');
+  await hear(page, 'ArrowRight', 'Station is 1', 'Depth (m) is 1, 5, 9', 'Team is Bay');
+  await hear(page, 'Enter', 'Point 1 of 3', 'Depth (m) is 1', 'Temperature (°C) is 16');
+  await hear(page, 'ArrowRight', 'Point 2 of 3', 'Depth (m) is 5', 'Temperature (°C) is 16');
+  await hear(page, 'ArrowRight', 'Point 3 of 3', 'Depth (m) is 9', 'Temperature (°C) is 16');
+  await hear(page, 'Escape', 'Station is 1');
+  await hear(page, 'ArrowRight', 'Station is 2', 'Bay, Cape, Inlet');
+  await hear(page, 'PageUp', 'Layer 2 of 4', 'Bay', 'Station is 2', 'Temperature (°C) is 14');
+  await hear(page, 'PageUp', 'Layer 3 of 4', 'Cape', 'Station is 2', 'Temperature (°C) is 16');
+  await hear(page, 'PageUp', 'Layer 4 of 4', 'Inlet', 'Station is 2', 'Temperature (°C) is 18');
+  await hear(page, 'PageDown', 'Layer 3 of 4', 'Cape');
+  await hear(page, 'PageDown', 'Layer 2 of 4', 'Bay');
+  await hear(page, 'PageDown', 'Layer 1 of 4', 'All', 'Station is 2', 'Bay, Cape, Inlet');
+  await hear(page, 's', 'Sound is separate');
+  await hear(page, 'Space', 'Station is 2', 'Bay, Cape, Inlet');
+});

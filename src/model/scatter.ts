@@ -5,16 +5,20 @@ import type { GridNavigable, PointCloudAddressable, PointCloudHighlightable, Poi
 import type { AudioState, AxisType, BrailleState, DescriptionStat, DescriptionState, HighlightState, TextAside, TextState, TraceEmptyState, TraceState } from '@type/state';
 import type { MessageKey } from '@util/i18n';
 import type { Dimension, NearestPoint } from './abstract';
+import type { ScatterView } from './scatterGroups';
+import { TraceType } from '@type/grammar';
 import { defaultFormat, listSeparator, numberText } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { NAME_MATCHES } from '@util/navigation';
+import { SCATTER_INLINE_POINTS } from '@util/scatterGroup';
 import { selectorString } from '@util/selectors';
 import { Svg } from '@util/svg';
 import { watchViewport } from '@util/viewport';
 import { AbstractTrace, MAX_DESCRIPTION_TABLE_ROWS } from './abstract';
 import { extremumAt } from './extremaTarget';
 import { MovablePlane } from './movable';
+import { scatterCategory, scatterGroups } from './scatterGroups';
 
 /**
  * Represents scatter points grouped by X coordinate.
@@ -320,7 +324,8 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   private readonly maxZ: number;
 
   // Grid navigation state
-  private readonly gridCells: GridCell[][] | null;
+  private gridCells: GridCell[][] | null = null;
+  private buildDeferredGrid?: () => GridCell[][];
   private readonly numGridRows: number;
   private readonly numGridCols: number;
   private gridRow: number;
@@ -336,7 +341,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    * cell and allocated a row array per grid row on each arrow key -- ten
    * thousand cell reads and a hundred allocations on a 100 x 100 grid.
    *
-   * `gridCells` is readonly and its cells are filled once by
+   * Once allocated, the grid is filled once by
    * {@link buildGridCells}. The one thing that changes a count afterwards is
    * {@link dispose}, which empties them, and which clears this so a disposed
    * trace does not retain the matrix or report counts its cells no longer
@@ -416,20 +421,37 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   private readonly xPointIndices: number[][];
   private readonly yPointIndices: number[][];
   private readonly hasIntersectableStack: boolean;
+  /** The local order changes with navigation. Legend and source identity do not. */
+  private readonly categories?: readonly string[];
+  private readonly timbres?: readonly (number | undefined)[];
+  private readonly palette?: ReadonlyMap<string, number>;
+  private readonly localBySource?: ReadonlyMap<number, number>;
+  private readonly scaleSource?: ScatterTrace;
   private isInIntersectionMode: boolean;
   private intersectionStackIndex: number;
 
   /**
    * Creates a new scatter trace instance and organizes data by X and Y coordinates.
    * @param layer - The MAIDR layer containing scatter plot data
+   * @param view - Legend order, original point indices and common audio scales
    */
-  public constructor(layer: MaidrLayer) {
+  public constructor(layer: MaidrLayer, private readonly view: ScatterView | undefined = scatterGroups(layer)) {
     super(layer);
     this.mode = NavMode.COL;
 
     const data = layer.data as ScatterPoint[];
 
-    this.hasZ = data.some(p => typeof p.z === 'number');
+    this.hasZ = data.some(p => Number.isFinite(p.z));
+    if (view) {
+      this.scaleSource = view.source ?? view.scaleSource;
+      const palette = this.scaleSource?.palette ?? new Map(view.levels.map((category, i) => [category, i]));
+      this.palette = palette;
+      this.categories = data.map(scatterCategory);
+      this.timbres = this.categories.map(category => palette.get(category));
+      if (view.indices) {
+        this.localBySource = new Map(view.indices.map((id, i) => [id, i]));
+      }
+    }
 
     // Columns and rows are built from an order over the point *indices*
     // rather than over copies of the points, so the one ordering serves both
@@ -521,7 +543,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     this.maxY = MathUtil.safeMax(this.yValues);
 
     if (this.hasZ) {
-      const zValues = data.map(p => p.z).filter((v): v is number => typeof v === 'number');
+      const zValues = data.map(p => p.z).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
       this.minZ = MathUtil.safeMin(zValues);
       this.maxZ = MathUtil.safeMax(zValues);
     } else {
@@ -534,7 +556,11 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     // py-maidr release up to 1.24 emits for a scatter, which 4.0 had silently
     // stopped reading.
     const selector = selectorString(layer);
-    const allSvgClones = selector ? Svg.selectAllElements(selector) : [];
+    // A category page borrows just its marks from All. Querying its
+    // selector again would start at mark zero for every category.
+    const allSvgClones = view?.source
+      ? view.source.marksForView(view.indices ?? [])
+      : selector ? Svg.selectAllElements(selector) : [];
     this.svgClones = allSvgClones;
     // One mark per point: the n-th mark is the n-th point's. Every navigation
     // mode that outlines points pairs them by this.
@@ -567,11 +593,22 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     this.gridCol = 0;
     const gridConfig = this.resolveGridConfig(layer);
     if (gridConfig) {
-      const xSteps = this.computeGridSteps(gridConfig.xMin, gridConfig.xMax, gridConfig.xTickStep);
-      const ySteps = this.computeGridSteps(gridConfig.yMin, gridConfig.yMax, gridConfig.yTickStep);
-      this.numGridCols = xSteps.length;
-      this.numGridRows = ySteps.length;
-      this.gridCells = this.buildGridCells(data, xSteps, ySteps, allSvgClones);
+      const { xMin, xMax, xTickStep, yMin, yMax, yTickStep } = gridConfig;
+      this.numGridCols = Math.round((xMax - xMin) / xTickStep);
+      this.numGridRows = Math.round((yMax - yMin) / yTickStep);
+      const build = (): GridCell[][] => this.buildGridCells(
+        data,
+        this.computeGridSteps(xMin, xMax, xTickStep),
+        this.computeGridSteps(yMin, yMax, yTickStep),
+        allSvgClones,
+      );
+      // A fine grid can dwarf the points it holds. Allocate category grids
+      // only on entering them, never once per legend entry on chart load.
+      if (view) {
+        this.buildDeferredGrid = build;
+      } else {
+        this.gridCells = build();
+      }
     } else {
       this.gridCells = null;
       this.numGridRows = 0;
@@ -710,7 +747,10 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     // groupings alone: a clone whose coordinates could not be read is in
     // neither grouping, and left in the chart it accumulated on every
     // focus-out and live-data rebuild.
-    this.svgClones.forEach(el => Svg.isOwned(el) && el.remove());
+    if (!this.view?.source) {
+      this.svgClones.forEach(el => Svg.isOwned(el) && el.remove());
+    }
+    this.buildDeferredGrid = undefined;
     this.svgClones.length = 0;
     if (this.highlightXValues) {
       this.highlightXValues.length = 0;
@@ -756,24 +796,10 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   }
 
   /**
-   * Returns an empty object to avoid grouping scatter points by audio tone.
-   * @returns Empty object without groupIndex to maintain consistent audio feedback
+   * A stack can contain several categories. Its per-point palette travels
+   * in audio.scatterTimbre, never in a single row or column number.
    */
   protected override getAudioGroupIndex(): { groupIndex?: number } {
-    // Rationale for returning empty object instead of groupIndex:
-    //
-    // Scatterplots fundamentally differ from other plot types in their grouping semantics:
-    // - Bar/Line plots: groupIndex represents different series/categories with distinct audio tones
-    // - Heatmaps: groupIndex can represent different data dimensions
-    // - Scatterplots: Each point represents an individual observation, not a group
-    //
-    // Using groupIndex for scatterplots would cause different audio tones for what should be
-    // conceptually similar data points, potentially confusing users who expect consistent
-    // audio feedback when exploring point-by-point data.
-    //
-    // Future enhancement: When scatterplots support explicit multi-series data (e.g., different
-    // colors/shapes for distinct categories), this method should be updated to return the
-    // appropriate groupIndex for true categorical distinctions.
     return {};
   }
 
@@ -879,12 +905,13 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     if (!this.hasZ) {
       return undefined;
     }
-    const range = this.maxZ - this.minZ;
+    const { minZ, maxZ } = this.scaleSource ?? this;
+    const range = maxZ - minZ;
     if (range <= 0) {
       return zValues.map(() => 0);
     }
     return zValues.map(z =>
-      Number.isFinite(z) ? MathUtil.clamp((z - this.minZ) / range, 0, 1) : 0,
+      Number.isFinite(z) ? MathUtil.clamp((z - minZ) / range, 0, 1) : 0,
     );
   }
 
@@ -901,7 +928,47 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     return { x: this.cellPan.get(x) ?? 0, y: 0, rows: 1, cols: this.cellPan.size };
   }
 
+  private marksForView(indices: readonly number[]): SVGElement[] {
+    return this.svgClones.length === this.flatPoints.length
+      ? indices.map(i => this.svgClones[i])
+      : [];
+  }
+
   protected get audio(): AudioState {
+    const audio = this.localAudio();
+    if (this.hasZ && this.traceType === TraceType.SCATTER) {
+      audio.scatterDepth = true;
+    }
+    if (!this.timbres) {
+      return audio;
+    }
+
+    // The same indices pick the highlighted marks, spoken names and notes.
+    // Re-sorting labels on their own loses the pairing at coincident points.
+    const indices = this.localPointIndices;
+    audio.scatterTimbre = Array.isArray(audio.freq.raw)
+      ? indices.map(i => this.timbres?.[i])
+      : this.timbres[indices[0]];
+
+    // Keep pitch and stereo comparable when isolating one category. Position
+    // announcements and description statistics still refer to this view.
+    const scale = this.scaleSource ?? this;
+    const row = this.mode === NavMode.ROW && !this.isInPointMode && !this.isInGridMode;
+    if (this.scaleSource) {
+      audio.freq.min = row ? scale.minX : scale.minY;
+      audio.freq.max = row ? scale.maxX : scale.maxY;
+    }
+    if (indices.length && (this.scaleSource || this.isInGridMode)) {
+      const pan = (i: number): number => scale.xIndexOf(this.flatPoints[i].x);
+      audio.scatterPan = { x: pan(indices[0]), cols: scale.xValues.length };
+      if (Array.isArray(audio.freq.raw) && (row || this.isInGridMode)) {
+        audio.panX = indices.map(pan);
+      }
+    }
+    return audio;
+  }
+
+  private localAudio(): AudioState {
     if (this.isInCellMode()) {
       const point = this.flatPoints[this.pointList[this.cellPointIndex]];
       // Match the chord the reader just heard: a row sounds x, a column
@@ -1158,7 +1225,25 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     names: readonly (string | undefined)[],
   ): TextState {
     const asides = this.nameAside(names);
-    return asides === undefined ? state : { ...state, asides };
+    if (!this.categories) {
+      return asides ? { ...state, asides } : state;
+    }
+    const details = asides ?? [];
+    // In a short stack use the same order as the coordinates. A long stack
+    // gives details on Enter, without a second list of dozens of names.
+    if (names.length > 0 && names.length <= SCATTER_INLINE_POINTS) {
+      const categories = this.categories;
+      const values = this.localPointIndices.map(i => categories[i]);
+      if (values.length && (values.length > 1 || values[0] !== names[0])) {
+        details.push({
+          label: this.view?.label ?? t('model.nounGroup'),
+          value: values.every(value => value === values[0]) ? values[0] : values.join(listSeparator()),
+          // A layer switch already names the isolated category.
+          identifies: !this.scaleSource,
+        });
+      }
+    }
+    return details.length ? { ...state, asides: details } : state;
   }
 
   protected get text(): TextState {
@@ -1225,8 +1310,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
 
     if (this.isInPointMode) {
       const point = this.flatPoints[this.pointModeIndex];
-      // The echo train carries z as density; without this the number itself is
-      // unreachable in the one mode built for reading a single 3D point.
+      // Always expose the exact measurement alongside its auditory cue.
       return this.named({
         main: { label: this.xAxis, value: named(point.x, point.xLabel) },
         cross: { label: this.yAxis, value: named(point.y, point.yLabel) },
@@ -1346,7 +1430,14 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     // and a pair of dividing values in front of the counts would bury them.
     stats.push(...quadrants.slice(1));
 
-    if (this.gridCells) {
+    if (this.categories) {
+      stats.push({
+        label: t('model.statAxisCategories', { axis: this.view?.label ?? t('model.nounGroup') }),
+        value: ScatterTrace.listed([...new Set(this.categories)]),
+      });
+    }
+
+    if (this.supportsGridMode()) {
       stats.push({
         label: t('model.statGrid'),
         value: t('model.statGridValue', { rows: this.numGridRows, cols: this.numGridCols }),
@@ -1358,17 +1449,19 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       this.xAxis,
       this.yAxis,
       ...(this.hasZ ? [this.z] : []),
+      ...(this.categories ? [this.view?.label ?? t('model.nounGroup')] : []),
       ...(hasNames ? [t('model.asideName')] : []),
     ];
     // Named the same way the announcements are, so the table a reader exports
     // or reads cell by cell agrees with what navigation told them. A table
     // still showing slot indices after the cursor said "a" would be the same
     // defect one surface over.
-    const allRows: (string | number)[][] = this.xPoints.flatMap(xp =>
+    const allRows: (string | number)[][] = this.xPoints.flatMap((xp, column) =>
       xp.y.map((y, index) => [
         named(xp.x, xp.label),
         named(y, xp.yLabels[index]),
-        ...(this.hasZ ? [xp.z[index]] : []),
+        ...(this.hasZ ? [Number.isFinite(xp.z[index]) ? xp.z[index] : ''] : []),
+        ...(this.categories ? [this.categories[this.xPointIndices[column][index]]] : []),
         ...(hasNames ? [xp.names[index] ?? ''] : []),
       ]),
     );
@@ -1391,6 +1484,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       'x',
       'y',
       ...(this.hasZ ? ['z' as AxisType] : []),
+      ...(this.categories ? [undefined] : []),
       ...(hasNames ? [undefined] : []),
     ];
 
@@ -1718,6 +1812,11 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    * @returns Indices into `layer.data`, in no particular order.
    */
   public get highlightedPointIndices(): readonly number[] {
+    const source = this.view?.indices;
+    return source ? this.localPointIndices.map(i => source[i]) : this.localPointIndices;
+  }
+
+  private get localPointIndices(): readonly number[] {
     if (this.isInCellMode()) {
       return [this.pointList[this.cellPointIndex]];
     }
@@ -1774,7 +1873,8 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    *          not one this trace has
    */
   public positionOfDataIndex(index: number): { row: number; col: number } | null {
-    const point = this.flatPoints[index];
+    const local = this.localBySource ? this.localBySource.get(index) : index;
+    const point = local === undefined ? undefined : this.flatPoints[local];
     if (!point) {
       return null;
     }
@@ -2545,6 +2645,10 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    * @param enabled - Whether grid navigation is on
    */
   public setGridMode(enabled: boolean): void {
+    if (enabled && this.buildDeferredGrid) {
+      this.gridCells = this.buildDeferredGrid();
+      this.buildDeferredGrid = undefined;
+    }
     if (!this.gridCells) {
       this.isInGridMode = false;
       return;
@@ -2606,7 +2710,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   }
 
   public supportsGridMode(): boolean {
-    return this.gridCells !== null;
+    return this.gridCells !== null || !!this.buildDeferredGrid;
   }
 
   public isGridModeActive(): boolean {
@@ -2614,13 +2718,13 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   }
 
   public getGridDimensions(): { rows: number; cols: number } | null {
-    if (!this.gridCells)
+    if (!this.supportsGridMode())
       return null;
     return { rows: this.numGridRows, cols: this.numGridCols };
   }
 
   public getGridPosition(): { row: number; col: number } | null {
-    if (!this.gridCells)
+    if (!this.supportsGridMode())
       return null;
     // Return 1-indexed position for user display
     return { row: this.gridRow + 1, col: this.gridCol + 1 };

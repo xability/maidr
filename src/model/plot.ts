@@ -16,15 +16,19 @@ import type {
   SubplotSummary,
   TraceState,
 } from '@type/state';
+import type { ScatterGroups } from '@util/scatterGroup';
 import type { SubplotLayout } from '@util/subplotLayout';
 import type { Dimension } from './abstract';
 import { TraceType } from '@type/grammar';
 import { chartTypeLabel } from '@util/chartTypeLabel';
 import { chartWithText } from '@util/producerText';
+import { sameLegend, scatterGroups } from '@util/scatterGroup';
 import { Svg } from '@util/svg';
 import { AbstractPlot, DEFAULT_SUBPLOT_TITLE } from './abstract';
 import { TraceFactory } from './factory';
 import { MovableGrid } from './movable';
+import { ScatterTrace } from './scatter';
+import { categoryViews, wholeCloud } from './scatterGroups';
 
 /**
  * What a figure that names no title is called.
@@ -435,6 +439,10 @@ export class Subplot extends AbstractPlot<SubplotState> implements Movable, Obse
 
   public readonly traces: Trace[][];
   public readonly traceTypes: string[];
+  /** A keyboard reader can switch between a whole scatter and its groups. */
+  public readonly hasScatterGroups: boolean = false;
+  /** The producer's layer index for each keyboard layer, including category views. */
+  private readonly sourceLayerIndices: number[] = [];
   /**
    * Title of the subplot's first layer, used as the subplot title in
    * description summaries. Empty string when no layer title was provided.
@@ -485,7 +493,6 @@ export class Subplot extends AbstractPlot<SubplotState> implements Movable, Obse
     // `MovableGrid`, `getActiveTrace` all handle one), so degrading to it
     // costs the rest of the figure nothing. `Figure` warns about the cell.
     const layers = hasLayerArray(subplot) ? subplot.layers : [];
-    this.size = layers.length;
     this.primaryTitle = layers[0]?.title ?? '';
 
     // Every selector the first layer names, whatever its shape, for finding
@@ -498,22 +505,52 @@ export class Subplot extends AbstractPlot<SubplotState> implements Movable, Obse
       = layerTypes.includes(TraceType.VIOLIN_KDE)
         || layerTypes.includes(TraceType.VIOLIN_BOX);
 
-    // Each layer's type maps directly to a trace — no heuristic needed.
-    //
+    // Page Up and Down and the description tabs walk the same rows. Keep a
+    // scatter's category views beside the whole cloud, before the next layer.
     // Built one at a time so a layer the factory rejects does not strand
     // what the layers before it inserted: every trace clones its highlight
     // elements into the chart as it is constructed, and a subplot that never
     // finishes constructing is never disposed.
     const traces: Trace[][] = [];
+    let aggregate: { trace: ScatterTrace; legend: ScatterGroups } | undefined;
     try {
-      for (const layer of layers) {
-        traces.push([TraceFactory.create(layer)]);
+      for (const [index, layer] of layers.entries()) {
+        const groups = scatterGroups(layer);
+        // Some producers supply their own All and category layers. Match
+        // only a contiguous run with an explicit shared legend. These layers
+        // own their marks and indices, and share only the sound scales.
+        const authored = layer.scatterGroups?.views === false && groups !== undefined && groups.declared.length > 0;
+        if (authored && aggregate && sameLegend(groups, aggregate.legend)) {
+          this.hasScatterGroups = true;
+        } else {
+          aggregate = undefined;
+        }
+        const trace = groups
+          ? TraceFactory.create(wholeCloud(layer, groups), {
+              levels: aggregate?.legend.levels ?? groups.levels,
+              label: groups.label,
+              scaleSource: aggregate?.trace,
+            })
+          : TraceFactory.create(layer);
+        traces.push([trace]);
+        this.sourceLayerIndices.push(index);
+        if (groups && trace instanceof ScatterTrace) {
+          if (authored && groups.members.size > 1) {
+            aggregate = { trace, legend: groups };
+          }
+          for (const subset of categoryViews(layer, groups, trace)) {
+            this.hasScatterGroups = true;
+            traces.push([TraceFactory.create(subset.layer, subset.view)]);
+            this.sourceLayerIndices.push(index);
+          }
+        }
       }
     } catch (error) {
       traces.forEach(row => row.forEach(trace => trace.dispose()));
       throw error;
     }
     this.traces = traces;
+    this.size = traces.length;
     // Read the lightweight traceType accessor rather than trace.state, which
     // would eagerly compute full audio/braille/text/highlight state per trace
     // on every construction (including every live-data rebuild).
@@ -566,16 +603,20 @@ export class Subplot extends AbstractPlot<SubplotState> implements Movable, Obse
   }
 
   /**
-   * Index of the active layer within the subplot.
-   *
-   * Traces are constructed as one single-trace row per layer
-   * (`traces[layerIndex][0]`), so the active trace row IS the layer index.
-   * This accessor makes that invariant explicit for callers (e.g. the
-   * Controller's sliding-window cursor tracking) instead of having them
-   * depend on the internal layout.
+   * Index within the layers offered to the reader, including scatter views.
    */
   public get activeLayerIndex(): number {
     return this.row;
+  }
+
+  /** The original layer to which a live update or canvas highlight refers. */
+  public get activeSourceLayerIndex(): number {
+    return this.sourceLayerIndices[this.row] ?? this.row;
+  }
+
+  /** Whether this layer shows only a selection of the original observations. */
+  public get isCategoryView(): boolean {
+    return this.row > 0 && this.sourceLayerIndices[this.row - 1] === this.activeSourceLayerIndex;
   }
 
   /**

@@ -6,7 +6,7 @@ import type { Observer } from '@type/observable';
 import type { GeneralSettings, HoverMode, Settings } from '@type/settings';
 import type { Locale } from '@util/i18n';
 import { Emitter, Scope } from '@type/event';
-import { DEFAULT_SETTINGS } from '@type/settings';
+import { DEFAULT_SETTINGS, normalizeScatterDepthMode } from '@type/settings';
 import { normalizeBrailleDisplay } from '@util/braillePreset';
 import { deepMerge } from '@util/deepMerge';
 import { isLanguageSetting, resolveLocale, setLocale } from '@util/i18n';
@@ -230,6 +230,9 @@ export class SettingsService implements Disposable {
     if (!isLanguageSetting(this.currentSettings.general.language)) {
       this.currentSettings.general.language = DEFAULT_SETTINGS.general.language;
     }
+    this.currentSettings.general.scatterDepthMode = normalizeScatterDepthMode(
+      this.currentSettings.general.scatterDepthMode,
+    );
 
     this.authorHoverMode = readAuthorHoverMode(chartDefaults.hoverMode);
     const stored = this.currentSettings.general.hoverMode;

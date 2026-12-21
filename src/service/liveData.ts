@@ -933,9 +933,9 @@ export class LiveDataManager {
  *
  * Flat layers ignore the appended `row`: there it is an announce
  * coordinate (e.g. a candlestick OHLC section), not a series index.
- * `col` is never checked — it is the new point's position, not a focus
- * requirement; monitoring means hearing new points on the focused
- * layer/series wherever the user's cursor sits along it.
+ * For a filtered scatter, `col` identifies the new point in the original
+ * data, so it can be checked for membership in the active category.
+ * Monitoring follows that category wherever the cursor sits in it.
  *
  * @param figure - The figure whose focus state to check
  * @param appended - Location of the appended point
@@ -949,7 +949,13 @@ export function isAppendedPointFocused(
     return false;
   }
   const activeSubplot = figure.activeSubplot;
-  if (activeSubplot.activeLayerIndex !== appended.layerIndex) {
+  if (activeSubplot.activeSourceLayerIndex !== appended.layerIndex) {
+    return false;
+  }
+  // An update to the whole scatter may be outside the selected category.
+  // In that case the source index must not be read as a local column.
+  if (activeSubplot.isCategoryView && activeSubplot.activeTrace instanceof ScatterTrace
+    && activeSubplot.activeTrace.positionOfDataIndex(appended.col) === null) {
     return false;
   }
   // A subplot with no layers has no active trace, and therefore no series the

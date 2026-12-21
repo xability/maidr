@@ -1180,6 +1180,53 @@ The data property is defined as a list of objects where each object is a record 
 
 ```
 
+### Scatter depth and category views (`point`)
+
+Send a numeric `z` for a measured quantity. Its finite minimum and maximum
+in the whole layer define the near and far ends of the sound. Missing
+measurements contribute no reflections. A string `z` is a category, even
+when the string looks numeric. Use `zGroup` to carry a category separately
+from a numeric `z`. If both contain strings, `zGroup` takes precedence.
+
+```json
+{
+  "id": "surveys",
+  "type": "point",
+  "axes": {
+    "x": { "label": "Station" },
+    "y": { "label": "Temperature (°C)" },
+    "z": { "label": "Depth (m)" }
+  },
+  "scatterGroups": { "label": "Team", "levels": ["Bay", "Cape", "Inlet"] },
+  "data": [
+    { "x": 1, "y": 16, "z": 1, "zGroup": "Bay" },
+    { "x": 1, "y": 16, "z": 9, "zGroup": "Cape" },
+    { "x": 2, "y": 14, "z": 5, "zGroup": "Inlet" }
+  ]
+}
+```
+
+Supply legend names and original numeric measurements. A rendered colour,
+marker radius or opacity alone cannot recover the data that produced it.
+For example, `colour = species, size = weight` maps species to `zGroup`
+and weight to `z`. A constant style adds neither. A single categorical
+axis can instead use `z: "Bay"` and `axes.z.label: "Team"`.
+
+The optional `scatterGroups.levels` orders both sounds and views.
+Unlisted names follow in first-seen order. A missing category has a
+localized name. After eight groups, the palette reuses instrument families
+with different decay times. Each name is still readable.
+A layer with 2 to 256 observed categories offers a combined view and one
+per category. Larger legends retain one view so an ID column cannot create
+thousands of layers. Empty categories do not create views.
+
+Generated views reuse the source layer's marks. Pass one selector per
+original layer as usual. A highlight callback always receives indices into
+the original data. A producer that already supplies the combined layer and
+individual layers can set `scatterGroups.views` to `false` on all of them.
+Place those layers together, combined first, with the same label and ordered
+levels. Each authored layer has its own selectors and data indices.
+
 ### Volcano and Manhattan plots (`volcano`, `manhattan`) [experimental]
 
 Scatter plots read through a significance threshold. A volcano puts effect

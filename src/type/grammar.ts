@@ -1666,7 +1666,14 @@ export interface RocPoint extends LinePoint {
 export interface ScatterPoint {
   x: number;
   y: number;
-  z?: number;
+  /** A numeric measurement conveys depth. A string is a category, even "1". */
+  z?: number | string;
+  /**
+   * A category independent of numeric depth, such as the species of a
+   * bubble whose size is a measurement. Use the legend text, never its
+   * rendered colour. Takes precedence over a string z when both are given.
+   */
+  zGroup?: string;
   /**
    * What the point *is* -- a country, a gene, a node of a tree.
    *
@@ -2425,6 +2432,16 @@ export interface MaidrLayer {
     x?: AxisConfig;
     y?: AxisConfig;
     z?: AxisConfig;
+  };
+  /**
+   * Optional scatter legend. By default a categorical scatter offers the
+   * whole cloud and a view per category. A producer already emitting those
+   * layers can set views to false and share the same ordered levels.
+   */
+  scatterGroups?: {
+    label?: string;
+    levels?: string[];
+    views?: boolean;
   };
   /** Display configuration for a forest plot layer. */
   forestOptions?: ForestOptions;

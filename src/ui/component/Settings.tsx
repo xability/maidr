@@ -53,6 +53,7 @@ import {
   MAX_ECHO_COUNT,
   MAX_FREQUENCY_HZ,
   MIN_FREQUENCY_HZ,
+  normalizeScatterDepthMode,
 } from '@type/settings';
 import ShortcutSettings from '@ui/component/ShortcutSettings';
 import { visuallyHidden } from '@ui/visuallyHidden';
@@ -627,6 +628,7 @@ const Settings: React.FC = () => {
   // the page is loaded, and a toggle it could not act on would only mislead.
   const [agentToolsSupported] = useState(() => viewModel.supportsAgentTools);
   const agentToolsHintId = `${id}-agent-tools-hint`;
+  const scatterDepthHintId = `${id}-scatter-depth-hint`;
   const titleId = `${id}-title`;
   const copyStatusId = `${id}-copy-status`;
   const tactileLabelId = `${id}-tactile-label`;
@@ -1349,6 +1351,43 @@ const Settings: React.FC = () => {
           </Grid>
           <Grid size={12}>
             <SettingRow
+              label={t('settings.scatterDepth')}
+              labelId={`${id}-scatter-depth-label`}
+              alignLabel="flex-start"
+              input={(
+                <FormControl>
+                  <RadioGroup
+                    aria-labelledby={`${id}-scatter-depth-label`}
+                    aria-describedby={scatterDepthHintId}
+                    value={generalSettings.scatterDepthMode}
+                    onChange={e =>
+                      handleGeneralChange('scatterDepthMode', normalizeScatterDepthMode(e.target.value))}
+                  >
+                    <FormControlLabel
+                      value="spatial"
+                      control={<Radio size="small" />}
+                      label={t('settings.scatterDepthSpatial')}
+                    />
+                    <FormControlLabel
+                      value="echo"
+                      control={<Radio size="small" />}
+                      label={t('settings.scatterDepthEcho')}
+                    />
+                    <FormControlLabel
+                      value="off"
+                      control={<Radio size="small" />}
+                      label={t('settings.scatterDepthOff')}
+                    />
+                  </RadioGroup>
+                  <Typography id={scatterDepthHintId} variant="caption" sx={{ color: 'text.secondary' }}>
+                    {t('settings.scatterDepthHint')}
+                  </Typography>
+                </FormControl>
+              )}
+            />
+          </Grid>
+          <Grid size={12}>
+            <SettingRow
               label={t('settings.echoCount')}
               labelId={`${id}-echo-count-label`}
               input={(
@@ -1367,6 +1406,7 @@ const Settings: React.FC = () => {
                           'max': MAX_ECHO_COUNT,
                           'step': 1,
                           'aria-labelledby': `${id}-echo-count-label`,
+                          'aria-describedby': scatterDepthHintId,
                         },
                       },
                     }}

@@ -267,6 +267,36 @@ The rotor offers other ways to browse the same data.
   step through the current row or column with Left and Right. Use the rotor
   again to switch modes.
 
+#### Hearing depth and categories
+
+In a column, listen for x from left to right and y from low to high.
+A numeric third value adds distance. The smallest value sounds close.
+Larger values have a softer onset and more room reflections. A constant
+third value gives no contrast. The exact value is still available with
+**Space** on an individual point.
+
+A categorical third value gives each group an instrument. With both a
+category and a measurement, a point can have an instrument and a distance
+at the same time. For example, colour might tell you which team made a
+measurement and circle size might tell you the depth of the water.
+
+- Start with **All groups**. Press **Page Up** to visit individual
+  categories in legend order. **Page Down** steps back toward All.
+  The same position and measurement keep their sound across layers.
+- If several points are hard to separate, press **S** to switch from
+  a chord to staggered notes and **Space** to listen again. The next
+  two presses of **S** silence the sound and return to the chord.
+  Use **Enter** to inspect overlapping observations one at a time.
+- Open **Settings** with **Control + ,** or **Command + ,**. Under
+  **Audio**, choose **Scatter Plot Depth**. Room sound is the default.
+  Choose counted echoes for the original repeated tones, or turn depth
+  off to keep only pitch, stereo and any group instruments. Setting
+  **3D Echo Count** to zero also disables both depth cues.
+
+In the [reef example](../examples/scatter-depth.html), press **Right**,
+**Enter**, **Right**, **Right**. Notice how the same pitch sounds at three
+depths. **Escape** then **Right** reaches three different teams.
+
 ### Hearing and Reading
 
 | Function                                  | Key (Windows)               | Key (Mac)                   |

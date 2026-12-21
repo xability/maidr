@@ -11,6 +11,7 @@ import { t } from '@util/i18n';
 import { currentInstructionId, describeWithInstruction, groupCountKey, initialInstructionId, withKeyboardHelp } from '@util/instruction';
 import { formatPlotType, resolveOrientation } from '@util/orientation';
 import { plotTypeLabel } from '@util/plotTypeLabel';
+import { scatterNavigation, withScatterGroupHint } from '@util/scatterGroup';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from './state/hook/useLocale';
 import { useMaidrController } from './state/hook/useMaidrController';
@@ -55,7 +56,7 @@ export interface MaidrProps {
  * created on focus-in, {@link DisplayService} describes the chart with the
  * authoritative instructions instead, for wherever the reader is.
  */
-function getInitialInstruction(data: MaidrData): string {
+function getInitialInstruction(data: MaidrData, layerCount: number): string {
   const subplots = data.subplots;
   const subplotCount = subplots.flat().length;
   // Every sentence below is rendered from the same message keys
@@ -76,7 +77,6 @@ function getInitialInstruction(data: MaidrData): string {
 
   // Single subplot — describe the first layer's trace type.
   const firstSubplot = subplots[0]?.[0];
-  const layerCount = firstSubplot?.layers.length ?? 0;
   const firstLayer = firstSubplot?.layers[0];
   const traceType = firstLayer?.type;
 
@@ -157,17 +157,18 @@ function getInitialInstruction(data: MaidrData): string {
  * count, as no one panel names it.
  *
  * @param data - The chart's MAIDR data
+ * @param layerCount - The number of layers accessible with Page Up and Down
  * @returns The name, e.g. `Tips by day, Bar Chart`
  */
-function getChartName(data: MaidrData): string {
+function getChartName(data: MaidrData, layerCount: number): string {
   const subplots = data.subplots.flat();
   const layers = subplots.length === 1 ? (subplots[0]?.layers ?? []) : [];
 
   let type: string;
   if (subplots.length > 1) {
     type = t('model.chartNameFigure', { size: subplots.length });
-  } else if (layers.length > 1) {
-    type = t('model.chartNameLayers', { size: layers.length });
+  } else if (layerCount > 1) {
+    type = t('model.chartNameLayers', { size: layerCount });
   } else {
     const traceType = layers[0]?.type;
     type = traceType === undefined
@@ -350,8 +351,21 @@ export function Maidr({ data, children }: MaidrProps): JSX.Element {
   // dependency because both are built from translated messages: it advances
   // on a language change and when the language's pack arrives, which leaves
   // `locale` itself unchanged.
-  const chartName = useMemo(() => getChartName(data), [data, revision]);
-  const initialInstruction = useMemo(() => getInitialInstruction(data), [data, revision]);
+  const { layerCount, hasScatterGroups } = useMemo(() => {
+    const panels = data.subplots.flat();
+    if (panels.length === 1) {
+      return scatterNavigation(panels[0]?.layers ?? []);
+    }
+    return {
+      layerCount: 0,
+      hasScatterGroups: panels.some(panel => scatterNavigation(panel?.layers ?? []).hasScatterGroups),
+    };
+  }, [data, revision]);
+  const chartName = useMemo(() => getChartName(data, layerCount), [data, layerCount, revision]);
+  const initialInstruction = useMemo(
+    () => withScatterGroupHint(getInitialInstruction(data, layerCount), hasScatterGroups),
+    [data, layerCount, hasScatterGroups, revision],
+  );
   const initialDescription = useMemo(
     () => withKeyboardHelp(initialInstruction),
     [initialInstruction, revision],
