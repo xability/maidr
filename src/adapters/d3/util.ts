@@ -341,8 +341,9 @@ function normalizeAxis(
  * `{ x?: AxisConfig, y?: AxisConfig, z?: AxisConfig }`.
  *
  * Accepts the D3 adapter's user-friendly input (string labels or full
- * {@link AxisConfig} objects) and maps the D3-specific `fill` axis to the
- * canonical `z` axis used internally.
+ * {@link AxisConfig} objects) and maps the D3-specific `fill` axis, or the
+ * `z` a scatter names its third measurement by, to the canonical `z` axis
+ * used internally.
  *
  * @param axes - D3 adapter axis configuration.
  * @param format - Optional shared format applied to axes without own `format`.
@@ -358,7 +359,7 @@ export function buildAxes(
   const result: NonNullable<MaidrLayer['axes']> = {};
   const x = normalizeAxis(axes.x, format);
   const y = normalizeAxis(axes.y, format);
-  const z = normalizeAxis(axes.fill, format);
+  const z = normalizeAxis(axes.z ?? axes.fill, format);
 
   if (x)
     result.x = x;

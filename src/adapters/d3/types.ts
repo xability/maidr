@@ -72,6 +72,12 @@ export interface D3BinderConfig {
     y?: D3AxisInput;
     /** Fill/color axis for heatmaps and segmented bars. Maps to `z` internally. */
     fill?: D3AxisInput;
+    /**
+     * The same axis under its schema name, for a chart whose third quantity is
+     * not a fill: the measurement a bubble's size is drawn from. Takes
+     * precedence over `fill` when both are given.
+     */
+    z?: D3AxisInput;
   };
   /**
    * Optional formatting configuration applied to axes that do not specify
@@ -255,7 +261,39 @@ export interface D3ScatterConfig extends D3BinderConfig {
   x?: DataAccessor<number | Date>;
   /** Accessor for the y-axis value. @default 'y' */
   y?: DataAccessor<number | Date>;
+  /**
+   * Accessor for a measured third quantity: the value a bubble's radius or a
+   * point's shade was drawn from. Name it with `axes.z`.
+   *
+   * Pass the measurement itself, never the radius or the colour it was drawn
+   * as, which cannot be read back into it. A point whose value is missing or
+   * not a finite number carries none. There is no default: a datum's `z` or
+   * `r` is not read unless this names it.
+   */
+  z?: DataAccessor<number | null | undefined>;
+  /**
+   * Accessor for the category a point belongs to: the series its colour or
+   * symbol stands for, as the legend writes it. MAIDR then reads the scatter
+   * as the whole cloud and as each category in turn, on the same marks, and
+   * gives each category its own sound.
+   *
+   * Pass the legend's text, never the colour. A point with no category is
+   * read under a name MAIDR gives the unnamed ones, and a scatter whose
+   * points all share one category is read as if this were not set. There is
+   * no default.
+   */
+  zGroup?: DataAccessor<string | null | undefined>;
+  /**
+   * How the categories {@link D3ScatterConfig.zGroup} reads are presented:
+   * `label` is what the legend is titled ("Species"), `levels` the categories
+   * in the order the legend lists them. Without `levels` they come in the
+   * order the points first name them.
+   */
+  scatterGroups?: { label?: string; levels?: string[] };
 }
+
+/** What only a plain scatter reads: its third measurement and its categories. */
+type ScatterDepthKeys = 'z' | 'zGroup' | 'scatterGroups';
 
 /**
  * Trace types that share the scatter extraction: one x and one y per point.
@@ -276,6 +314,8 @@ export type ScatterMarkTraceType
  *
  * Extends {@link D3ScatterConfig} because the marks are the same: one element
  * per point, with `x` the genomic position and `y` the transformed p-value.
+ * It leaves out the scatter's `z`, `zGroup` and `scatterGroups`: a threshold
+ * plot's regions are its own `group`, and MAIDR reads them by the threshold.
  * What it adds is the part of the chart a sighted reader takes from the labels
  * and the colours — which SNP a point is, which chromosome it sits on, and
  * where the significance line was drawn.
@@ -293,7 +333,7 @@ export type ScatterMarkTraceType
  * });
  * ```
  */
-export interface D3ManhattanConfig extends D3ScatterConfig {
+export interface D3ManhattanConfig extends Omit<D3ScatterConfig, ScatterDepthKeys> {
   /**
    * Accessor for what each point *is* — a SNP id, a probe, a marker.
    * @default 'label', falling back to `snp`, `id`, `name`, `gene`, or `probe`.

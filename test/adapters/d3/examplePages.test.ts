@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 
-import type { ChoroplethPoint, HistogramPoint, Maidr, MaidrLayer } from '@type/grammar';
+import type { ChoroplethPoint, HistogramPoint, Maidr, MaidrLayer, ScatterPoint } from '@type/grammar';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import * as maidrD3 from '@adapters/d3';
@@ -90,6 +90,27 @@ afterEach(() => {
 });
 
 describe('the d3 example pages', () => {
+  it('bind the grouped bubble chart to the species its legend names and the weights it sizes by', () => {
+    const spec = runPage('d3-bindscatter-groups.html');
+
+    const layer = onlyLayer(spec);
+    const points = layer.data as ScatterPoint[];
+    const dots = [...document.querySelectorAll('circle.dot')];
+    const legend = drawnTexts().filter(text => ['Wren', 'Jay', 'Crow'].includes(text));
+    // The legend as drawn, and each point in the group its dot is coloured for.
+    expect(layer.scatterGroups).toEqual({ label: 'Species', levels: legend });
+    expect(drawnTexts()).toContain('Species');
+    expect(points).toHaveLength(dots.length);
+    const colours: Record<string, string> = { '#0966b0': 'Wren', '#b24600': 'Jay', '#05775f': 'Crow' };
+    expect(points.map(point => point.zGroup)).toEqual(dots.map(dot => colours[dot.getAttribute('fill') ?? '']));
+    // The weights, of which the largest is drawn at the largest radius.
+    expect(layer.axes?.z).toEqual({ label: 'Weight (g)' });
+    const heaviest = points.reduce((a, b) => (Number(b.z) > Number(a.z) ? b : a));
+    const widest = dots.reduce((a, b) => (Number(b.getAttribute('r')) > Number(a.getAttribute('r')) ? b : a));
+    expect(points.indexOf(heaviest)).toBe(dots.indexOf(widest));
+    expect(heaviest.z).toBe(345);
+  });
+
   it('bind the stacked bar chart under the title they draw', () => {
     const spec = runPage('d3-bindstacked.html');
 
