@@ -467,7 +467,7 @@ function convertMark(
       // uses to say it is a histogram.
       return context.markTypes.dot === TraceType.HEXBIN
         ? convertHexbin(facet, context)
-        : convertDot(facet, context);
+        : convertDot(facet, context, dotCentre, true);
     // A tick is a dot drawn as a stroke rather than a symbol -- one mark per
     // observation either way, and the same reading once its centre is found
     // (#1069).
@@ -1879,6 +1879,9 @@ function convertDot(
   facet: MarkFacet,
   context: ConversionContext,
   centreOf: (element: Element) => { x: number; y: number } | null = dotCentre,
+  // Only a `dot` is sized by an `r` channel and listed in a colour legend by
+  // its own symbol; a tick's or a text's colour is not read.
+  readsDepth = false,
 ): ConvertedMark | null {
   const { scales } = context;
 
@@ -1902,6 +1905,13 @@ function convertDot(
     if (points.length === 0)
       return null;
 
+    const groups = readsDepth ? readDotGroups(points, elements, scales.color) : undefined;
+    const measured = readsDepth && readDotSizes(points, elements, scales.r);
+    // The radius has no axis for Plot to draw a label on, so the scale's own
+    // is the chart's name for it, unless the caller gave the z axis one.
+    const axes = axisConfig(context);
+    const sizeLabel = measured && context.axes.z === undefined ? scales.r?.label : undefined;
+
     const token = `L${context.layerCount++}`;
     return {
       legend: [],
@@ -1909,7 +1919,8 @@ function convertDot(
         id: token,
         type: TraceType.SCATTER,
         selectors: stampLayer(elements, context.containerId, token),
-        axes: axisConfig(context),
+        axes: typeof sizeLabel === 'string' && sizeLabel !== '' ? { ...axes, z: { label: sizeLabel } } : axes,
+        ...(groups ? { scatterGroups: groups } : {}),
         data: points,
       },
     };
@@ -1932,6 +1943,99 @@ function convertDot(
     return null;
 
   return buildBarLayer(data, context, orientation, TraceType.DOT);
+}
+
+/**
+ * Gives each point of a scatter the group its dot is coloured for, as
+ * `zGroup`, and returns the legend the groups are listed in.
+ *
+ * A `fill` or `stroke` channel on an ordinal colour scale draws every dot of
+ * a category in that category's colour, and the scale is the legend: its
+ * domain lists the names in order, and its range pairs each with a colour.
+ * A dot's colour is looked up there, never interpreted, so a name is read
+ * only where the lookup has one answer. MAIDR then reads the one layer as the
+ * whole cloud and as each group in turn, on the layer's own marks.
+ *
+ * Nothing is read from a continuous colour scale, whose shades do not invert
+ * to the values they were drawn for (see the guide's "What is not supported
+ * yet"); from a scale that draws two categories in one colour, as Plot's ten
+ * colour scheme does from the eleventh on; or from a colour set on the mark
+ * as a whole, which Plot writes on the group and which styles every dot
+ * alike. Dots of fewer than two groups are the whole cloud.
+ *
+ * @param points   - The scatter's points, given their `zGroup` here.
+ * @param elements - The dot each point was read from, in the same order.
+ * @param scale    - The plot's colour scale.
+ * @returns The legend, or `undefined` when the colour does not group the dots.
+ */
+function readDotGroups(
+  points: ScatterPoint[],
+  elements: Element[],
+  scale: PlotScale | undefined,
+): MaidrLayer['scatterGroups'] | undefined {
+  const apply = scale?.apply;
+  if (!scale || typeof apply !== 'function' || isContinuous(scale))
+    return undefined;
+  const colours = scale.domain.map(value => String(apply(value)).trim().toLowerCase().replace(/\s+/g, ''));
+  if (new Set(colours).size !== colours.length)
+    return undefined;
+
+  // The dot's own attribute only: a channel is written on each element.
+  const names = elements.map((element) => {
+    const name = valueAtColor(scale, element.getAttribute('fill') ?? element.getAttribute('stroke'));
+    return name === null ? undefined : String(name);
+  });
+  const seen = new Set(names.filter(name => name !== undefined));
+  if (seen.size < 2)
+    return undefined;
+
+  points.forEach((point, index) => {
+    const name = names[index];
+    if (name !== undefined)
+      point.zGroup = name;
+  });
+  // Written as `valueAtColor` writes the names it returned.
+  const levels = [...new Set(scale.domain.map(value => (value instanceof Date ? value.toISOString() : String(value))))]
+    .filter(name => seen.has(name));
+  return {
+    ...(typeof scale.label === 'string' && scale.label !== '' ? { label: scale.label } : {}),
+    levels,
+  };
+}
+
+/**
+ * Gives each point of a bubble chart the measurement its dot is sized for,
+ * as a numeric `z`.
+ *
+ * An `r` channel draws each circle with a radius the `r` scale computed from
+ * a value, and Plot has that scale only when a channel asked for one: a
+ * radius set on the mark as a whole (`r: 5`) is styling and leaves none. The
+ * radius is run back through the scale, as a position is through its own, so
+ * what is read is the value and not the pixels. A symbol other than a circle
+ * is a path with no radius written on it, and is left unmeasured.
+ *
+ * @param points   - The scatter's points, given their `z` here.
+ * @param elements - The dot each point was read from, in the same order.
+ * @param scale    - The plot's `r` scale.
+ * @returns Whether any point was given a measurement.
+ */
+function readDotSizes(
+  points: ScatterPoint[],
+  elements: Element[],
+  scale: PlotScale | undefined,
+): boolean {
+  if (!scale || !isContinuous(scale))
+    return false;
+  let measured = false;
+  elements.forEach((element, index) => {
+    const radius = element.tagName.toLowerCase() === 'circle' ? attributeNumber(element, 'r') : null;
+    const value = radius === null ? null : toNumber(valueAtPixel(scale, radius));
+    if (value !== null) {
+      points[index].z = value;
+      measured = true;
+    }
+  });
+  return measured;
 }
 
 /**
