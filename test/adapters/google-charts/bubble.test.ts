@@ -8,9 +8,10 @@
  * ones MAIDR can read have homes already: the ID is
  * {@link ScatterPoint.label}, which `ScatterTrace` announces as the point's
  * name, and the size is {@link ScatterPoint.z}, which `zIntensityFor()`
- * sonifies. The series column is left out on purpose — `group` belongs to
- * `VolcanoPoint` and only `VolcanoTrace` reads it, so emitting one would put
- * a field in the payload no reader is told about.
+ * sonifies. The series column is the bubble's category, and travels as
+ * {@link ScatterPoint.zGroup} beside the size, with the legend's order on the
+ * layer -- `ScatterTrace` makes the combined view and the view per category
+ * from that.
  */
 import type {
   GoogleBoundingBox,
@@ -18,7 +19,7 @@ import type {
   GoogleChartType,
   GoogleDataTable,
 } from '@adapters/google-charts/types';
-import type { ScatterPoint } from '@type/grammar';
+import type { MaidrLayer, ScatterPoint } from '@type/grammar';
 import { createMaidrFromGoogleChart } from '@adapters/google-charts/converters';
 import { describe, expect, it } from '@jest/globals';
 import { TraceType } from '@type/grammar';
@@ -101,6 +102,7 @@ function build(dt: GoogleDataTable, rows = dt.getNumberOfRows()): {
   data: ScatterPoint[];
   axes: Record<string, { label?: string }>;
   selectors: unknown;
+  scatterGroups: MaidrLayer['scatterGroups'];
 } {
   const maidr = createMaidrFromGoogleChart(
     chartDrawing(rows),
@@ -114,6 +116,7 @@ function build(dt: GoogleDataTable, rows = dt.getNumberOfRows()): {
     data: layer.data as ScatterPoint[],
     axes: layer.axes as Record<string, { label?: string }>,
     selectors: layer.selectors,
+    scatterGroups: layer.scatterGroups,
   };
 }
 
@@ -153,12 +156,52 @@ describe('google charts bubble chart', () => {
     expect(axes.z.label).toBe('Population');
   });
 
-  it('does not put the series column in the payload', () => {
-    // `group` is `VolcanoPoint`'s and only `VolcanoTrace` reads it. A field
-    // no reader is told about is not coverage.
-    for (const point of build(fullTable()).data) {
+  it('names each bubble\'s category from the series column, beside its size', () => {
+    const { data } = build(fullTable());
+
+    expect(data.map(p => p.zGroup)).toEqual(['North America', 'Europe', 'Europe', 'Middle East']);
+    // The size is still the measurement; the category does not displace it.
+    expect(data.map(p => typeof p.z)).toEqual(['number', 'number', 'number', 'number']);
+    // `group` is `VolcanoPoint`'s and only `VolcanoTrace` reads it.
+    for (const point of data) {
       expect(point).not.toHaveProperty('group');
     }
+  });
+
+  it('lists the categories in legend order under the series column\'s name', () => {
+    // Google's legend lists a category where it first appears in the table.
+    expect(build(fullTable()).scatterGroups).toEqual({
+      label: 'Region',
+      levels: ['North America', 'Europe', 'Middle East'],
+    });
+  });
+
+  it('keeps the bubbles in row order, so each still pairs with its circle', () => {
+    const { data, selectors } = build(fullTable());
+
+    expect(data.map(p => p.label)).toEqual(['CAN', 'DEU', 'DNK', 'EGY']);
+    expect(selectors).toBe('#c svg circle[data-maidr-point]');
+  });
+
+  it('adds no category scale when every bubble is in one series', () => {
+    const { scatterGroups } = build(table(
+      [['CAN', 80.66, 1.67, 'Americas', 1], ['USA', 78.5, 1.9, 'Americas', 2]],
+      ['ID', 'Life Expectancy', 'Fertility', 'Region', 'Population'],
+      ['string', 'number', 'number', 'string', 'number'],
+    ));
+
+    expect(scatterGroups).toBeUndefined();
+  });
+
+  it('gives a bubble with an empty series cell no category', () => {
+    const { data, scatterGroups } = build(table(
+      [['CAN', 80.66, 1.67, 'Americas', 1], ['DEU', 79.84, 1.36, '', 2], ['EGY', 72.73, 2.78, 'Africa', 3]],
+      ['ID', 'Life Expectancy', 'Fertility', 'Region', 'Population'],
+      ['string', 'number', 'number', 'string', 'number'],
+    ));
+
+    expect(data[1]).not.toHaveProperty('zGroup');
+    expect(scatterGroups?.levels).toEqual(['Americas', 'Africa']);
   });
 
   it('reads a three-column table as a plain named scatter', () => {
@@ -199,13 +242,14 @@ describe('google charts bubble chart', () => {
     expect(axes.z.label).toBe('Population');
   });
 
-  it('ignores a string column 3 rather than reading it as a magnitude', () => {
+  it('reads a string column 3 as the category rather than as a magnitude', () => {
     const { data, axes } = build(table(
       [['CAN', 80.66, 1.67, 'North America']],
       ['ID', 'Life Expectancy', 'Fertility', 'Region'],
       ['string', 'number', 'number', 'string'],
     ));
     expect(data[0].z).toBeUndefined();
+    expect(data[0].zGroup).toBe('North America');
     expect(axes.z).toBeUndefined();
   });
 
