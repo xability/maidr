@@ -70,6 +70,7 @@ import { nextId } from '@adapters/shared/selectorUtil';
 import { readTimesOfDay, timeOfDayOptions } from '@adapters/shared/timeOfDay';
 import { readDeclarationSlot, resolveFieldRef, warnUnresolvedRef, warnWrongConstruct } from '@adapters/shared/traceDeclaration';
 import { Orientation, TraceType } from '@type/grammar';
+import { legendText } from '@util/scatterGroup';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -6648,10 +6649,40 @@ function readScatterPoint(
     return null;
   if (bubble && !drawsBubble(row, bubble))
     return null;
+  const z = bubble ? readBubbleSize(row) : undefined;
+  const size = z === undefined ? {} : { z };
   if (ordinalX)
-    return { x: asNumber(row.x), y };
+    return { x: asNumber(row.x), y, ...size };
   const x = row.x === undefined || typeof row.x === 'boolean' ? Number.NaN : Number(row.x);
-  return Number.isFinite(x) ? { x, y } : null;
+  return Number.isFinite(x) ? { x, y, ...size } : null;
+}
+
+/**
+ * What AnyChart itself calls a bubble's third quantity: the field is `size`,
+ * and the default tooltip of a bubble series prints it as `Size`. A bubble
+ * series has no axis to title for it, so this is the name the chart gives the
+ * measurement unless the caller's `axes.z` gives another.
+ */
+const BUBBLE_SIZE_AXIS = 'Size';
+
+/**
+ * The measurement a bubble was sized from, as the third quantity of its
+ * point: the row's own `size`, never the radius it was drawn at.
+ *
+ * {@link drawsBubble} says which sizes draw a bubble at all, and that is a
+ * wider set than the sizes that are a measurement: AnyChart draws a bubble
+ * for an empty string and for `Infinity`, and neither is a number a reader
+ * can be told. Those bubbles keep their place and carry no third quantity.
+ *
+ * @param row - One row of a bubble series
+ * @returns The size, or `undefined` when the row measures none
+ */
+function readBubbleSize(row: Record<string, unknown>): number | undefined {
+  const raw = row.size;
+  if (typeof raw !== 'number' && (typeof raw !== 'string' || raw.trim() === ''))
+    return undefined;
+  const size = Number(raw);
+  return Number.isFinite(size) ? size : undefined;
 }
 
 /** Which sizes a bubble series draws a bubble for. */
@@ -6748,6 +6779,39 @@ function buildScatterLayer(
   seriesIndex: number,
   selectors: string | string[] | undefined,
 ): MaidrLayer {
+  const data = readScatterPoints(series, seriesIndex);
+  return {
+    id: String(seriesIndex),
+    type: TraceType.SCATTER,
+    ...(selectors ? { selectors } : {}),
+    ...bubbleSizeAxis(data),
+    data,
+  };
+}
+
+/**
+ * The `axes` of a scatter layer whose points carry a size: a `z` named as
+ * AnyChart names it. The two drawn axes are attached with every other
+ * layer's, and merged onto this.
+ *
+ * @param data - The layer's points
+ * @returns The `axes` key, or nothing when no point measures a size
+ */
+function bubbleSizeAxis(data: ScatterPoint[]): Pick<MaidrLayer, 'axes'> {
+  return data.some(point => typeof point.z === 'number')
+    ? { axes: { z: { label: BUBBLE_SIZE_AXIS } } }
+    : {};
+}
+
+/**
+ * The points of a scatter-like series, one per marker or bubble AnyChart
+ * draws, in row order.
+ *
+ * @param series - A scatter-like series that is not a dot plot
+ * @param seriesIndex - Its index on the chart, for the warning
+ * @returns The points
+ */
+function readScatterPoints(series: AnyChartSeries, seriesIndex: number): ScatterPoint[] {
   const rows = extractRawRows(series);
   const ordinalX = drawsOrdinalX(series);
   const bubble = readBubbleSizes(series);
@@ -6769,12 +6833,177 @@ function buildScatterLayer(
           + 'a number. Leaving those rows out.',
     );
   }
+  return data;
+}
+
+/**
+ * The scatter-like series of a chart that are one cloud coloured by series,
+ * or none when they are not to be read together.
+ *
+ * The usual scatter with a legend is one set of observations split into a
+ * series per category, and MAIDR reads that as one `point` layer whose points
+ * name their category: the reader gets the whole cloud first and then a view
+ * of each category, each with a sound of its own. A layer per series never
+ * let the whole be heard at all.
+ *
+ * The series are read together only where that is certainly what was drawn:
+ *
+ * - all bubbles or none, so sizes are not set beside points that have none;
+ * - against the same x scale and the same y scale, since one layer has one
+ *   pair of scales to pitch against and one pair of axis titles;
+ * - each under a name of its own, because the name is all that tells two
+ *   categories apart: two series of one name, or a name that is only a
+ *   colour, keeps them a layer each.
+ *
+ * A chart whose caller named the marks themselves keeps a layer per series
+ * as well: their selectors are listed per series, and nothing says which
+ * order one selector over all of them would match in.
+ *
+ * @param chart - A Cartesian chart that is not radial
+ * @param skip - Series read some other way: a diverging side, a fan's band
+ * @returns The series, in series order, or an empty list
+ */
+function collectScatterCloud(
+  chart: AnyChartInstance,
+  skip: (index: number) => boolean,
+): Array<{ series: AnyChartSeries; index: number }> {
+  const members: Array<{ series: AnyChartSeries; index: number }> = [];
+  const kinds = new Set<boolean>();
+  const scales = new Set<unknown>();
+  const names = new Set<string | undefined>();
+  const seriesCount = chart.getSeriesCount();
+  for (let index = 0; index < seriesCount; index++) {
+    const series = chart.getSeriesAt(index);
+    if (!series || skip(index) || !isDrawnSeries(series))
+      continue;
+    let seriesType = '';
+    try {
+      seriesType = series.seriesType();
+    } catch {
+      continue;
+    }
+    // A marker series on an ordinal scale is a dot plot, with no cloud.
+    if ((resolveMarkerVariant(chart, seriesType) ?? mapSeriesType(seriesType)) !== TraceType.SCATTER)
+      continue;
+    // A series of nothing but gaps draws no point and names no category.
+    if (scatterRowIndices(series, extractRawRows(series)).length === 0)
+      continue;
+    members.push({ series, index });
+    kinds.add(seriesType === 'bubble');
+    names.add(legendText(readSeriesName(series)));
+    try {
+      scales.add(series.xScale?.() ?? null);
+      scales.add(series.yScale?.() ?? null);
+    } catch {
+      return [];
+    }
+  }
+  // One x scale and one y scale between them all is two scales, or one where
+  // the series cannot be asked.
+  const together = members.length > 1
+    && kinds.size === 1
+    && scales.size <= 2
+    && names.size === members.length
+    && !names.has(undefined);
+  return together ? members : [];
+}
+
+/**
+ * Build the one layer of a scatter cloud (see {@link collectScatterCloud}).
+ *
+ * Each point carries its series' name as `zGroup`, the legend's text and
+ * never the colour it stands for, beside the bubble's size in `z` where it
+ * has one. `scatterGroups.levels` lists the names in series order, which is
+ * the order of the legend.
+ *
+ * The points are listed in the order the marks are drawn, because the layer
+ * has one selector and `ScatterTrace` pairs the n-th element it matches with
+ * the n-th point. AnyChart draws each series' points into a layer of its own
+ * and writes the layers in z-index order ({@link pointLayerOwners}), which is
+ * series order unless the chart raised one of them; the selector lists each
+ * series' stamp and matches in document order, so the series are read in
+ * that same drawn order, each in row order as {@link stampScatterAttributes}
+ * pairs it. A series the stamper could not pair leaves the selector short of
+ * the points, and `ScatterTrace` then pairs none of them by position in the
+ * list.
+ *
+ * @param chart - The chart, for the order its point layers are drawn in
+ * @param members - The series to read as one layer, in series order
+ * @param panel - The panel, in multi-panel mode
+ * @returns The layer
+ */
+function buildScatterCloudLayer(
+  chart: AnyChartInstance,
+  members: Array<{ series: AnyChartSeries; index: number }>,
+  panel?: PanelContext,
+): MaidrLayer {
+  const drawnOrder = pointLayerOwners(chart)
+    .filter(owner => owner.family === 'scatter')
+    .map(owner => owner.index);
+  const place = (index: number): number => {
+    const at = drawnOrder.indexOf(index);
+    return at === -1 ? drawnOrder.length : at;
+  };
+  // `sort` is stable, so series the owners do not list keep series order.
+  const drawn = [...members].sort((a, b) => place(a.index) - place(b.index));
+
+  const scope = panelScope(panel);
+  const stamp = panelStampPrefix(panel);
+  const data: ScatterPoint[] = drawn.flatMap(({ series, index }) => {
+    const zGroup = readSeriesName(series) as string;
+    return readScatterPoints(series, index).map(point => ({ ...point, zGroup }));
+  });
+  const label = readLegendTitle(chart);
+
   return {
-    id: String(seriesIndex),
+    id: members.map(({ index }) => String(index)).join('-'),
     type: TraceType.SCATTER,
-    ...(selectors ? { selectors } : {}),
+    selectors: drawn.map(({ index }) => `${scope}[${POINT_ATTR}^="${stamp}${index}-"]`).join(', '),
+    ...bubbleSizeAxis(data),
+    scatterGroups: {
+      ...(label ? { label } : {}),
+      levels: members.map(({ series }) => readSeriesName(series) as string),
+    },
     data,
   };
+}
+
+/**
+ * A layer with its size axis named as the caller asked, when they did.
+ *
+ * `options.axes.z` is what the page calls a bubble's size — "Population
+ * (millions)" — where AnyChart only has `Size` for it. It names nothing on a
+ * layer whose points carry no size.
+ *
+ * @param layer - A layer as its builder made it
+ * @param options - The binder options
+ * @returns The layer, its `axes.z` relabelled where both exist
+ */
+function withSizeAxis(layer: MaidrLayer, options?: AnyChartBinderOptions): MaidrLayer {
+  const label = options?.axes?.z;
+  if (!label || layer.type !== TraceType.SCATTER || layer.axes?.z === undefined)
+    return layer;
+  return { ...layer, axes: { ...layer.axes, z: { label } } };
+}
+
+/**
+ * The title drawn over the chart's legend, which is what the chart calls the
+ * thing its series are categories of. AnyChart keeps a title on every legend
+ * and draws it only when it is enabled, so one that is off names nothing.
+ *
+ * @param chart - The chart
+ * @returns The title, or `undefined` when the legend shows none
+ */
+function readLegendTitle(chart: AnyChartInstance): string | undefined {
+  try {
+    const legend = chart.legend?.();
+    const title = legend?.title?.();
+    if (legend?.enabled?.() !== true || title?.enabled?.() !== true)
+      return undefined;
+    return legendText(title.text?.());
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -8756,6 +8985,14 @@ function buildSubplot(
   const fans = planAnyChartFans(chart, seriesCount);
   const fanBands = new Set([...fans.values()].flatMap(fan => fan.bands.map(band => band.index)));
 
+  // A scatter with a series per category is one cloud, so its series are
+  // settled up front as well and read as one layer where the first of them
+  // stands (see {@link collectScatterCloud}).
+  const cloud = isRadial || hasSelectorOverrides
+    ? []
+    : collectScatterCloud(chart, i => divergingIndices.has(i) || fanBands.has(i) || fans.has(i));
+  const cloudIndices = new Set(cloud.map(({ index }) => index));
+
   for (let i = 0; i < seriesCount; i++) {
     const series = chart.getSeriesAt(i);
     if (!series)
@@ -8768,6 +9005,15 @@ function buildSubplot(
 
     if (divergingIndices.has(i) || fanBands.has(i))
       continue;
+
+    if (cloudIndices.has(i)) {
+      if (cloud[0].index === i) {
+        const layer = withSizeAxis(buildScatterCloudLayer(chart, cloud, panel), options);
+        attachAxes(layer);
+        layers.push(layer);
+      }
+      continue;
+    }
 
     const fan = fans.get(i);
     if (fan) {
@@ -8863,7 +9109,7 @@ function buildSubplot(
     const invertedCategories = REVERSIBLE_ON_INVERSION.has(traceType)
       && !hasSelectorOverrides
       && drawsCategoriesReversed(chart);
-    const layer = buildLayer(
+    const layer = withSizeAxis(buildLayer(
       chart,
       series,
       i,
@@ -8872,7 +9118,7 @@ function buildSubplot(
       panel,
       invertedCategories,
       horizontal,
-    );
+    ), options);
 
     // Attach axis labels.
     attachAxes(layer, AXIS_FALLBACKS_BY_TYPE[traceType]);

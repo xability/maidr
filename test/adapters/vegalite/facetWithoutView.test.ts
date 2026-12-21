@@ -73,14 +73,14 @@ describe('a vega-lite facet converted without a view', () => {
     expect(maidr.subplots.flat().map(panel => (panel.layers[0].data as unknown[]).length)).toEqual([3, 2]);
   });
 
-  it('gives a colour group no selector and no warning of its own', () => {
+  it('gives a grouped scatter no selector and no warning of its own', () => {
     const maidr = vegaLiteToMaidr(scatter({ color: { field: 'k', type: 'nominal' } }));
 
     const layers = maidr.subplots.flat().flatMap(panel => panel.layers);
-    expect(layers.map(layer => layer.name)).toEqual(['p', 'q', 'p', 'q']);
-    expect(layers.map(layer => layer.selectors)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(layers.map(layer => layer.scatterGroups?.levels)).toEqual([['p', 'q'], ['p', 'q']]);
+    expect(layers.map(layer => layer.selectors)).toEqual([undefined, undefined]);
     expect(said().filter(text => text.includes('faceted spec'))).toHaveLength(1);
-    expect(said().filter(text => text.includes('colour groups'))).toEqual([]);
+    expect(said().filter(text => text.includes('grouped scatter'))).toEqual([]);
   });
 
   it('keeps the panels\' selectors with a view, whose chart is stamped', () => {

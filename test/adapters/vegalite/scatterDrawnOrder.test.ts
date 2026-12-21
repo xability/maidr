@@ -11,7 +11,7 @@
  */
 import type { VegaLiteSpec, VegaView } from '@adapters/vegalite/types';
 import type { MaidrLayer, ScatterPoint } from '@type/grammar';
-import { colourGroupPlaces, vegaLiteToMaidr } from '@adapters/vegalite/converters';
+import { vegaLiteToMaidr } from '@adapters/vegalite/converters';
 import { describe, expect, it } from '@jest/globals';
 
 const ROWS = [
@@ -92,12 +92,16 @@ function pointsOf(layer: MaidrLayer): Array<[number, number]> {
 }
 
 /**
- * Each layer's name, points and places among its mark's elements.
+ * Each layer's legend order and its points, each with its group, in the
+ * order its one selector names their marks.
  * @param layers - The layers
  * @returns Them, read
  */
-function read(layers: MaidrLayer[]): Array<[string | undefined, Array<[number, number]>, readonly number[] | undefined]> {
-  return layers.map(layer => [layer.name, pointsOf(layer), colourGroupPlaces(layer)?.positions]);
+function read(layers: MaidrLayer[]): Array<[string[] | undefined, Array<[string | undefined, number, number]>]> {
+  return layers.map(layer => [
+    layer.scatterGroups?.levels,
+    (layer.data as ScatterPoint[]).map(point => [point.zGroup, point.x, point.y]),
+  ]);
 }
 
 describe('a vega-lite scatter drawn in the order of a channel', () => {
@@ -111,13 +115,12 @@ describe('a vega-lite scatter drawn in the order of a channel', () => {
 
     const layers = vegaLiteToMaidr(spec as VegaLiteSpec, view).subplots[0][0].layers;
 
-    // Before: setosa's points in the table's order, at its rows' places there,
-    // [1, 3], which the drawn marks hold a setosa and a versicolor at.
-    expect(read(layers)).toEqual([
-      ['setosa', [[4.9, 3.0], [5.1, 3.5]], [1, 4]],
-      ['versicolor', [[6.4, 2.9], [7.0, 3.2]], [0, 2]],
-      ['virginica', [[6.3, 3.3]], [3]],
-    ]);
+    // Before: the points in the table's order, so the second, a setosa, was
+    // outlined on the second mark drawn, which is another setosa's.
+    expect(read(layers)).toEqual([[
+      ['setosa', 'versicolor', 'virginica'],
+      [['versicolor', 6.4, 2.9], ['setosa', 4.9, 3.0], ['versicolor', 7.0, 3.2], ['virginica', 6.3, 3.3], ['setosa', 5.1, 3.5]],
+    ]]);
   });
 
   it('reads a single view of one colour in the order its marks are drawn', () => {
@@ -144,11 +147,10 @@ describe('a vega-lite scatter drawn in the order of a channel', () => {
 
     const layers = vegaLiteToMaidr(spec as unknown as VegaLiteSpec, view).subplots[0][0].layers;
 
-    expect(read(layers)).toEqual([
-      ['setosa', [[4.9, 3.0], [5.1, 3.5]], [1, 4]],
-      ['versicolor', [[6.4, 2.9], [7.0, 3.2]], [0, 2]],
-      ['virginica', [[6.3, 3.3]], [3]],
-    ]);
+    expect(read(layers)).toEqual([[
+      ['setosa', 'versicolor', 'virginica'],
+      [['versicolor', 6.4, 2.9], ['setosa', 4.9, 3.0], ['versicolor', 7.0, 3.2], ['virginica', 6.3, 3.3], ['setosa', 5.1, 3.5]],
+    ]]);
   });
 
   it('reads each panel of a facet in the order its marks are drawn there', () => {
@@ -170,15 +172,14 @@ describe('a vega-lite scatter drawn in the order of a channel', () => {
 
     // Before: A's versicolor at the first place and its setosa at the third,
     // where A draws its setosa first.
-    expect(read(a.layers)).toEqual([
-      ['setosa', [[4.9, 3.0]], [0]],
-      ['versicolor', [[7.0, 3.2]], [1]],
-      ['virginica', [[6.3, 3.3]], [2]],
-    ]);
-    expect(read(b.layers)).toEqual([
-      ['setosa', [[5.1, 3.5]], [1]],
-      ['versicolor', [[6.4, 2.9]], [0]],
-    ]);
+    expect(read(a.layers)).toEqual([[
+      ['setosa', 'versicolor', 'virginica'],
+      [['setosa', 4.9, 3.0], ['versicolor', 7.0, 3.2], ['virginica', 6.3, 3.3]],
+    ]]);
+    expect(read(b.layers)).toEqual([[
+      ['setosa', 'versicolor'],
+      [['versicolor', 6.4, 2.9], ['setosa', 5.1, 3.5]],
+    ]]);
   });
 
   it('reads a facet panel from its table where the marks drawn there lack a column it reads', () => {
@@ -202,10 +203,9 @@ describe('a vega-lite scatter drawn in the order of a channel', () => {
 
     // A drawn row without the width is no point of this scatter, so A is read
     // from its table, in the rows' order: 0, 2, then 3.
-    expect(read(a.layers)).toEqual([
-      ['setosa', [[4.9, 3.0]], [2]],
-      ['versicolor', [[7.0, 3.2]], [0]],
-      ['virginica', [[6.3, 3.3]], [1]],
-    ]);
+    expect(read(a.layers)).toEqual([[
+      ['setosa', 'versicolor', 'virginica'],
+      [['versicolor', 7.0, 3.2], ['virginica', 6.3, 3.3], ['setosa', 4.9, 3.0]],
+    ]]);
   });
 });

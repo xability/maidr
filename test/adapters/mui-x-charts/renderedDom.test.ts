@@ -224,19 +224,68 @@ describe('mui line gaps', () => {
 });
 
 describe('mui scatter chart', () => {
-  it('matches one marker per point of each series', () => {
+  /** Where MUI drew a marker: its `cx`/`cy`, or the translation it is moved by. */
+  function centre(marker: Element): [number, number] {
+    const moved = /translate\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)/.exec(marker.getAttribute('transform') ?? '');
+    return [
+      Number(marker.getAttribute('cx') ?? 0) + Number(moved?.[1] ?? 0),
+      Number(marker.getAttribute('cy') ?? 0) + Number(moved?.[2] ?? 0),
+    ];
+  }
+
+  it('matches the markers of every series with one selector, in the order of the points', () => {
     const { doc, layers, kind } = render(createElement(ScatterChart, {
       ...common,
+      xAxis: [{ min: 0, max: 5 }],
+      yAxis: [{ min: 0, max: 5 }],
       series: [
         { data: [{ x: 1, y: 2, id: 1 }, { x: 3, y: 4, id: 2 }], label: 'A' },
-        { data: [{ x: 2, y: 1, id: 3 }], label: 'B' },
+        { data: [{ x: 2, y: 1, id: 3 }, { x: 4, y: 3, id: 4 }], label: 'B' },
       ],
     }));
 
     expect(kind).toBe('scatter');
+    expect(layers).toHaveLength(1);
+    expect(layers[0].scatterGroups).toEqual({ levels: ['A', 'B'] });
+    const points = layers[0].data as { x: number; y: number; zGroup?: string }[];
+    expect(points.map(point => point.zGroup)).toEqual(['A', 'A', 'B', 'B']);
+    const markers = Array.from(doc.querySelectorAll(layers[0].selectors as string));
+    expect(markers).toHaveLength(4);
+    // The n-th marker belongs to the n-th point's series, and is drawn where
+    // that point is: further right for a larger x, further up for a larger y.
+    expect(markers.map(marker => marker.closest('g[data-series]')?.getAttribute('data-series')))
+      .toEqual(['auto-generated-id-0', 'auto-generated-id-0', 'auto-generated-id-1', 'auto-generated-id-1']);
+    const rank = (values: number[]): number[] => values.map(value => [...values].sort((a, b) => a - b).indexOf(value));
+    expect(rank(markers.map(marker => centre(marker)[0]))).toEqual(rank(points.map(point => point.x)));
+    expect(rank(markers.map(marker => centre(marker)[1]))).toEqual(rank(points.map(point => -point.y)));
+  });
+
+  it('matches one marker per point of each series kept as its own layer', () => {
+    const { doc, layers } = render(createElement(ScatterChart, {
+      ...common,
+      series: [
+        { data: [{ x: 1, y: 2, id: 1 }, { x: 3, y: 4, id: 2 }], label: 'A' },
+        { data: [{ x: 2, y: 1, id: 3 }], label: 'A' },
+      ],
+    }));
+
     expect(layers.map(layer => layer.type)).toEqual([TraceType.SCATTER, TraceType.SCATTER]);
     expect(doc.querySelectorAll(layers[0].selectors as string)).toHaveLength(2);
     expect(doc.querySelectorAll(layers[1].selectors as string)).toHaveLength(1);
+  });
+
+  it('sizes the markers by the value read as z', () => {
+    const { doc, layers } = render(createElement(ScatterChart, {
+      ...common,
+      zAxis: [{ sizeMap: { type: 'continuous', min: 0, max: 40, size: [2, 20] } }],
+      series: [{ data: [{ x: 1, y: 2, id: 1, sizeValue: 10 }, { x: 3, y: 4, id: 2, sizeValue: 40 }, { x: 2, y: 3, id: 3, sizeValue: 20 }] }],
+    } as never));
+
+    expect((layers[0].data as { z?: number }[]).map(point => point.z)).toEqual([10, 40, 20]);
+    const radii = Array.from(doc.querySelectorAll(layers[0].selectors as string), marker => Number(marker.getAttribute('r')));
+    expect(radii).toHaveLength(3);
+    expect(radii[1]).toBeGreaterThan(radii[2]);
+    expect(radii[2]).toBeGreaterThan(radii[0]);
   });
 });
 

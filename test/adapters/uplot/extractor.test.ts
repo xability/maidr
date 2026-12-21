@@ -5,6 +5,7 @@
 import type { UPlotSeries } from '@adapters/uplot/types';
 import type { BarPoint, LinePoint, PercentileBandPoint, PrCurvePoint, ScatterPoint, SegmentedPoint } from '@type/grammar';
 import { extractUPlotData, inferSeriesKind } from '@adapters/uplot/extractor';
+import { planStream } from '@adapters/uplot/live';
 import { Orientation, TraceType } from '@type/grammar';
 import { FormatUtil } from '@util/format';
 import { BAR_PATHS, fakeUPlot, LINE_PATHS, POINT_PATHS } from './helpers';
@@ -425,7 +426,7 @@ describe('horizontal bars', () => {
 });
 
 describe('faceted mode', () => {
-  it('reads every series of mode 2 as its own scatter layer', () => {
+  it('reads the series of mode 2 as one scatter layer, each point naming its series', () => {
     const u = fakeUPlot({
       mode: 2,
       data: [null, [[1, 2, 3], [4, null, 6]], [[7, 8], [9, 10]]],
@@ -438,13 +439,45 @@ describe('faceted mode', () => {
     });
     const { maidr, sources } = extractUPlotData(u, 'chart');
     const layers = maidr.subplots[0][0].layers;
+    expect(layers.map(l => [l.id, l.type, l.name])).toEqual([['scatter', TraceType.SCATTER, undefined]]);
+    expect(layers[0].scatterGroups).toEqual({ levels: ['A', 'B'] });
+    // By index in the data, then by series, so points added at the end of
+    // every series are added at the end of the layer.
+    expect(layers[0].data).toEqual([
+      { x: 1, y: 4, zGroup: 'A' },
+      { x: 7, y: 9, zGroup: 'B' },
+      { x: 8, y: 10, zGroup: 'B' },
+      { x: 3, y: 6, zGroup: 'A' },
+    ]);
+    expect(layers[0].axes).toEqual({ x: { label: 'Width' }, y: { label: 'Height' } });
+    expect(sources.get('scatter')).toMatchObject({
+      kind: 'scatter',
+      seriesIdxs: [1, 2],
+      sourceIdxs: [[0, 0, 1, 2]],
+      pointSeries: [1, 2, 2, 1],
+    });
+  });
+
+  it('keeps a layer per series of mode 2 that the legend does not tell apart', () => {
+    const u = fakeUPlot({
+      mode: 2,
+      data: [null, [[1, 2, 3], [4, null, 6]], [[7, 8], [9, 10]]],
+      series: [
+        {},
+        { label: 'A', facets: [{ scale: 'x' }, { scale: 'y' }] },
+        { facets: [{ scale: 'x' }, { scale: 'y' }] },
+      ],
+    });
+    const { maidr, sources } = extractUPlotData(u, 'chart');
+    const layers = maidr.subplots[0][0].layers;
     expect(layers.map(l => [l.id, l.type, l.name])).toEqual([
       ['scatter-1', TraceType.SCATTER, 'A'],
-      ['scatter-2', TraceType.SCATTER, 'B'],
+      ['scatter-2', TraceType.SCATTER, undefined],
     ]);
     expect(layers[0].data).toEqual([{ x: 1, y: 4 }, { x: 3, y: 6 }]);
-    expect(layers[0].axes).toEqual({ x: { label: 'Width' }, y: { label: 'Height' } });
+    expect(layers[0].scatterGroups).toBeUndefined();
     expect(sources.get('scatter-1')?.sourceIdxs).toEqual([[0, 2]]);
+    expect(sources.get('scatter-1')?.pointSeries).toBeUndefined();
   });
 
   it('honours exclusion in mode 2', () => {
@@ -1097,5 +1130,101 @@ describe('percentile bands', () => {
     expect(layers.map(layer => layer.type)).toEqual([TraceType.LINE]);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('do not nest'));
     warn.mockRestore();
+  });
+});
+
+describe('scatter series as one cloud', () => {
+  const points = (over: Record<string, unknown>[] = [{}, {}]): ReturnType<typeof fakeUPlot> => fakeUPlot({
+    data: [[1, 2, 3], [10, null, 30], [5, 6, 7]],
+    series: [
+      {},
+      { label: 'A', _paths: POINT_PATHS, ...over[0] },
+      { label: 'B', _paths: POINT_PATHS, ...over[1] },
+    ],
+  });
+
+  it('folds points-only series into one layer and says which series drew each point', () => {
+    const { maidr, sources } = extractUPlotData(points(), 'chart');
+    const layers = maidr.subplots[0][0].layers;
+
+    expect(layers.map(l => l.id)).toEqual(['scatter']);
+    expect(layers[0].name).toBeUndefined();
+    expect(layers[0].scatterGroups).toEqual({ levels: ['A', 'B'] });
+    expect(layers[0].data).toEqual([
+      { x: 1, y: 10, zGroup: 'A' },
+      { x: 1, y: 5, zGroup: 'B' },
+      { x: 2, y: 6, zGroup: 'B' },
+      { x: 3, y: 30, zGroup: 'A' },
+      { x: 3, y: 7, zGroup: 'B' },
+    ]);
+    // The axis is both series', so neither names it.
+    expect(layers[0].axes?.y).toEqual({ label: 'Value' });
+    expect(sources.get('scatter')).toMatchObject({
+      seriesIdxs: [1, 2],
+      sourceIdxs: [[0, 0, 1, 2, 2]],
+      pointSeries: [1, 2, 2, 1, 2],
+    });
+  });
+
+  it('leaves the lines of the chart their own layer, the cloud where its first series was', () => {
+    const u = fakeUPlot({
+      data: [[1, 2], [1, 2], [3, 4], [5, 6], [7, 8]],
+      series: [
+        {},
+        { label: 'A', _paths: POINT_PATHS },
+        { label: 'Fit', _paths: LINE_PATHS },
+        { label: 'B', _paths: POINT_PATHS },
+        { label: 'Bars', _paths: BAR_PATHS },
+      ],
+    });
+
+    expect(layersOf(u).map(l => [l.id, l.type])).toEqual([
+      ['scatter', TraceType.SCATTER],
+      ['line-y', TraceType.LINE],
+      ['bar-4', TraceType.BAR],
+    ]);
+  });
+
+  it('leaves one points-only series as it was', () => {
+    const u = fakeUPlot({
+      data: [[1, 2], [3, 4]],
+      series: [{}, { label: 'A', _paths: POINT_PATHS }],
+    });
+    const [layer] = layersOf(u);
+
+    expect(layer.id).toBe('scatter-1');
+    expect(layer.name).toBe('A');
+    expect(layer.scatterGroups).toBeUndefined();
+    expect(layer.data).toEqual([{ x: 1, y: 3 }, { x: 2, y: 4 }]);
+  });
+
+  it.each<[string, Record<string, unknown>[]]>([
+    ['a series on another scale', [{}, { scale: 'y2' }]],
+    ['a series hidden from the legend', [{}, { show: false, maidr: { kind: 'scatter' } }]],
+    ['a series with no label', [{}, { label: undefined }]],
+    ['two series with one label', [{}, { label: 'A' }]],
+  ])('keeps a layer per series with %s', (_name, over) => {
+    const layers = layersOf(points(over));
+
+    expect(layers.map(l => l.id)).toEqual(['scatter-1', 'scatter-2']);
+    expect(layers.every(l => l.scatterGroups === undefined)).toBe(true);
+    expect((layers[1].data as { zGroup?: string }[]).every(point => point.zGroup === undefined)).toBe(true);
+  });
+
+  it('keeps points added at the end of every series a streamed append', () => {
+    const before = extractUPlotData(points(), 'chart').maidr;
+    const u = points();
+    u.data = [[2, 3, 4], [null, 30, 40], [6, 7, 8]];
+    const after = extractUPlotData(u, 'chart').maidr;
+
+    const plan = planStream(before, after);
+
+    // The window slid by one: both points at x 1 left from the front, and
+    // both at x 4 arrived at the end.
+    expect(plan?.trims).toEqual(new Map([['scatter', [2]]]));
+    expect(plan?.appends.map(append => [append.layerId, append.point])).toEqual([
+      ['scatter', { x: 4, y: 40, zGroup: 'A' }],
+      ['scatter', { x: 4, y: 8, zGroup: 'B' }],
+    ]);
   });
 });

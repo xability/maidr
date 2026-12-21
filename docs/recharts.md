@@ -93,6 +93,7 @@ function AccessibleBarChart() {
 | `parallelConfig` | `ParallelAxesConfig` | Parallel only | The axes in draw order, naming the raw fields, and the observation's label key. |
 | `ridgelineConfig` | `RidgelineCurveConfig` | Ridgeline only | Group key, value key, and the density key — the density BEFORE the ridge offset. |
 | `hexbinConfig` | `HexbinLatticeConfig` | Hexbin | Bin centre, count and lattice row keys. |
+| `scatterConfig` | `ScatterSeriesConfig` | Scatter | The key of a bubble chart's third value and its name, and the key naming each row's group. |
 | `boxenConfig` | `BoxenLadderConfig` | Boxen | Median, ladder and outlier keys, and the class names the ladder's segments and the outliers' `<Scatter>` carry. |
 | `selectorOverride` | `string` | No | Custom CSS selector for SVG highlighting (see Advanced section). |
 
@@ -208,7 +209,7 @@ An `<XAxis>` without `type` is a category axis, in a `<ScatterChart>` as in any 
 | `'histogram'` | `<Bar>` | Histogram with bin ranges (requires `binConfig`) |
 | `'line'` | `<Line>` | Line chart |
 | `'step'` | `<Line type="stepAfter">` | Step chart: the value is held across an interval and then jumps |
-| `'scatter'` | `<Scatter>` | Scatter/point plot |
+| `'scatter'` | `<Scatter>` | Scatter/point plot. Several series are one layer whose points name their series; a bubble chart's size is a third value (`scatterConfig`) |
 | `'pie'` | `<Pie>` | Pie chart (a doughnut is a `<Pie>` with an `innerRadius`) |
 
 ### Experimental chart types
@@ -479,6 +480,81 @@ const data = [
   <ScatterChart width={600} height={350}>
     <XAxis dataKey="height" type="number" />
     <YAxis dataKey="weight" type="number" />
+    <Scatter data={data} fill="#8884d8" />
+  </ScatterChart>
+</MaidrRecharts>
+```
+
+##### Several series
+
+A scatter of several series is one layer. Each point carries its series' name as its group (`zGroup`), with the names in legend order (`scatterGroups.levels`). MAIDR reads the whole cloud first, each series with a sound of its own, and offers one view per series after it: Page Up and Page Down move between them.
+
+There are two ways to say which series a point belongs to, matching the two ways such a chart is drawn.
+
+Where the rows are shared and each `<Scatter>` draws its own column, list the columns in `yKeys`, in the order the `<Scatter>` elements are declared. `fillKeys` names them, as it does for bars:
+
+```tsx
+<MaidrRecharts
+  id="scatter-series"
+  title="Temperature by Depth"
+  data={rows} // [{ depth: 1, bay: 16, cape: 12 }, ...]
+  chartType="scatter"
+  xKey="depth"
+  yKeys={['bay', 'cape']}
+  fillKeys={['Bay', 'Cape']}
+  scatterConfig={{ groupLabel: 'Team' }}
+>
+  <ComposedChart width={600} height={350} data={rows}>
+    <XAxis dataKey="depth" type="number" />
+    <YAxis type="number" />
+    <Scatter dataKey="bay" fill="#8884d8" />
+    <Scatter dataKey="cape" fill="#82ca9d" />
+  </ComposedChart>
+</MaidrRecharts>
+```
+
+Where each `<Scatter>` draws rows of its own, pass every row in `data`, a group's rows together and the groups in the order the `<Scatter>` elements are declared, and name the field that holds the group as `scatterConfig.groupKey`:
+
+```tsx
+<MaidrRecharts
+  id="scatter-groups"
+  title="Temperature by Depth"
+  data={[...bay, ...cape]} // [{ depth: 1, temp: 16, team: 'Bay' }, ...]
+  chartType="scatter"
+  xKey="depth"
+  yKeys={['temp']}
+  scatterConfig={{ groupKey: 'team', groupLabel: 'Team' }}
+>
+  <ScatterChart width={600} height={350}>
+    <XAxis dataKey="depth" type="number" />
+    <YAxis dataKey="temp" type="number" />
+    <Scatter name="Bay" data={bay} fill="#8884d8" />
+    <Scatter name="Cape" data={cape} fill="#82ca9d" />
+  </ScatterChart>
+</MaidrRecharts>
+```
+
+Either way highlighting pairs the symbols with the points by position: Recharts draws each `<Scatter>` in the order it is declared and its symbols in row order, and writes nothing on a symbol that says which series drew it. A chart of several `yKeys` in which some row has no value under one of them draws fewer symbols than it has points, and is read without a highlight. So is one whose `<Scatter>` elements carry their `dataKey` and are declared in another order than `yKeys`: `<MaidrRecharts>` reads that order off `children` and warns in the console. Two series under one name (the same entry twice in `fillKeys`) stay one layer each, as do the scatter layers of a composed chart (`layers`), which are drawn among bars and lines and named one by one.
+
+##### Bubble chart
+
+A bubble chart's third value is the `dataKey` of its `<ZAxis>`. `<MaidrRecharts>` reads it, and the axis's `name`, off a `<ZAxis>` whose `range` sizes the symbols; a `<ZAxis>` without a `range` draws every symbol the same size and adds nothing. With the hook, or to name it yourself, pass `scatterConfig={{ zKey: 'population', zLabel: 'Population' }}`. Each point then carries the row's number as `z`, announced under that name. A row with no number there has no third value.
+
+```tsx
+<MaidrRecharts
+  id="bubble-example"
+  title="Height vs Weight, sized by Age"
+  data={data} // [{ height: 65, weight: 150, age: 34 }, ...]
+  chartType="scatter"
+  xKey="height"
+  yKeys={['weight']}
+  xLabel="Height (in)"
+  yLabel="Weight (lbs)"
+>
+  <ScatterChart width={600} height={350}>
+    <XAxis dataKey="height" type="number" />
+    <YAxis dataKey="weight" type="number" />
+    <ZAxis dataKey="age" range={[40, 400]} name="Age" />
     <Scatter data={data} fill="#8884d8" />
   </ScatterChart>
 </MaidrRecharts>
@@ -1641,6 +1717,7 @@ import {
   type RechartsSubplotConfig,  // Panel config for subplot mode
   type HistogramBinConfig,     // Histogram bin configuration
   type FlowLinkConfig,         // Alluvial link/node configuration
+  type ScatterSeriesConfig,    // Scatter third value and group keys
   type VolcanoPointConfig,     // Volcano and Manhattan labels and cutoffs
   type ErrorIntervalConfig,    // Error bar / forest interval configuration
   type ForestPlotConfig,       // Forest plot weights, pooled row and null line
@@ -1746,6 +1823,17 @@ interface FlowLinkConfig {
   nodes?: Record<string, unknown>[]; // The `nodes` half of the <Sankey> data
   nodeNameKey?: string;              // Key for a node's name (defaults to 'name')
   align?: 'justify' | 'left';        // Where <Sankey> draws a node nothing flows out of (defaults to 'justify')
+}
+```
+
+### `ScatterSeriesConfig`
+
+```typescript
+interface ScatterSeriesConfig {
+  zKey?: string;       // Key for each point's third value (the <ZAxis dataKey>)
+  zLabel?: string;     // What it measures (the <ZAxis name>); defaults to zKey
+  groupKey?: string;   // Key for the group a row belongs to, one <Scatter> per group
+  groupLabel?: string; // What the groups are, as a legend's title would say
 }
 ```
 

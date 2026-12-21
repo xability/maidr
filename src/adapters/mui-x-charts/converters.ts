@@ -24,6 +24,7 @@ import type {
   MuiRadarMetric,
   MuiSankeySeries,
   MuiSeriesConfig,
+  MuiZAxisConfig,
 } from './types';
 import {
   percentileBandPoints,
@@ -941,65 +942,247 @@ function fanLayers(
   return { layers, absorbed };
 }
 
+/** One scatter point as the series gives it, before any of it is read. */
+interface RawScatterPoint {
+  x: unknown;
+  y: unknown;
+  /** What a size axis sizes the marker by. */
+  sizeValue?: unknown;
+  /** What a colour axis colours the marker by; `z` is MUI's older name for it. */
+  colorValue?: unknown;
+  z?: unknown;
+}
+
 /**
  * One scatter series' points, in the order MUI's scatter processor looks for
  * them: `valueGetter` over the dataset, then its `datasetKeys`, then `data`.
  */
-function scatterRawPoints(series: MuiSeriesConfig, dataset: MuiChartProps['dataset']): { x: unknown; y: unknown }[] {
-  const fromDatum = (d: unknown): { x: unknown; y: unknown } => {
+function scatterRawPoints(series: MuiSeriesConfig, dataset: MuiChartProps['dataset']): RawScatterPoint[] {
+  const fromDatum = (d: unknown): RawScatterPoint => {
     const datum = (d ?? {}) as Record<string, unknown>;
-    return { x: datum.x, y: datum.y };
+    return { x: datum.x, y: datum.y, sizeValue: datum.sizeValue, colorValue: datum.colorValue, z: datum.z };
   };
   if (series.valueGetter && Array.isArray(dataset))
     return dataset.map(row => fromDatum(callGetter(series.valueGetter as (row: never) => unknown, row)));
   if (series.datasetKeys && Array.isArray(dataset)) {
-    const { x, y } = series.datasetKeys;
+    const { x, y, sizeValue, colorValue, z } = series.datasetKeys;
     if (typeof x !== 'string' || typeof y !== 'string')
       return [];
-    return dataset.map(row => ({ x: row?.[x], y: row?.[y] }));
+    const under = (row: Record<string, unknown>, key: unknown): unknown =>
+      typeof key === 'string' ? row?.[key] : undefined;
+    return dataset.map(row => ({
+      x: row?.[x],
+      y: row?.[y],
+      sizeValue: under(row, sizeValue),
+      colorValue: under(row, colorValue),
+      z: under(row, z),
+    }));
   }
   return Array.isArray(series.data) ? (series.data as unknown[]).map(fromDatum) : [];
 }
 
 /**
- * Converts a `<ScatterChart>`: one `point` layer per series, since each
- * series is its own cloud of points.
+ * The third quantity one scatter series draws: what each of its points
+ * measures, and the name the chart gives the measurement.
+ */
+interface ScatterMeasure {
+  /** One reading per raw point; `undefined` where the point has none. */
+  values: (number | undefined)[];
+  /** The dataset column the readings come from, the only name MUI has for them. */
+  label?: string;
+}
+
+/**
+ * The z axis a series reads, the way MUI resolves it: the one whose `id` the
+ * series names, else the first.
+ */
+function zAxisOf(props: MuiChartProps, id: unknown): MuiZAxisConfig | undefined {
+  const axes = Array.isArray(props.zAxis) ? props.zAxis : [];
+  return axes.find(axis => id !== undefined && axis?.id === id) ?? (id === undefined ? axes[0] : undefined);
+}
+
+/**
+ * A z axis's own values, one per dataset row, which MUI reads ahead of a
+ * point's own value: its `data`, or its `valueGetter` or `dataKey` over the
+ * dataset.
+ */
+function zAxisData(axis: MuiZAxisConfig, dataset: MuiChartProps['dataset']): readonly unknown[] | undefined {
+  if (Array.isArray(axis.data))
+    return axis.data;
+  if (!Array.isArray(dataset))
+    return undefined;
+  if (axis.valueGetter)
+    return dataset.map(row => callGetter(axis.valueGetter as (row: never) => unknown, row));
+  const { dataKey } = axis;
+  return typeof dataKey === 'string' ? dataset.map(row => row?.[dataKey]) : undefined;
+}
+
+/**
+ * What a scatter series draws beyond x and y: the value a size axis sizes its
+ * markers by (a bubble chart), or else the value a continuous or piecewise
+ * colour axis colours them by.
+ *
+ * Only a value the chart maps through a scale counts. A `sizeValue` with no
+ * `sizeMap` to scale it draws every marker at `markerSize`, a constant style,
+ * and so does a colour value with no `colorMap`. An ordinal map sorts values
+ * into classes rather than measuring them, and is left alone. Size is read
+ * ahead of colour, as the stronger of the two encodings; a chart mapping two
+ * different quantities announces its size.
+ *
+ * A reading that is not a finite number is a missing measurement: the point
+ * is still read, without a third value.
+ *
+ * @param series - The series
+ * @param raw - Its points, as {@link scatterRawPoints} gives them
+ * @param props - The chart's props
+ * @returns The measurement, or `undefined` when the series draws none
+ */
+function scatterMeasure(
+  series: MuiSeriesConfig,
+  raw: readonly RawScatterPoint[],
+  props: MuiChartProps,
+): ScatterMeasure | undefined {
+  const numeric = (value: unknown): number | undefined =>
+    typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  const read = (
+    axis: MuiZAxisConfig,
+    own: (point: RawScatterPoint) => unknown,
+    key: unknown,
+  ): ScatterMeasure | undefined => {
+    const onAxis = zAxisData(axis, props.dataset);
+    const values = raw.map((point, i) => numeric(onAxis?.[i] !== undefined ? onAxis[i] : own(point)));
+    if (!values.some(value => value !== undefined))
+      return undefined;
+    const label = [key, axis.dataKey].find((name): name is string => typeof name === 'string' && name.trim() !== '');
+    return { values, ...(label ? { label } : {}) };
+  };
+
+  const sizeAxis = zAxisOf(props, series.sizeAxisId);
+  if (sizeAxis?.sizeMap && sizeAxis.sizeMap.type !== 'ordinal') {
+    const measure = read(sizeAxis, point => point.sizeValue, series.datasetKeys?.sizeValue);
+    if (measure)
+      return measure;
+  }
+  const colorAxis = zAxisOf(props, series.colorAxisId ?? series.zAxisId);
+  if (colorAxis?.colorMap && colorAxis.colorMap.type !== 'ordinal') {
+    return read(
+      colorAxis,
+      point => point.colorValue ?? point.z,
+      series.datasetKeys?.colorValue ?? series.datasetKeys?.z,
+    );
+  }
+  return undefined;
+}
+
+/**
+ * Whether a scatter chart's series can be read as one cloud, each point
+ * naming its series.
+ *
+ * One layer has one pair of axes, one third quantity and one name per group,
+ * so the series have to share all three:
+ * - every series on the chart's first x and y axis, the ones the layer's
+ *   positions and labels are read from;
+ * - every series measuring the same third quantity, or none of them any;
+ * - no two series under one legend name, which would be read as one group.
+ *
+ * @param all - The chart's series
+ * @param measures - Each series' third quantity, by index
+ * @param props - The chart's props
+ * @returns True when one layer can hold them all
+ */
+function scatterSeriesShareOneCloud(
+  all: readonly MuiSeriesConfig[],
+  measures: readonly (ScatterMeasure | undefined)[],
+  props: MuiChartProps,
+): boolean {
+  const onFirst = (id: unknown, axes: readonly MuiAxisConfig[] | undefined): boolean =>
+    id === undefined || id === axes?.[0]?.id;
+  if (!all.every(series => onFirst(series.xAxisId, props.xAxis) && onFirst(series.yAxisId, props.yAxis)))
+    return false;
+  const measured = new Set(measures.map(measure => (measure ? `measured:${measure.label ?? ''}` : 'none')));
+  if (measured.size > 1)
+    return false;
+  return new Set(all.map(seriesLabel)).size === all.length;
+}
+
+/**
+ * Converts a `<ScatterChart>`: one `point` layer holding every series' points,
+ * each carrying its series' legend name as its group, so the whole cloud is
+ * read first and each series has a view of its own after it. A chart of one
+ * series is a plain `point` layer.
+ *
+ * MUI draws each series' markers in its own `g[data-series]`, the groups in
+ * the order of the `series` prop and the markers in data order, so the points
+ * are listed series by series and one selector over every series' markers
+ * matches them in that order.
+ *
+ * Series that cannot share a layer -- see {@link scatterSeriesShareOneCloud}
+ * -- stay one layer each.
  *
  * MUI draws no marker for a point outside an explicit axis `min`/`max`, so
  * such a point is left out: the reader hears what the chart shows, and every
  * point announced has a marker to outline.
  */
 function convertScatter(props: MuiChartProps, scope: string): MuiConvertedChart {
+  const all = seriesList(props);
+  const raws = all.map(series => scatterRawPoints(series, props.dataset));
   // A scatter's positions are its points', not its axes' `data`.
-  const drawn = seriesList(props).flatMap(series => scatterRawPoints(series, props.dataset));
-  const axes = layerAxes(props, { x: drawn.map(point => point.x), y: drawn.map(point => point.y) });
+  const drawn = raws.flat();
   const xMin = axisBound(props.xAxis?.[0]?.min);
   const xMax = axisBound(props.xAxis?.[0]?.max);
   const yMin = axisBound(props.yAxis?.[0]?.min);
   const yMax = axisBound(props.yAxis?.[0]?.max);
   const inside = (value: number, min?: number, max?: number): boolean =>
     (min === undefined || value >= min) && (max === undefined || value <= max);
-  const all = seriesList(props);
   const nameEach = all.length > 1;
+  const measures = all.map((series, index) => scatterMeasure(series, raws[index], props));
+  const grouped = nameEach && scatterSeriesShareOneCloud(all, measures, props);
 
-  const layers = all.map((series, index): MaidrLayer => {
-    const data: ScatterPoint[] = scatterRawPoints(series, props.dataset).flatMap(({ x, y }) => {
+  const pointsOf = (index: number): ScatterPoint[] =>
+    raws[index].flatMap(({ x, y }, at) => {
       const px = toValue(x instanceof Date ? x.getTime() : x);
       const py = toValue(y instanceof Date ? y.getTime() : y);
       if (px === null || py === null || !inside(px, xMin, xMax) || !inside(py, yMin, yMax))
         return [];
-      return [{ x: px, y: py }];
+      const z = measures[index]?.values[at];
+      return [{
+        x: px,
+        y: py,
+        ...(z === undefined ? {} : { z }),
+        ...(grouped ? { zGroup: seriesLabel(all[index], index) } : {}),
+      }];
     });
-    return {
-      id: String(index),
-      type: TraceType.SCATTER,
-      ...(nameEach ? nameOf(drawnLabel(series)) : {}),
-      axes,
-      selectors: scatterSeriesSelector(scope, muiSeriesId(series, index)),
-      data,
-    };
+  const axesOf = (measure: ScatterMeasure | undefined): MaidrLayer['axes'] => ({
+    ...layerAxes(props, { x: drawn.map(point => point.x), y: drawn.map(point => point.y) }),
+    ...(measure?.label ? { z: { label: measure.label } } : {}),
   });
   const legend = nameEach ? all.map(seriesLabel) : undefined;
+
+  if (grouped) {
+    return {
+      layers: [{
+        id: '0',
+        type: TraceType.SCATTER,
+        axes: axesOf(measures.find(measure => measure !== undefined)),
+        // A selector list matches in document order, which is series order.
+        selectors: all.map((series, index) => scatterSeriesSelector(scope, muiSeriesId(series, index))).join(', '),
+        // Legend order. A series MUI draws no label for is listed under the
+        // name the legend of the figure gives it, as its points are.
+        scatterGroups: { levels: all.map(seriesLabel) },
+        data: all.flatMap((_, index) => pointsOf(index)),
+      }],
+      legend,
+    };
+  }
+
+  const layers = all.map((series, index): MaidrLayer => ({
+    id: String(index),
+    type: TraceType.SCATTER,
+    ...(nameEach ? nameOf(drawnLabel(series)) : {}),
+    axes: axesOf(measures[index]),
+    selectors: scatterSeriesSelector(scope, muiSeriesId(series, index)),
+    data: pointsOf(index),
+  }));
   return { layers, legend };
 }
 

@@ -43,7 +43,7 @@ import type { MaidrRechartsProps, RechartsPieAngles, RechartsRidgelineArea, Rech
 import { Children, useEffect, useMemo, useState } from 'react';
 import { Maidr } from '../../maidr-component';
 import { Orientation } from '../../type/grammar';
-import { areaDataKeyFor, categoryAxisReversedFor, categoryAxisReversedPerPanelFor, categoryNamesFor, dotSeriesFor, firstPlaceFor, numberAxisFor, pieAnglesFor, ridgelineAreasFor, ridgelineAxisReversedFor, sankeyAlignFor, stepDirectionFor, tickFormatterFor, tickIntervalFor, timeAxisFor } from './childProps';
+import { areaDataKeyFor, categoryAxisReversedFor, categoryAxisReversedPerPanelFor, categoryNamesFor, dotSeriesFor, firstPlaceFor, numberAxisFor, pieAnglesFor, ridgelineAreasFor, ridgelineAxisReversedFor, sankeyAlignFor, stepDirectionFor, tickFormatterFor, tickIntervalFor, timeAxisFor, zAxisFor } from './childProps';
 import { convertRechartsToMaidr, missingRowWarning, normalizeRechartsSubplotGrid, ridgelineAreaWarning } from './converters';
 import { getPanelClassName } from './selectors';
 import { plottedKeyWarning, tickFormatterWarning, tickIndexWarning, useWarnOnce } from './useRechartsAdapter';
@@ -148,6 +148,7 @@ export function MaidrRecharts({
   ridgelineConfig,
   hexbinConfig,
   boxenConfig,
+  scatterConfig,
   selectorOverride,
   children,
 }: MaidrRechartsProps): JSX.Element {
@@ -302,6 +303,14 @@ export function MaidrRecharts({
     ? tickIndexWarning(id, printed.unnamed, (data ?? []).filter(row => row != null).length)
     : undefined);
 
+  // What a bubble chart sizes its symbols by is on the `<ZAxis>` it already
+  // declares, read the same way and with the same abstention, and never over
+  // a key the config names. Serialised for the memo as the other answers are.
+  const readZAxis = chartType === 'scatter' && !subplots && scatterConfig?.zKey === undefined
+    ? zAxisFor(children)
+    : undefined;
+  const zAxisKey = readZAxis === undefined ? undefined : JSON.stringify(readZAxis);
+
   const maidrData = useMemo(
     () => convertRechartsToMaidr({
       categoryAxisReversed,
@@ -360,12 +369,15 @@ export function MaidrRecharts({
           },
       hexbinConfig,
       boxenConfig,
+      scatterConfig: zAxisKey === undefined
+        ? scatterConfig
+        : { ...scatterConfig, ...(JSON.parse(zAxisKey) as { zKey: string; zLabel?: string }) },
       selectorOverride,
     }),
     // The three facts read out of `children` stand in for it, so a chart that
     // flips `reversed` is still picked up while a parent re-render that only
     // rebuilds the same subtree is not.
-    [id, title, subtitle, caption, data, chartType, xKey, yKeys, layers, subplots, columns, xLabel, yLabel, orientation, categoryAxisReversed, perPanelKey, resolvedStepDirection, pieAnglesKey, dotSeriesKey, resolvedFirstPlace, resolvedTimeAxis, resolvedNumberAxis, categoryNamesKey, fillKeys, binConfig, flowConfig, sankeyAlign, volcanoConfig, errorConfig, forestConfig, survivalConfig, prCurveConfig, percentileBandConfig, waterfallConfig, ganttConfig, gaugeConfig, parallelConfig, ridgelineConfig, ridgelinePlottedKey, ridgelineAxisReversed, ridgelineAreasKey, hexbinConfig, boxenConfig, selectorOverride],
+    [id, title, subtitle, caption, data, chartType, xKey, yKeys, layers, subplots, columns, xLabel, yLabel, orientation, categoryAxisReversed, perPanelKey, resolvedStepDirection, pieAnglesKey, dotSeriesKey, resolvedFirstPlace, resolvedTimeAxis, resolvedNumberAxis, categoryNamesKey, fillKeys, binConfig, flowConfig, sankeyAlign, volcanoConfig, errorConfig, forestConfig, survivalConfig, prCurveConfig, percentileBandConfig, waterfallConfig, ganttConfig, gaugeConfig, parallelConfig, ridgelineConfig, ridgelinePlottedKey, ridgelineAxisReversed, ridgelineAreasKey, hexbinConfig, boxenConfig, scatterConfig, zAxisKey, selectorOverride],
   );
 
   // A formatter that reads its index names the categories by the ticks

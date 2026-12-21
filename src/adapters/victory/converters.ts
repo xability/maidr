@@ -530,17 +530,35 @@ function extractScatterData(
     return { data: { kind: 'dot', points }, count: rawData.length };
   }
 
-  const points: ScatterPoint[] = rawData.map(d => ({
-    x: Number(getX(d)),
-    y: Number(getY(d)),
-  }));
+  // A bubble chart: `bubbleProperty` names the datum field Victory scales
+  // each marker's size from, a measured third quantity. A fixed `size` is a
+  // style, and a `size` function returns a radius the measurement cannot be
+  // read back from, so neither is read. A datum with no number there is still
+  // a point; it only has no third value.
+  const bubble = typeof props.bubbleProperty === 'string' && props.bubbleProperty !== ''
+    ? props.bubbleProperty
+    : undefined;
+  const points: ScatterPoint[] = rawData.map((d) => {
+    const z = bubble === undefined ? undefined : d[bubble];
+    return {
+      x: Number(getX(d)),
+      y: Number(getY(d)),
+      ...(typeof z === 'number' && Number.isFinite(z) ? { z } : {}),
+    };
+  });
   // `Number` of a `Date` is its instant, which is what the point carries.
   const allDates = (get: (d: Record<string, unknown>) => unknown): boolean =>
     rawData.length > 0 && rawData.every(d => isInstant(get(d)));
   const dated = { x: allDates(getX), y: allDates(getY) };
+  const zLabel = bubble !== undefined && points.some(point => point.z !== undefined) ? bubble : undefined;
 
   return {
-    data: { kind: 'scatter', points, ...(dated.x || dated.y ? { dated } : {}) },
+    data: {
+      kind: 'scatter',
+      points,
+      ...(dated.x || dated.y ? { dated } : {}),
+      ...(zLabel ? { zLabel } : {}),
+    },
     count: rawData.length,
   };
 }
@@ -1667,6 +1685,119 @@ function collectDataLayers(
   return layers;
 }
 
+/** A chart's `<VictoryLegend>`: the names it lists, in order, and its title. */
+interface ChartLegend {
+  names: string[];
+  title?: string;
+}
+
+/**
+ * The legend a `<VictoryChart>` draws, when it has one whose every entry is
+ * named.
+ *
+ * `<VictoryLegend data={[{ name: 'Bay' }, ...]} title="Team" />` is the only
+ * place a Victory chart prints what its series are called: nothing ties an
+ * entry to a component but its place in the list.
+ *
+ * @param children - The chart's children
+ * @returns The legend, or `undefined`
+ */
+function chartLegend(children: ReactNode): ChartLegend | undefined {
+  let found: ChartLegend | undefined;
+  Children.forEach(children, (child) => {
+    if (found || !isValidElement(child) || getVictoryDisplayName(child.type) !== 'VictoryLegend')
+      return;
+    const props = child.props as Record<string, unknown>;
+    if (!Array.isArray(props.data))
+      return;
+    const names = props.data.map((entry: unknown) => (entry as { name?: unknown } | null)?.name);
+    if (names.length === 0 || !names.every((name): name is string => typeof name === 'string' && name.trim() !== ''))
+      return;
+    const title = typeof props.title === 'string' && props.title.trim() !== '' ? props.title : undefined;
+    found = { names, ...(title ? { title } : {}) };
+  });
+  return found;
+}
+
+/**
+ * Reads the `VictoryScatter`s a chart draws one after another as one cloud:
+ * a single layer of every series' points, each carrying its series' name as
+ * its group, so the reader gets the whole cloud first and a view per series
+ * after it.
+ *
+ * A series is named by the chart's legend when the legend lists exactly the
+ * chart's scatters, entry for entry; otherwise by its own `name` prop, or by
+ * its place (`Series 2`), as a stack's series are.
+ *
+ * Only scatters that follow each other are joined, in the order they are
+ * declared. Victory renders a chart's children in that order, and the tagger
+ * takes a layer's marks as the next unclaimed ones in the document, so the
+ * joined layer's marks are exactly its series' marks, series by series, which
+ * is the order its points are listed in. A scatter with another layer drawn
+ * between it and the last stays a layer of its own.
+ *
+ * Series also stay apart where one layer could not hold them: one on an axis
+ * of dates and one not, series sized by different fields (or one sized and
+ * one not), or two under the same name, which would be read as one group.
+ *
+ * @param layers - The chart's layers, in declared order
+ * @param children - The chart's children, for its legend
+ * @returns The layers, with each run of scatter series joined
+ */
+function joinScatterSeries(layers: VictoryLayerInfo[], children: ReactNode): VictoryLayerInfo[] {
+  const scatters = layers.filter(layer => layer.data.kind === 'scatter');
+  if (scatters.length < 2)
+    return layers;
+  const legend = chartLegend(children);
+  const listed = legend !== undefined && legend.names.length === scatters.length && scatters.length === layers.length
+    ? legend
+    : undefined;
+  const nameOf = (layer: VictoryLayerInfo): string => {
+    const place = scatters.indexOf(layer);
+    return listed?.names[place] ?? layer.componentName ?? `Series ${place + 1}`;
+  };
+  const shape = (layer: VictoryLayerInfo): string => {
+    const data = layer.data as Extract<VictoryLayerData, { kind: 'scatter' }>;
+    return JSON.stringify([data.dated?.x === true, data.dated?.y === true, data.zLabel ?? null]);
+  };
+
+  const joined: VictoryLayerInfo[] = [];
+  let run: VictoryLayerInfo[] = [];
+  const close = (): void => {
+    const names = run.map(nameOf);
+    if (run.length < 2 || new Set(names).size !== names.length) {
+      joined.push(...run);
+    } else {
+      const [first] = run;
+      const { componentName: _name, ...rest } = first;
+      const data = first.data as Extract<VictoryLayerData, { kind: 'scatter' }>;
+      joined.push({
+        ...rest,
+        data: {
+          ...data,
+          points: run.flatMap((layer, i) =>
+            (layer.data.points as ScatterPoint[]).map(point => ({ ...point, zGroup: names[i] }))),
+          groups: { levels: names, ...(listed?.title ? { label: listed.title } : {}) },
+        },
+        dataCount: run.reduce((sum, layer) => sum + layer.dataCount, 0),
+      });
+    }
+    run = [];
+  };
+  for (const layer of layers) {
+    if (layer.data.kind !== 'scatter') {
+      close();
+      joined.push(layer);
+      continue;
+    }
+    if (run.length > 0 && shape(run[0]) !== shape(layer))
+      close();
+    run.push(layer);
+  }
+  close();
+  return joined;
+}
+
 /**
  * Walks the React element tree to extract Victory data layers into one flat
  * list (single-panel view).
@@ -1689,7 +1820,7 @@ export function extractVictoryLayers(children: ReactNode): VictoryLayerInfo[] {
     if (name === 'VictoryChart') {
       const chartProps = child.props as ChartProps;
       const { labels, invertedIndependent } = extractAxisInfo(chartProps.children);
-      layers.push(...readInDrawnOrder(
+      layers.push(...joinScatterSeries(readInDrawnOrder(
         collectDataLayers(
           chartProps.children,
           labels,
@@ -1699,7 +1830,7 @@ export function extractVictoryLayers(children: ReactNode): VictoryLayerInfo[] {
           { startAngle: chartProps.startAngle, endAngle: chartProps.endAngle },
         ),
         invertedIndependent,
-      ));
+      ), chartProps.children));
     } else {
       layers.push(...collectDataLayers(child, {}, n => String(layers.length + n)));
     }
@@ -1768,7 +1899,7 @@ export function extractVictorySubplots(children: ReactNode): VictorySubplotInfo[
     const chartProps = element.props as ChartProps & { title?: string };
     const { labels, invertedIndependent } = extractAxisInfo(chartProps.children);
     return {
-      layers: readInDrawnOrder(
+      layers: joinScatterSeries(readInDrawnOrder(
         collectDataLayers(
           chartProps.children,
           labels,
@@ -1778,7 +1909,7 @@ export function extractVictorySubplots(children: ReactNode): VictorySubplotInfo[
           { startAngle: chartProps.startAngle, endAngle: chartProps.endAngle },
         ),
         invertedIndependent,
-      ),
+      ), chartProps.children),
       title: typeof chartProps.title === 'string' ? chartProps.title : undefined,
       svgIndex,
     };
@@ -2091,8 +2222,11 @@ function buildMaidrLayer(
       return {
         id: layer.id,
         type: TraceType.SCATTER,
-        axes,
+        // The field the bubbles are sized by is all a Victory chart says of
+        // what their size measures.
+        axes: data.zLabel ? { ...axes, z: { label: data.zLabel } } : axes,
         selectors: selector,
+        ...(data.groups ? { scatterGroups: data.groups } : {}),
         data: data.points,
       };
 

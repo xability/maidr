@@ -146,6 +146,11 @@ export interface HighchartsChart {
        */
       parallelCoordinates?: boolean;
     };
+    /**
+     * The legend, for the title drawn over it: what the chart calls the
+     * thing its series are categories of.
+     */
+    legend?: { title?: { text?: string } };
     plotOptions?: {
       series?: { stacking?: string };
       column?: { stacking?: string };

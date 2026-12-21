@@ -11,6 +11,7 @@ import type {
   LinePoint,
   Maidr,
   MaidrLayer,
+  ScatterPoint,
   SegmentedPoint,
 } from '@type/grammar';
 import type { TextState, TraceState } from '@type/state';
@@ -25,6 +26,7 @@ import { afterAll, beforeEach, describe, expect, it, jest } from '@jest/globals'
 import { Context } from '@model/context';
 import { Figure } from '@model/plot';
 import { Orientation, TraceType } from '@type/grammar';
+import { scatterViewCount } from '@util/scatterGroup';
 import { resolveSubplotLayout } from '@util/subplotLayout';
 
 /**
@@ -430,11 +432,66 @@ describe('convertExcelChart', () => {
       expect(layer.axes).toEqual({ x: { label: 'Age' }, y: { label: 'Height' } });
     });
 
-    it('reads one named point layer per series', () => {
+    it('reads several series as one point layer, each point carrying its series as its category', () => {
       const maidr = convert(chart('XYScatter', [HEIGHT, WEIGHT]));
+      const layer = onlyLayer(maidr);
 
-      expect(layers(maidr).map(layer => [layer.id, layer.name])).toEqual([['0', 'Height'], ['1', 'Weight']]);
+      expect(layer.type).toBe(TraceType.SCATTER);
+      // No name: MAIDR names the whole cloud and each series' view itself.
+      expect(layer.name).toBeUndefined();
+      // Excel's legend lists the series in order and has no title to name them by.
+      expect(layer.scatterGroups).toEqual({ levels: ['Height', 'Weight'] });
+      // Series by series, so a point's index says which series it came from
+      // and where in it; Height's second point has no y and is left out.
+      expect(layer.data).toEqual([
+        { x: 1, y: 10, zGroup: 'Height' },
+        { x: 3, y: 30, zGroup: 'Height' },
+        { x: 1, y: 5, zGroup: 'Weight' },
+        { x: 2, y: 6, zGroup: 'Weight' },
+      ]);
       expect(maidr.subplots[0][0].legend).toEqual(['Height', 'Weight']);
+    });
+
+    it('offers the whole cloud and a view of each series from the one layer', () => {
+      const layer = onlyLayer(convert(chart('XYScatter', [HEIGHT, WEIGHT])));
+
+      expect(scatterViewCount(layer as MaidrLayer)).toBe(2);
+    });
+
+    it('gives a lone series no category', () => {
+      const layer = onlyLayer(convert(chart('XYScatter', [WEIGHT])));
+
+      expect(layer.scatterGroups).toBeUndefined();
+      expect(layer.data).toEqual([{ x: 1, y: 5 }, { x: 2, y: 6 }]);
+    });
+
+    it('leaves a series with no point out of the legend', () => {
+      const blank = { name: 'Blank', xValues: ['1'], yValues: [''] };
+      const layer = onlyLayer(convert(chart('XYScatter', [HEIGHT, blank, WEIGHT])));
+
+      expect(layer.scatterGroups).toEqual({ levels: ['Height', 'Weight'] });
+    });
+
+    it('keeps a layer per value axis when series are measured on both', () => {
+      const secondary = { ...WEIGHT, axisGroup: 'Secondary' as const };
+      const built = layers(convert(chart('XYScatter', [HEIGHT, secondary, { ...WEIGHT, name: 'Girth' }])));
+
+      expect(built.map(layer => [layer.name, layer.scatterGroups])).toEqual([
+        ['Height, Girth', { levels: ['Height', 'Girth'] }],
+        ['Weight', undefined],
+      ]);
+    });
+
+    it.each([
+      ['share a name', 'Height'],
+      ['have a name that is only a colour', '#ff0000'],
+      ['have no name', ' '],
+    ])('keeps a layer per series when two %s', (_, name) => {
+      const built = layers(convert(chart('XYScatter', [HEIGHT, { ...WEIGHT, name }])));
+
+      expect(built).toHaveLength(2);
+      expect(built.map(layer => layer.scatterGroups)).toEqual([undefined, undefined]);
+      expect((built[1].data as ScatterPoint[])[0]).toEqual({ x: 1, y: 5 });
     });
 
     it('numbers the points 1, 2, 3 when no X value is a number, as Excel plots them', () => {
@@ -601,10 +658,37 @@ describe('convertExcelChart', () => {
       expect(onlyLayer(convert(chart('Bubble', [COUNTRIES], AXES))).axes?.z).toEqual({ label: 'Bubble size' });
     });
 
-    it('reads each series as a layer of its own, named after it', () => {
-      const other = { ...COUNTRIES, name: 'Cities', bubbleSizes: ['1', '1', '1', '1'] };
+    it('reads several series as one layer, each bubble keeping its size and carrying its series', () => {
+      const other = { ...COUNTRIES, name: 'Cities', bubbleSizes: ['1', '2', '1', '1'] };
+      const layer = onlyLayer(convert(chart('Bubble', [COUNTRIES, other], AXES)));
 
-      expect(layers(convert(chart('Bubble', [COUNTRIES, other]))).map(layer => layer.name)).toEqual(['Countries', 'Cities']);
+      expect(layer.scatterGroups).toEqual({ levels: ['Countries', 'Cities'] });
+      expect(layer.axes).toEqual({ x: { label: 'GDP' }, y: { label: 'Life expectancy' }, z: { label: 'Bubble size' } });
+      expect(layer.data).toEqual([
+        { x: 1, y: 10, z: 5, zGroup: 'Countries' },
+        { x: 1, y: 10, z: 1, zGroup: 'Cities' },
+        { x: 2, y: 20, z: 2, zGroup: 'Cities' },
+        { x: 4, y: 40, z: 1, zGroup: 'Cities' },
+      ]);
+    });
+
+    it('names the shared size after the header every series has', () => {
+      const countries = { ...COUNTRIES, sizeHeader: 'Population' };
+      const cities = { ...COUNTRIES, name: 'Cities', sizeHeader: ' Population ' };
+
+      expect(onlyLayer(convert(chart('Bubble', [countries, cities]))).axes?.z).toEqual({ label: 'Population' });
+    });
+
+    it('keeps a layer per series when their sizes measure different things', () => {
+      const countries = { ...COUNTRIES, sizeHeader: 'Population' };
+      const cities = { ...COUNTRIES, name: 'Cities', sizeHeader: 'Area' };
+      const built = layers(convert(chart('Bubble', [countries, cities])));
+
+      expect(built.map(layer => [layer.name, layer.axes?.z?.label, layer.scatterGroups])).toEqual([
+        ['Countries', 'Population', undefined],
+        ['Cities', 'Area', undefined],
+      ]);
+      expect(built[0].data).toEqual([{ x: 1, y: 10, z: 5 }]);
     });
   });
 

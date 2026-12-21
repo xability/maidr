@@ -278,9 +278,11 @@ export interface AmChartsBinderOptions {
 
   /**
    * Override individual axis labels.
-   * Keys are `"x"` or `"y"`.
+   * Keys are `"x"` or `"y"`, and `"z"` for what a declared scatter's bullets
+   * are sized by — a `valueField` has no axis and no title, so left out it is
+   * called by the column's own name.
    */
-  axisLabels?: { x?: string; y?: string };
+  axisLabels?: { x?: string; y?: string; z?: string };
 
   /**
    * What a dumbbell chart's two ends are called — "1990" and "2020", "before"

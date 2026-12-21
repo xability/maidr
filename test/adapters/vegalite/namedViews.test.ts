@@ -18,7 +18,7 @@ import type { LinePoint, Maidr, MaidrLayer, ScatterPoint } from '@type/grammar';
  * vega-lite 5.23.0 and vega 5.33.1 (`fixtures/namedViews.ts`).
  */
 import type { NamedViewCapture } from './fixtures/namedViews';
-import { colourGroupPlaces, vegaLiteToMaidr } from '@adapters/vegalite/converters';
+import { vegaLiteToMaidr } from '@adapters/vegalite/converters';
 import { stampFacetCells } from '@adapters/vegalite/facets';
 import { compiledName, viewName } from '@adapters/vegalite/names';
 import { describe, expect, it } from '@jest/globals';
@@ -83,22 +83,15 @@ function bound(capture: NamedViewCapture): { maidr: Maidr; svg: SVGSVGElement } 
 }
 
 /**
- * How many of a layer's points are outlined on a drawn element: a colour
- * group's on its mark's element at each point's place, a line's on a path
- * for each series, and any other's when its selector finds one element per
- * point.
+ * How many of a layer's points are outlined on a drawn element: a line's on
+ * a path for each series, and any other's when its selector finds one element
+ * per point.
  *
  * @param layer - The layer
  * @param svg - The drawn chart
  * @returns Its points, and how many of them are outlined
  */
 function outlines(layer: MaidrLayer, svg: SVGSVGElement): [points: number, outlined: number] {
-  const places = colourGroupPlaces(layer);
-  if (places) {
-    const elements = [...svg.querySelectorAll(places.marks)]
-      .flatMap(group => [...group.children].filter(child => child.tagName === places.element));
-    return [places.positions.length, places.positions.filter(position => elements[position] !== undefined).length];
-  }
   if (Array.isArray(layer.selectors)) {
     const series = layer.data as LinePoint[][];
     const selectors = layer.selectors as string[];
@@ -128,7 +121,7 @@ describe('a vega-lite chart whose views declare names', () => {
 
     // Before: `b` first, as its rows first name it; the colour scale is
     // `v_color`, not `color`.
-    expect(maidr.subplots[0][0].layers.map(layer => layer.name)).toEqual(['a', 'b']);
+    expect(maidr.subplots[0][0].layers.map(layer => layer.scatterGroups?.levels)).toEqual([['a', 'b']]);
   });
 
   it('reads a named scatter in the order its marks are drawn', () => {

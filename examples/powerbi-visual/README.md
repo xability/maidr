@@ -9,7 +9,7 @@ It runs in **companion mode**: it draws no chart of its own. You place it next t
 | File | What it does |
 |---|---|
 | `pbiviz.json` | The visual's name, GUID, version and the visuals API version (5.11.1). |
-| `capabilities.json` | Field wells (Axis, Legend, Values, plus X Axis and Y Axis for a scatter), a categorical mapping grouped by Legend, the format pane's *Accessible chart* card, `supportsKeyboardFocus` and empty `privileges`. |
+| `capabilities.json` | Field wells (Axis, Legend, Values, plus X Axis, Y Axis and Size for a scatter), a categorical mapping grouped by Legend, the format pane's *Accessible chart* card, `supportsKeyboardFocus` and empty `privileges`. |
 | `src/visual.ts` | `bindPowerBI` in the constructor, `binding.update()` with the format-pane settings in `update()`, selection ids from `onNavigate`, focus handling, and `dispose()` in `destroy()`. |
 | `src/settings.ts` | The format pane card: chart type, bar mode and title. |
 | `style/visual.less` | Styles for the wrapper and companion mode's visible label. |
@@ -43,7 +43,7 @@ To try changes live against the Power BI service, turn on developer mode in the 
 
 1. In Power BI Desktop or the Power BI service, open the **Visualizations** pane, select **…** (Get more visuals), then **Import a visual from a file**, and choose the `.pbiviz` file.
 2. Add a native chart, for example a clustered column chart, and set up its fields.
-3. Add the **MAIDR Accessible Chart** visual beside it and drag the **same** fields into **Axis**, **Legend** and **Values**. For a scatter, use **X Axis (scatter)** and **Y Axis (scatter)** instead of **Values**.
+3. Add the **MAIDR Accessible Chart** visual beside it and drag the **same** fields into **Axis**, **Legend** and **Values**. For a scatter, use **X Axis (scatter)** and **Y Axis (scatter)** instead of **Values**, and **Size (scatter)** for a bubble chart's size measure.
 4. In the format pane, open **Accessible chart** and set **Chart type** and **Bar mode** to match the native chart (MAIDR cannot tell a clustered chart from a stacked one by its data). Give it a **Title**, which is announced when the reader enters the chart and shown as the companion's visible label.
 5. Size the companion small and keep it next to the native chart.
 

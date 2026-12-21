@@ -566,6 +566,142 @@ describe('scatter charts', () => {
     expect(layer.data).toEqual([{ x: 170, y: 65 }, { x: 160, y: 55 }]);
     expect(layer.axes).toEqual({ x: { label: 'Height' }, y: { label: 'Weight' } });
   });
+
+  const NORTH = { data: [{ x: 1, y: 2 }, { x: 3, y: 4 }], label: 'North' };
+  const SOUTH = { data: [{ x: 2, y: 1 }], label: 'South' };
+
+  it('reads several series as one layer whose points name their series, in legend order', () => {
+    const { layers, legend } = convertMuiChart('scatter', { series: [NORTH, SOUTH] }, SCOPE);
+
+    expect(layers).toHaveLength(1);
+    expect(layers[0].type).toBe(TraceType.SCATTER);
+    // Unnamed, so the core names the whole cloud and each series' view itself.
+    expect(layers[0].name).toBeUndefined();
+    expect(layers[0].scatterGroups).toEqual({ levels: ['North', 'South'] });
+    expect(layers[0].data).toEqual([
+      { x: 1, y: 2, zGroup: 'North' },
+      { x: 3, y: 4, zGroup: 'North' },
+      { x: 2, y: 1, zGroup: 'South' },
+    ]);
+    expect(legend).toEqual(['North', 'South']);
+  });
+
+  it('names every series\' markers with one selector, series by series', () => {
+    const [layer] = convertMuiChart('scatter', { series: [NORTH, { ...SOUTH, id: 's' }] }, SCOPE).layers;
+
+    expect(layer.selectors).toBe(
+      '#c g[data-series="auto-generated-id-0"] .MuiScatterChart-marker, '
+      + '#c g[data-series="s"] .MuiScatterChart-marker',
+    );
+  });
+
+  it('leaves a point MUI does not draw out of the one layer too', () => {
+    const [layer] = convertMuiChart('scatter', {
+      xAxis: [{ max: 2 }],
+      series: [NORTH, SOUTH],
+    }, SCOPE).layers;
+
+    expect((layer.data as ScatterPoint[]).map(point => `${point.zGroup}:${point.x}`)).toEqual(['North:1', 'South:2']);
+  });
+
+  it('leaves a single series a plain layer, with no group on its points', () => {
+    const { layers, legend } = convertMuiChart('scatter', { series: [NORTH] }, SCOPE);
+
+    expect(layers).toHaveLength(1);
+    expect(layers[0].scatterGroups).toBeUndefined();
+    expect(layers[0].data).toEqual([{ x: 1, y: 2 }, { x: 3, y: 4 }]);
+    expect(layers[0].selectors).toBe('#c g[data-series="auto-generated-id-0"] .MuiScatterChart-marker');
+    expect(legend).toBeUndefined();
+  });
+
+  it('keeps a layer per series where two series share a legend name', () => {
+    const layers = convertMuiChart('scatter', { series: [NORTH, { ...SOUTH, label: 'North' }] }, SCOPE).layers;
+
+    expect(layers.map(layer => layer.name)).toEqual(['North', 'North']);
+    expect(layers.map(layer => layer.scatterGroups)).toEqual([undefined, undefined]);
+    expect(layers[1].data).toEqual([{ x: 2, y: 1 }]);
+  });
+
+  it('keeps a layer per series where one is drawn on a second axis', () => {
+    const layers = convertMuiChart('scatter', {
+      yAxis: [{ id: 'left' }, { id: 'right' }],
+      series: [NORTH, { ...SOUTH, yAxisId: 'right' }],
+    }, SCOPE).layers;
+
+    expect(layers.map(layer => layer.name)).toEqual(['North', 'South']);
+    expect(layers.every(layer => layer.scatterGroups === undefined)).toBe(true);
+    expect(layers[0].data).toEqual([{ x: 1, y: 2 }, { x: 3, y: 4 }]);
+  });
+
+  it('reads the value a size axis sizes the markers by as a numeric z, named by its column', () => {
+    const [layer] = convertMuiChart('scatter', {
+      dataset: [{ h: 170, w: 65, age: 30 }, { h: 180, w: 80, age: null }, { h: 160, w: 55, age: 41 }],
+      zAxis: [{ sizeMap: { type: 'continuous' } }],
+      series: [{ datasetKeys: { x: 'h', y: 'w', sizeValue: 'age' } }],
+    }, SCOPE).layers;
+
+    // A missing measurement leaves the key out; the point is still read.
+    expect(layer.data).toEqual([{ x: 170, y: 65, z: 30 }, { x: 180, y: 80 }, { x: 160, y: 55, z: 41 }]);
+    expect(layer.axes?.z).toEqual({ label: 'age' });
+    expect(layer.scatterGroups).toBeUndefined();
+  });
+
+  it('carries both the series and the size of a bubble chart of several series', () => {
+    const [layer, ...rest] = convertMuiChart('scatter', {
+      zAxis: [{ sizeMap: { type: 'continuous' } }],
+      series: [
+        { label: 'North', data: [{ x: 1, y: 2, sizeValue: 10 }] },
+        { label: 'South', data: [{ x: 2, y: 1, sizeValue: 20 }] },
+      ],
+    }, SCOPE).layers;
+
+    expect(rest).toHaveLength(0);
+    expect(layer.data).toEqual([
+      { x: 1, y: 2, z: 10, zGroup: 'North' },
+      { x: 2, y: 1, z: 20, zGroup: 'South' },
+    ]);
+    // Inline points name no column, and MUI's z axis has no label.
+    expect(layer.axes?.z).toBeUndefined();
+  });
+
+  it('reads a continuous colour axis\'s value as z, from the points or from the axis', () => {
+    const fromPoints = convertMuiChart('scatter', {
+      zAxis: [{ id: 'heat', colorMap: { type: 'continuous' } }],
+      series: [{ colorAxisId: 'heat', data: [{ x: 1, y: 2, colorValue: 5 }, { x: 2, y: 3, z: 7 }] }],
+    }, SCOPE).layers[0];
+    const fromAxis = convertMuiChart('scatter', {
+      dataset: [{ h: 1, w: 2, temp: 5 }, { h: 2, w: 3, temp: 7 }],
+      zAxis: [{ dataKey: 'temp', colorMap: { type: 'piecewise' } }],
+      series: [{ datasetKeys: { x: 'h', y: 'w' } }],
+    }, SCOPE).layers[0];
+
+    expect(fromPoints.data).toEqual([{ x: 1, y: 2, z: 5 }, { x: 2, y: 3, z: 7 }]);
+    expect(fromAxis.data).toEqual([{ x: 1, y: 2, z: 5 }, { x: 2, y: 3, z: 7 }]);
+    expect(fromAxis.axes?.z).toEqual({ label: 'temp' });
+  });
+
+  it('reads no z from a value the chart maps through no scale, or sorts into classes', () => {
+    const data = [{ x: 1, y: 2, sizeValue: 10, colorValue: 3 }];
+    for (const zAxis of [undefined, [{}], [{ sizeMap: { type: 'ordinal' as const }, colorMap: { type: 'ordinal' as const } }]]) {
+      const [layer] = convertMuiChart('scatter', { zAxis, series: [{ data }] }, SCOPE).layers;
+
+      expect(layer.data).toEqual([{ x: 1, y: 2 }]);
+      expect(layer.axes?.z).toBeUndefined();
+    }
+  });
+
+  it('keeps a layer per series where only one of them measures a third value', () => {
+    const layers = convertMuiChart('scatter', {
+      zAxis: [{ id: 'size', sizeMap: { type: 'continuous' } }, { id: 'none' }],
+      series: [
+        { label: 'North', sizeAxisId: 'size', data: [{ x: 1, y: 2, sizeValue: 10 }] },
+        { label: 'South', sizeAxisId: 'none', data: [{ x: 2, y: 1 }] },
+      ],
+    }, SCOPE).layers;
+
+    expect(layers.map(layer => layer.name)).toEqual(['North', 'South']);
+    expect(layers.map(layer => layer.data)).toEqual([[{ x: 1, y: 2, z: 10 }], [{ x: 2, y: 1 }]]);
+  });
 });
 
 describe('pie charts', () => {
@@ -659,8 +795,10 @@ describe('blank and padded series labels', () => {
 
     expect(line.data).toEqual([[{ x: 0, y: 1 }, { x: 1, y: 2 }]]);
     expect(spokes.data).toEqual([[{ x: 'Speed', y: 80 }]]);
-    expect(scatter.layers.map(layer => layer.name)).toEqual(['North', undefined]);
-    // Among several series, it takes the name that tells it apart.
+    // Among several series, it takes the name that tells it apart: in the
+    // legend, and as the group its points are read under.
+    expect(scatter.layers[0].scatterGroups).toEqual({ levels: ['North', 'Series 2'] });
+    expect((scatter.layers[0].data as ScatterPoint[]).map(point => point.zGroup)).toEqual(['North', 'Series 2']);
     expect(scatter.legend).toEqual(['North', 'Series 2']);
     expect(flows.name).toBeUndefined();
   });
@@ -675,7 +813,8 @@ describe('blank and padded series labels', () => {
 
     expect(line.data).toEqual([[{ x: 0, y: 1, z: 'North' }]]);
     expect(spokes.data).toEqual([[{ x: 'Speed', y: 80, z: 'North' }]]);
-    expect(scatter.layers.map(layer => layer.name)).toEqual(['North', 'South']);
+    expect(scatter.layers[0].scatterGroups).toEqual({ levels: ['North', 'South'] });
+    expect((scatter.layers[0].data as ScatterPoint[]).map(point => point.zGroup)).toEqual(['North', 'South']);
     expect(scatter.legend).toEqual(['North', 'South']);
     expect(flows.name).toBe('Energy');
   });

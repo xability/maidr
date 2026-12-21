@@ -1092,9 +1092,17 @@ function buildLineData(
  * `D[1]`: on a point cloud the dimensions are detail fields whose combination
  * is what identifies the mark.
  *
+ * A legend dimension ({@link scatterLegend}) is each point's `zGroup`: the
+ * category it is drawn in, beside whatever `z` measures. The points stay one
+ * layer in row order -- MAIDR builds the view of each category itself, and
+ * reports a point by its index here whichever view the reader is in, so the
+ * criteria index needs no second shape. A row whose legend cell is a gap gets
+ * no `zGroup`, never a made-up name.
+ *
  * @param measures - Measures in read order; `[0]` is x, `[1]` is y, `[2]` is z.
  * @param dimensions - Every dimension, used to address the mark.
  * @param rows - The worksheet's rows, in view order.
+ * @param legend - The dimension the marks are coloured or shaped by, if any.
  * @returns The points and their per-index criteria, or `null` when none had
  * both coordinates.
  */
@@ -1102,6 +1110,7 @@ function buildScatterData(
   measures: readonly TableauMeasureColumn[],
   dimensions: readonly TableauDimensionColumn[],
   rows: readonly TableauRow[],
+  legend: TableauDimensionColumn | null,
 ): LayerBuild | null {
   const xMeasure = measures[0];
   const yMeasure = measures[1];
@@ -1120,7 +1129,12 @@ function buildScatterData(
       continue;
     }
     const z = zMeasure === undefined ? null : toFiniteNumber(row[zMeasure.viewIndex]);
-    data.push(z === null ? { x, y } : { x, y, z });
+    const point: ScatterPoint = z === null ? { x, y } : { x, y, z };
+    const category = legend === null ? '' : toCategoryKey(row[legend.viewIndex]);
+    if (category !== '') {
+      point.zGroup = category;
+    }
+    data.push(point);
     points.push(rowCriteria(dimensions, row));
   }
 
@@ -1205,6 +1219,7 @@ function buildHeatData(
  * @param rows - The worksheet's rows, in view order.
  * @param horizontal - Whether the layer is horizontal. Only the bar families
  * are oriented, so only they read it; the rest ignore it.
+ * @param legend - A point cloud's legend dimension; no other family reads it.
  * @returns The built payload, or `null` when the worksheet yields no data.
  */
 function buildData(
@@ -1212,6 +1227,7 @@ function buildData(
   plan: ColumnPlan,
   rows: readonly TableauRow[],
   horizontal: boolean,
+  legend: TableauDimensionColumn | null,
 ): LayerBuild | null {
   const { category, group, value, measures, dimensions } = plan;
 
@@ -1230,7 +1246,7 @@ function buildData(
         ? null
         : buildLineData(category, group, value, rows);
     case 'scatter':
-      return buildScatterData(measures, dimensions, rows);
+      return buildScatterData(measures, dimensions, rows, legend);
     case 'heat':
       return category === null || group === null || value === null
         ? null
@@ -1480,6 +1496,56 @@ function buildPrCurveLayer(
 }
 
 /**
+ * The dimension a point cloud's marks are coloured or shaped by: its legend.
+ *
+ * Summary data lists a worksheet's fields without saying what each does, so
+ * a dimension is a legend only on direct evidence:
+ *
+ * - the page named it as the group (`overrides.z`), or
+ * - the active marks card has it on Color or, failing that, on Shape. A
+ *   field found on Color is a legend whatever its palette; the palette itself
+ *   is never read, since a rendered colour is not the data that produced it.
+ *
+ * A measure on Color or Size is not looked for here: a third measure is
+ * already the points' `z`, by position, and the card does not change that.
+ * Without a specification or an override there is no evidence, and the
+ * points carry no category -- a dimension on Detail looks exactly the same
+ * in the summary data.
+ *
+ * @param snapshot - The worksheet snapshot.
+ * @param plan - The worksheet's column plan.
+ * @param override - The page's overrides for this worksheet.
+ * @returns The legend dimension, or `null`.
+ */
+function scatterLegend(
+  snapshot: WorksheetSnapshot,
+  plan: ColumnPlan,
+  override: TableauWorksheetOverride,
+): TableauDimensionColumn | null {
+  // An unresolved name was already warned about when the columns were planned.
+  const requested = override.z === undefined ? null : resolveColumn(override.z, plan.dimensions);
+  if (requested !== null) {
+    return requested;
+  }
+  const spec = snapshot.spec;
+  // Range-checked as `activeMarkType` does, which has already warned.
+  const card = spec?.marksSpecifications?.[spec.activeMarksSpecificationIndex] ?? spec?.marksSpecifications?.[0];
+  for (const type of ['color', 'shape'] as const) {
+    for (const encoding of card?.encodings ?? []) {
+      if (encoding.type !== type) {
+        continue;
+      }
+      const dimension = plan.dimensions.find(one =>
+        one.column.fieldId === encoding.field.fieldId || one.caption === unwrapped(encoding.field.name));
+      if (dimension !== undefined) {
+        return dimension;
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * Build the single layer one worksheet contributes.
  *
  * One worksheet is exactly one layer, and one layer is exactly one subplot, so
@@ -1533,7 +1599,8 @@ function buildLayer(
   const horizontal = override.orientation === Orientation.HORIZONTAL
     && (family === 'bar' || family === 'segmented');
 
-  const build = buildData(type, plan, snapshot.rows, horizontal);
+  const legend = family === 'scatter' ? scatterLegend(snapshot, plan, override) : null;
+  const build = buildData(type, plan, snapshot.rows, horizontal, legend);
   if (build === null) {
     warnOnce(
       warned,
@@ -1549,6 +1616,12 @@ function buildLayer(
     axes: buildAxes(family, plan, override, horizontal),
     data: build.data,
   };
+  // The legend is named by its field. Its order is not declared anywhere in
+  // the payload -- a manual sort leaves no trace in summary data -- so no
+  // `levels` are given and MAIDR reads the categories in view order.
+  if (legend !== null && (build.data as ScatterPoint[]).some(point => point.zGroup !== undefined)) {
+    layer.scatterGroups = { label: legend.caption };
+  }
   // Nothing in the summary data says which way Tableau drew the bars, or where
   // a step jumps, so both are emitted only when the page declared them.
   if (override.orientation !== undefined) {

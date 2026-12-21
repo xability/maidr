@@ -68,6 +68,8 @@ import {
   planDeclarations,
   readForestOptions,
   readThresholdOptions,
+  scatterLevels,
+  scatterSizeField,
 } from './declaration';
 import {
   classifySeriesKind,
@@ -825,12 +827,21 @@ function buildDeclaredLayer(
       if (data.length === 0) {
         return null;
       }
+      // The legend's order. amCharts' legend has no title of its own, so the
+      // categories are not given a name.
+      const levels = scatterLevels(declared);
+      // A third axis only where a size was measured, named by the caller or
+      // else by the column the bullets are sized from.
+      const sizeLabel = data.some(point => typeof point.z === 'number')
+        ? options?.axisLabels?.z ?? scatterSizeField(declared)
+        : undefined;
       return {
         ...named,
         type: TraceType.SCATTER,
         name: declaration.name ?? cloudName(declared),
         ...cloudSelector(declared, containerEl),
-        axes,
+        axes: sizeLabel === undefined ? axes : { ...axes, z: { label: sizeLabel } },
+        ...(levels ? { scatterGroups: { levels } } : {}),
         data,
       };
     }

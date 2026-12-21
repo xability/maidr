@@ -40,6 +40,7 @@ import { afterEach, describe, expect, it } from '@jest/globals';
 import { BarTrace } from '@model/bar';
 import { LineTrace } from '@model/line';
 import { ScatterTrace } from '@model/scatter';
+import { categoryViews, scatterGroups } from '@model/scatterGroups';
 import { SegmentedTrace } from '@model/segmented';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -331,7 +332,7 @@ describe('an eCharts scatter layer', () => {
 });
 
 describe('two eCharts scatter series', () => {
-  it('each outline only their own points', () => {
+  it('each outline only their own points when the legend does not tell them apart', () => {
     // Every mark on the chart is painted alike and stamped in one pass, so
     // the stamp has to say which series a mark belongs to as well as which
     // datum it is. Naming them all alike would put the second series' points
@@ -341,7 +342,7 @@ describe('two eCharts scatter series', () => {
     const layers = createMaidrFromEChart(
       fakeInstance([
         { type: 'scatter', values: [1, 2], positions: [10, 20], name: 'one' },
-        { type: 'scatter', values: [3, 4, 5], positions: [30, 40, 50], name: 'two' },
+        { type: 'scatter', values: [3, 4, 5], positions: [30, 40, 50], name: 'one' },
       ]),
       container,
     ).subplots[0][0].layers;
@@ -354,6 +355,40 @@ describe('two eCharts scatter series', () => {
     expect(highlighted(first, 0, 1)).toEqual(['mark-1']);
     expect(highlighted(second, 0, 0)).toEqual(['mark-2']);
     expect(highlighted(second, 0, 2)).toEqual(['mark-4']);
+  });
+
+  it('are one cloud whose every point, in every view, outlines its own mark', () => {
+    // Named apart, the series are one layer with one selector, and the n-th
+    // mark it matches has to be the n-th point: the views MAIDR makes per
+    // series borrow the cloud's marks by index.
+    const container = drawnChart(5, 0);
+    const layers = createMaidrFromEChart(
+      fakeInstance([
+        { type: 'scatter', values: [1, 2], positions: [10, 20], name: 'one' },
+        { type: 'scatter', values: [3, 4, 5], positions: [30, 40, 50], name: 'two' },
+      ]),
+      container,
+    ).subplots[0][0].layers;
+
+    expect(layers).toHaveLength(1);
+    const [layer] = layers;
+    expect(layer.scatterGroups).toEqual({ levels: ['one', 'two'] });
+    expect((layer.data as { zGroup?: string }[]).map(point => point.zGroup))
+      .toEqual(['one', 'one', 'two', 'two', 'two']);
+    const all = new ScatterTrace(layer);
+    const groups = scatterGroups(layer);
+    if (!groups) {
+      throw new Error('no legend read');
+    }
+    const [one, two] = [...categoryViews(layer, groups, all)]
+      .map(subset => new ScatterTrace(subset.layer, subset.view));
+
+    expect(highlighted(all, 0, 0)).toEqual(['mark-0']);
+    expect(highlighted(all, 0, 2)).toEqual(['mark-2']);
+    expect(highlighted(all, 0, 4)).toEqual(['mark-4']);
+    expect(highlighted(one, 0, 1)).toEqual(['mark-1']);
+    expect(highlighted(two, 0, 0)).toEqual(['mark-2']);
+    expect(highlighted(two, 0, 2)).toEqual(['mark-4']);
   });
 });
 

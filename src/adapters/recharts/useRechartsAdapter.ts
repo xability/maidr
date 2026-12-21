@@ -193,6 +193,7 @@ export function useRechartsAdapter(config: RechartsAdapterConfig): Maidr {
     ridgelineConfig,
     hexbinConfig,
     boxenConfig,
+    scatterConfig,
     selectorOverride,
   } = config;
   useWarnOnce(chartType === 'ridgeline' && ridgelineConfig !== undefined && ridgelineConfig.plottedKey === undefined
@@ -257,8 +258,9 @@ export function useRechartsAdapter(config: RechartsAdapterConfig): Maidr {
       ridgelineConfig,
       hexbinConfig,
       boxenConfig,
+      scatterConfig,
       selectorOverride,
     }),
-    [id, title, subtitle, caption, data, chartType, categoryAxisReversed, categoryAxisReversedPerPanel, stepDirection, pieAngles, dotSeriesKey, firstPlace, timeAxis, numberAxis, categoryNamesKey, xKey, yKeys, layers, subplots, columns, xLabel, yLabel, orientation, fillKeys, binConfig, flowConfig, volcanoConfig, errorConfig, forestConfig, survivalConfig, prCurveConfig, percentileBandConfig, waterfallConfig, ganttConfig, gaugeConfig, parallelConfig, ridgelineConfig, hexbinConfig, boxenConfig, selectorOverride],
+    [id, title, subtitle, caption, data, chartType, categoryAxisReversed, categoryAxisReversedPerPanel, stepDirection, pieAngles, dotSeriesKey, firstPlace, timeAxis, numberAxis, categoryNamesKey, xKey, yKeys, layers, subplots, columns, xLabel, yLabel, orientation, fillKeys, binConfig, flowConfig, volcanoConfig, errorConfig, forestConfig, survivalConfig, prCurveConfig, percentileBandConfig, waterfallConfig, ganttConfig, gaugeConfig, parallelConfig, ridgelineConfig, hexbinConfig, boxenConfig, scatterConfig, selectorOverride],
   );
 }

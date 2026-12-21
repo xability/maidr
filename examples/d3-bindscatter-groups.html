@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>MAIDR + D3.js Scatter Plot in Groups</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script type="text/javascript" src="../dist/maidr.js"></script>
+    <script type="text/javascript" src="../dist/d3.js"></script>
+  </head>
+  <body>
+    <h1>D3.js Bubble Chart in Groups with MAIDR</h1>
+    <p>
+      Tab to the chart. It opens on all three species together; press Page
+      Down to read one species at a time, each with its own sound. Weight is
+      the distance you hear.
+    </p>
+    <div id="chart"></div>
+
+    <script>
+      // Sample data: height against wingspan, sized by weight, coloured by species.
+      const birds = [
+        { height: 12, wingspan: 20, weight: 18, species: 'Wren' },
+        { height: 31, wingspan: 60, weight: 310, species: 'Crow' },
+        { height: 14, wingspan: 23, weight: 21, species: 'Wren' },
+        { height: 23, wingspan: 38, weight: 95, species: 'Jay' },
+        { height: 33, wingspan: 64, weight: 330, species: 'Crow' },
+        { height: 25, wingspan: 41, weight: 104, species: 'Jay' },
+        { height: 13, wingspan: 21, weight: 19, species: 'Wren' },
+        { height: 34, wingspan: 66, weight: 345, species: 'Crow' },
+        { height: 24, wingspan: 39, weight: 99, species: 'Jay' },
+      ];
+
+      // Chart dimensions
+      const margin = { top: 40, right: 110, bottom: 50, left: 60 };
+      const width = 640 - margin.left - margin.right;
+      const height = 400 - margin.top - margin.bottom;
+
+      // Create SVG
+      const svg = d3.select('#chart')
+        .append('svg')
+        .attr('id', 'd3-scatter-groups-chart')
+        .attr('width', width + margin.left + margin.right)
+        .attr('height', height + margin.top + margin.bottom)
+        .append('g')
+        .attr('transform', `translate(${margin.left},${margin.top})`);
+
+      // Scales
+      const x = d3.scaleLinear().domain([10, 36]).range([0, width]);
+      const y = d3.scaleLinear().domain([15, 70]).range([height, 0]);
+      const radius = d3.scaleSqrt().domain([0, 350]).range([0, 18]);
+      // The legend's order, which the binder is told below.
+      const color = d3.scaleOrdinal()
+        .domain(['Wren', 'Jay', 'Crow'])
+        .range(['#0966b0', '#b24600', '#05775f']);
+
+      // Points: one selection for every species, so one selector names them
+      // all in the order they are drawn.
+      svg.selectAll('circle.dot')
+        .data(birds)
+        .join('circle')
+        .attr('class', 'dot')
+        .attr('cx', d => x(d.height))
+        .attr('cy', d => y(d.wingspan))
+        .attr('r', d => radius(d.weight))
+        .attr('fill', d => color(d.species))
+        .attr('fill-opacity', 0.25)
+        .attr('stroke', d => color(d.species))
+        .attr('stroke-width', 2);
+
+      // Axes
+      svg.append('g')
+        .attr('transform', `translate(0,${height})`)
+        .call(d3.axisBottom(x));
+
+      svg.append('g')
+        .call(d3.axisLeft(y));
+
+      // Legend
+      const legend = svg.append('g').attr('transform', `translate(${width + 20},0)`);
+      legend.append('text').attr('font-weight', 'bold').text('Species');
+      color.domain().forEach((species, i) => {
+        legend.append('circle')
+          .attr('class', 'key')
+          .attr('cx', 6)
+          .attr('cy', 20 + i * 20)
+          .attr('r', 6)
+          .attr('fill', color(species));
+        legend.append('text').attr('x', 18).attr('y', 24 + i * 20).text(species);
+      });
+
+      // Title
+      svg.append('text')
+        .attr('x', width / 2)
+        .attr('y', -10)
+        .attr('text-anchor', 'middle')
+        .style('font-size', '16px')
+        .text('Birds by height and wingspan');
+
+      // Axis labels
+      svg.append('text')
+        .attr('x', width / 2)
+        .attr('y', height + 40)
+        .attr('text-anchor', 'middle')
+        .text('Height (cm)');
+
+      svg.append('text')
+        .attr('transform', 'rotate(-90)')
+        .attr('x', -height / 2)
+        .attr('y', -45)
+        .attr('text-anchor', 'middle')
+        .text('Wingspan (cm)');
+
+      // === MAIDR Integration ===
+      // `zGroup` reads the legend's name and `z` the measured weight: never
+      // the colour or the radius they are drawn as.
+      const svgElement = document.getElementById('d3-scatter-groups-chart');
+      const result = maidrD3.bindD3Scatter(svgElement, {
+        selector: 'circle.dot',
+        title: 'Birds by height and wingspan',
+        axes: {
+          x: { label: 'Height (cm)' },
+          y: { label: 'Wingspan (cm)' },
+          z: { label: 'Weight (g)' },
+        },
+        x: 'height',
+        y: 'wingspan',
+        z: 'weight',
+        zGroup: 'species',
+        scatterGroups: { label: 'Species', levels: color.domain() },
+      });
+      // The binder auto-applies `maidr-data` to the SVG.
+      void result;
+    </script>
+  </body>
+</html>

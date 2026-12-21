@@ -154,6 +154,18 @@ export type VictoryLayerData
        * instant and this says the axis is one of dates.
        */
       dated?: { x: boolean; y: boolean };
+      /**
+       * The datum field a bubble chart sizes its markers by
+       * (`bubbleProperty`), which each point carries as its numeric `z`.
+       */
+      zLabel?: string;
+      /**
+       * Set when the points are those of several `VictoryScatter`s drawn one
+       * after another, each point carrying its series as `zGroup`: the
+       * series' names in the order they are declared, and the legend's
+       * title when it names them.
+       */
+      groups?: { levels: string[]; label?: string };
     }
     /**
      * A `VictoryScatter` whose x values name categories — a Cleveland dot

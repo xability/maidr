@@ -221,6 +221,12 @@ A third and further dimension is ignored, with one warning naming them. Grouping
 
 When a visual specification *is* available, the mark type outranks the ladder above: `bar` reads as a bar or dodged bar, `line` as a line, `area` as an area, `pie` as a pie, `square`/`heatmap` as a heatmap when the grid is complete, and `circle`/`shape` as a scatter when there are two measures to put on the axes. Those are eight of the thirteen mark types Tableau declares; the other five are refused — see [Box plots, histograms, gantt charts, treemaps and choropleths](#box-plots-histograms-gantt-charts-treemaps-and-choropleths). A mark type from a later Tableau than this list knows about falls through to the ladder rather than being guessed at.
 
+**A scatter's legend.** A scatter is always one `point` layer, its points in row order. When the active marks card has a dimension on Color — or, with none there, on Shape — that dimension is each point's category: the point carries the cell's text as `zGroup`, and the layer names the field in `scatterGroups.label`. From that MAIDR offers the whole cloud and a view of each category, each with a sound of its own, and reports a point by its index in the layer whichever view the reader is in, so mark selection addresses the same mark as before. A third measure is still each point's numeric `z`, named on the `z` axis, beside the category. Three limits, all deliberate:
+
+- The category is the field's *value*, never its paint: the palette is not read, and a measure on Color adds no category.
+- Tableau reports no legend order — a manual sort leaves no trace in the summary data — so no `scatterGroups.levels` are emitted and the categories read in view order.
+- Without a visual specification nothing says which dimension is on Color: a legend field and a Detail field look the same in the summary data, so the points carry no category. Name the dimension with `overrides[name].z` to declare it. A row whose legend cell is empty gets no `zGroup` rather than a made-up one.
+
 A dual-axis worksheet reports one marks card per measure. Only the active card is read, and a warning names how many there were: nothing in the API says which axis a card belongs to, or which summary-data column came from it, so merging them into one figure would be invention.
 
 ### Precision-recall curve [experimental]
@@ -432,7 +438,7 @@ Every field is JSON-serializable by design, so the same object is what the [dash
 | `title` | `string?` | Layer title. Defaults to the worksheet name. |
 | `x` | `string?` | `Column.fieldName` (or `fieldId`) to use as the category / x axis. |
 | `y` | `string?` | The measure to use as the value. |
-| `z` | `string?` | The dimension to group series by. |
+| `z` | `string?` | The dimension to group series by. On a scatter, the dimension that is each point's category (its legend). |
 | `orientation` | `Orientation?` — `'horz'` or `'vert'` | Emitted only when set — the summary data does not reveal it. Read only by the bar family. Any other string is treated as horizontal by the model, not ignored. |
 | `stepDirection` | `StepDirection?` — `'hv'`, `'vh'` or `'mid'` | Emitted only when set, for a step reading. |
 | `axes` | `{ x?: string; y?: string; z?: string }?` | Axis labels. Default to the resolved columns' captions — swapped along with the payload on a horizontal bar layer. An explicit caption always wins, and names the axis as the layer emits it. |

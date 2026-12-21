@@ -369,7 +369,7 @@ describe('createMaidrFromFrappeChart (dot)', () => {
     expect(layer.type).toBe(TraceType.DOT);
   });
 
-  it('warns that only the first dataset of a multi-series scatter is converted', () => {
+  it('reads the datasets of a scatter as one cloud, each point naming its dataset', () => {
     const layer = onlyLayer(
       {
         data: {
@@ -380,10 +380,47 @@ describe('createMaidrFromFrappeChart (dot)', () => {
       'scatter',
     );
 
-    // The layer carries A alone, so its selector has to carry A's dots alone —
-    // the broad line selector matches every dataset group's circles, and the
-    // scatter trace groups the surplus by geometry rather than rejecting it,
-    // outlining a mark that belongs to a series never announced.
+    expect(layer.scatterGroups).toEqual({ levels: ['One', 'Two'] });
+    // Frappe appends a group of dots per dataset, in dataset order, so the
+    // points are listed dataset after dataset and the n-th dot the selector
+    // matches is the n-th point.
+    expect(layer.data as ScatterPoint[]).toEqual([
+      { x: 10, y: 1, zGroup: 'One' },
+      { x: 20, y: 2, zGroup: 'One' },
+      { x: 10, y: 3, zGroup: 'Two' },
+      { x: 20, y: 4, zGroup: 'Two' },
+    ]);
+    expect(layer.selectors)
+      .toBe('#chart svg.frappe-chart .dataset-units.dataset-line circle');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('gives a single dataset no legend of one', () => {
+    const layer = onlyLayer(
+      { data: { labels: [10, 20], datasets: [{ name: 'Temp', values: [22, 25] }] } },
+      'scatter',
+    );
+
+    expect(layer.scatterGroups).toBeUndefined();
+    expect(layer.data as ScatterPoint[]).toEqual([{ x: 10, y: 22 }, { x: 20, y: 25 }]);
+    expect(layer.selectors)
+      .toBe('#chart svg.frappe-chart .dataset-units.dataset-line.dataset-0 circle');
+  });
+
+  it.each([
+    ['a dataset has no name', [{ name: 'One', values: [1, 2] }, { values: [3, 4] }]],
+    ['two datasets share a name', [{ name: 'One', values: [1, 2] }, { name: 'One', values: [3, 4] }]],
+    ['a value is missing', [{ name: 'One', values: [1, 2] }, { name: 'Two', values: [3, null as unknown as number] }]],
+  ])('converts only the first dataset of a scatter, and says so, when %s', (_case, datasets) => {
+    const layer = onlyLayer({ data: { labels: [10, 20], datasets } }, 'scatter');
+
+    // The layer carries the first dataset alone, so its selector has to
+    // carry that dataset's dots alone -- the broad line selector matches
+    // every dataset group's circles, and the scatter trace groups a surplus
+    // by geometry rather than rejecting it, outlining a mark that belongs to
+    // a series never announced.
+    expect(layer.scatterGroups).toBeUndefined();
+    expect(layer.data as ScatterPoint[]).toEqual([{ x: 10, y: 1 }, { x: 20, y: 2 }]);
     expect(layer.selectors)
       .toBe('#chart svg.frappe-chart .dataset-units.dataset-line.dataset-0 circle');
     expect(warn).toHaveBeenCalledTimes(1);

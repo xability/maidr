@@ -61,6 +61,7 @@ import type {
 import type { DeclarationContext } from '../shared/traceDeclaration';
 import type { ChartJsChart, ChartJsDataset, ChartJsDataValue, ChartJsGeoValue, ChartJsGraphValue, ChartJsParsedValue, ChartJsPointValue, ChartJsRangeBound, ChartJsSankeyValue, ChartJsTreemapValue, MaidrPluginOptions } from './types';
 import { Orientation, TraceType } from '../../type/grammar';
+import { legendText, MAX_SCATTER_VIEWS } from '../../util/scatterGroup';
 import { readTimesOfDay } from '../shared/timeOfDay';
 import { resolveFieldRef, validateDeclaration, warnUnresolvedRef } from '../shared/traceDeclaration';
 import { isJoinedSets } from '../shared/venn';
@@ -480,7 +481,8 @@ function layerDatasets(
   }
 
   if (layer.type === TraceType.SCATTER) {
-    // Scatter emits one layer per dataset with local id = partition position.
+    // A scatter layer that did not say which datasets back it is one dataset,
+    // with local id = partition position.
     const localIndex = Number.parseInt(localId, 10) || 0;
     return [panel.datasetIndices[localIndex] ?? panel.datasetIndices[0] ?? 0];
   }
@@ -2844,13 +2846,110 @@ interface PointGroup {
   /** Every dataset backing the layer, in chart order. */
   indices: number[];
   declaration: PointDeclaration | null;
+  /**
+   * The legend the layer's points are told apart by: one name per entry of
+   * `indices`, in chart order. Present only on a series cloud.
+   */
+  series?: SeriesLegend;
+}
+
+/** The legend of a scatter whose datasets are its categories. */
+interface SeriesLegend {
+  /** Each backing dataset's legend entry, in the order the legend lists them. */
+  levels: string[];
+  /** What the legend is called, where the chart draws a title over it. */
+  label?: string;
+}
+
+/**
+ * The title Chart.js draws over its legend, when it draws one.
+ *
+ * `plugins.legend.title.text` is ignored by Chart.js unless `display` is
+ * set, so a text left in a config with the title switched off names nothing
+ * the chart shows.
+ *
+ * @param chart - The chart being read
+ * @returns The legend's title
+ */
+function legendTitle(chart: ChartJsChart): string | undefined {
+  const legend = chart.options.plugins?.legend as
+    { title?: { display?: unknown; text?: unknown } } | undefined;
+  return legend?.title?.display === true ? legendText(legend.title.text) : undefined;
+}
+
+/**
+ * The one layer a scatter's datasets make together, when they are one cloud
+ * split by a legend.
+ *
+ * "Colour = series" is the usual Chart.js scatter: the datasets share both
+ * axes and differ in name alone. Read as a layer each, the reader never
+ * hears the whole cloud. As one layer whose points carry their dataset's
+ * name, MAIDR offers the whole cloud and a view per series, and the
+ * highlight still reaches every mark, since a point layer already names the
+ * `(dataset, element)` behind each of its points.
+ *
+ * Anything that makes the datasets more than a legend keeps them apart, as
+ * before:
+ *
+ * - a `maidr` block on any dataset, or a chart-wide volcano or Manhattan:
+ *   the author has said how the datasets are to be read;
+ * - datasets drawn differently, or against different scales: their points
+ *   do not share a coordinate space, and one layer has one pair of axes;
+ * - a hidden dataset: its points are not on the canvas, and a combined view
+ *   would both announce them and have nothing to outline;
+ * - a dataset with no label, one that is a colour, or two with the same
+ *   label: the legend does not tell those points apart, and a name made up
+ *   here would be read as the chart's own;
+ * - more series than MAIDR makes views for, which would leave the combined
+ *   view and take away the per-series layers.
+ *
+ * @param chart - The chart being read
+ * @param chartWide - The chart-wide reading, for datasets carrying no block
+ * @returns The group, or `null` when the datasets stay a layer each
+ */
+function seriesCloud(
+  chart: ChartJsChart,
+  chartWide: PointDeclaration | null,
+): PointGroup | null {
+  const datasets = chart.data.datasets;
+  if (chartWide !== null || datasets.length < 2 || datasets.length > MAX_SCATTER_VIEWS)
+    return null;
+
+  const chartType = chart.config.type;
+  const first = datasets[0];
+  const levels: string[] = [];
+  for (const [index, dataset] of datasets.entries()) {
+    const name = legendText(datasetName(dataset));
+    if (
+      name === undefined
+      || levels.includes(name)
+      || carriesDeclaration(dataset)
+      || dataset.hidden === true
+      || chart.isDatasetVisible?.(index) === false
+      || drawnKind(dataset, chartType) !== drawnKind(first, chartType)
+      || (dataset.xAxisID ?? 'x') !== (first.xAxisID ?? 'x')
+      || (dataset.yAxisID ?? 'y') !== (first.yAxisID ?? 'y')
+    ) {
+      return null;
+    }
+    levels.push(name);
+  }
+
+  const label = legendTitle(chart);
+  return {
+    index: 0,
+    indices: datasets.map((_, index) => index),
+    declaration: null,
+    series: { levels, ...(label !== undefined ? { label } : {}) },
+  };
 }
 
 /**
  * Which datasets become one layer.
  *
- * The shipped convention is one layer per dataset, which is what keeps a
- * two-series scatter's series apart and its highlights routed. A declaration
+ * Datasets that are one cloud split by a legend are one layer
+ * ({@link seriesCloud}). Otherwise the convention is one layer per dataset,
+ * which keeps apart series that do not share a reading. A declaration
  * that merges overrides it for its own run: every *following* dataset drawn
  * the same way that carries no declaration of its own joins the declaring
  * layer, up to the next dataset that declares something.
@@ -2865,6 +2964,10 @@ function groupPointDatasets(
   declarations: DatasetDeclarations,
   chartWide: PointDeclaration | null,
 ): PointGroup[] {
+  const cloud = seriesCloud(chart, chartWide);
+  if (cloud !== null)
+    return [cloud];
+
   const chartType = chart.config.type;
   const groups: PointGroup[] = [];
   let absorbing: PointGroup | null = null;
@@ -2992,12 +3095,20 @@ function extractScatterLayers(
   return groupPointDatasets(chart, declarations, chartWide).map((group) => {
     const declaration = group.declaration;
     const named = namedPoints(declaration);
-    const points = group.indices.flatMap(index =>
-      datasetToScatterPoints(
+    const series = group.series;
+    const points = group.indices.flatMap((index, position) => {
+      const read = datasetToScatterPoints(
         chart.data.datasets[index],
         named,
         timed.x || timed.y ? { ...timed, parsed: chart.getDatasetMeta(index)?._parsed ?? [] } : undefined,
-      ));
+      );
+      // The dataset a point came from is its category. It is added to each
+      // point in place, so the layer's data stays the datasets' points in
+      // chart order, which is the order the highlight replays them in.
+      return series === undefined
+        ? read
+        : read.map(point => ({ ...point, zGroup: series.levels[position] }));
+    });
     reportPointGaps(chart, group, points);
 
     const id = String(group.index);
@@ -3028,6 +3139,7 @@ function extractScatterLayers(
         }),
       },
       ...(thresholds !== undefined ? { thresholdOptions: thresholds } : {}),
+      ...(series !== undefined ? { scatterGroups: series } : {}),
       data: points,
     };
   });

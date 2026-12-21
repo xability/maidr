@@ -31,6 +31,7 @@ export type {
   RechartsRidgelineArea,
   RechartsSubplotConfig,
   RidgelineCurveConfig,
+  ScatterSeriesConfig,
   SurvivalCurveConfig,
   VolcanoPointConfig,
   WaterfallStepConfig,

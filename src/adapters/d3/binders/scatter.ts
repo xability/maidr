@@ -10,9 +10,9 @@
  * caller supplies.
  */
 
-import type { MaidrLayer, VolcanoPoint } from '../../../type/grammar';
+import type { MaidrLayer, ScatterPoint, VolcanoPoint } from '../../../type/grammar';
 import type { D3PanelScope } from '../selectors';
-import type { D3BinderResult, D3BuiltLayer, D3ManhattanConfig, D3ScatterConfig, D3VolcanoConfig, ScatterMarkTraceType } from '../types';
+import type { D3BinderResult, D3BuiltLayer, D3ManhattanConfig, D3ScatterConfig, D3VolcanoConfig, DataAccessor, ScatterMarkTraceType } from '../types';
 import { TraceType } from '../../../type/grammar';
 import { scopeSelector } from '../selectors';
 import { buildAxes, buildNoDatumError, buildNoElementsError, finalizeSingleChart, generateId, inferAccessor, queryD3Elements, resolveAccessor, resolveAccessorOptional } from '../util';
@@ -52,6 +52,21 @@ import { buildAxes, buildNoDatumError, buildNoElementsError, finalizeSingleChart
  *   axes: { x: 'Height (cm)', y: 'Weight (kg)' },
  *   x: 'height',
  *   y: 'weight',
+ * });
+ * ```
+ *
+ * @example
+ * A bubble chart coloured by species: the legend's names and the measured
+ * weight, never the colour or the radius they were drawn as.
+ * ```ts
+ * bindD3Scatter(svgElement, {
+ *   selector: 'circle.dot',
+ *   axes: { x: 'Height (cm)', y: 'Wingspan (cm)', z: 'Weight (g)' },
+ *   x: 'height',
+ *   y: 'wingspan',
+ *   z: 'weight',
+ *   zGroup: 'species',
+ *   scatterGroups: { label: 'Species', levels: color.domain() },
  * });
  * ```
  */
@@ -144,15 +159,16 @@ export function bindD3Volcano(svg: Element, config: D3VolcanoConfig): D3BinderRe
  * Pure extraction core for scatter, Manhattan and volcano plots. See
  * {@link buildBarLayer} for the single-chart vs multi-panel contract.
  *
- * The config is typed as the superset {@link D3VolcanoConfig}: a plain scatter
- * leaves the threshold accessors unset, and nothing extra is then read or
- * emitted.
+ * The config is typed as the union of {@link D3VolcanoConfig} and
+ * {@link D3ScatterConfig}: a plain scatter leaves the threshold accessors
+ * unset, a threshold plot has no depth accessors, and nothing extra is then
+ * read or emitted.
  *
  * @internal
  */
 export function buildScatterLayer(
   root: Element,
-  config: D3VolcanoConfig,
+  config: D3VolcanoConfig & Pick<D3ScatterConfig, 'z' | 'zGroup' | 'scatterGroups'>,
   panel?: D3PanelScope,
   type: ScatterMarkTraceType = TraceType.SCATTER,
 ): D3BuiltLayer {
@@ -220,7 +236,7 @@ export function buildScatterLayer(
       y: resolveAccessor<number>(datum, yAccessor, index),
     };
     if (identity === null) {
-      return point;
+      return withDepth(point, datum, index, config.z, config.zGroup);
     }
     const label = resolveAccessorOptional<string>(datum, identity.label, index);
     if (label !== undefined && label !== null) {
@@ -253,6 +269,22 @@ export function buildScatterLayer(
     data,
   };
 
+  // A plain scatter's categories. One category is the whole cloud, which is
+  // read as it was before the caller named it.
+  if (type === TraceType.SCATTER && config.zGroup !== undefined) {
+    const points: ScatterPoint[] = data;
+    if (new Set(points.map(point => point.zGroup)).size < 2) {
+      for (const point of points)
+        delete point.zGroup;
+    } else if (config.scatterGroups !== undefined) {
+      const { label, levels } = config.scatterGroups;
+      layer.scatterGroups = {
+        ...(label !== undefined ? { label } : {}),
+        ...(levels !== undefined ? { levels: levels.map(String) } : {}),
+      };
+    }
+  }
+
   // Only when the caller declared a cutoff. There is no default: these charts
   // are drawn on transformed axes whose conventions differ by field, and a
   // guessed line would sort every point onto the wrong side silently.
@@ -265,4 +297,35 @@ export function buildScatterLayer(
   }
 
   return { layer };
+}
+
+/**
+ * Adds to a scatter point what the caller's depth accessors read off its
+ * datum: the measurement as a numeric `z`, the category as `zGroup`.
+ *
+ * Both are read only where the caller named them, and neither is ever taken
+ * from how the mark was drawn. A value that is no finite number is left out
+ * rather than coerced: `Number(null)` is 0, which would be heard as a
+ * measurement at one end of the range.
+ */
+function withDepth(
+  point: ScatterPoint,
+  datum: unknown,
+  index: number,
+  z: DataAccessor<number | null | undefined> | undefined,
+  zGroup: DataAccessor<string | null | undefined> | undefined,
+): ScatterPoint {
+  if (z !== undefined) {
+    const value = resolveAccessorOptional(datum, z, index);
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      point.z = value;
+    }
+  }
+  if (zGroup !== undefined) {
+    const value = resolveAccessorOptional(datum, zGroup, index);
+    if (value !== undefined && value !== null && String(value).trim() !== '') {
+      point.zGroup = String(value);
+    }
+  }
+  return point;
 }

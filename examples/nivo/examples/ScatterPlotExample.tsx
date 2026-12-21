@@ -30,8 +30,9 @@ export function ScatterPlotExample(): JSX.Element {
     <div>
       <h2>Scatter Plot</h2>
       <p>
-        Scatter plot of study hours against test score for two groups. Each
-        group is its own layer; use Page Up and Page Down to switch.
+        Scatter plot of study hours against test score for two groups. Both
+        are read together first, each with its own sound; Page Up and Page
+        Down move to a view of one group.
       </p>
       <MaidrNivo
         id="nivo-scatter"

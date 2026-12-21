@@ -243,7 +243,7 @@ A chart it binds is padded by 6px inside its own size (`padding: 6px; box-sizing
 | `rectY` / `rectX` with `binX` / `binY` | Histogram | Bin edges are reconstructed exactly |
 | `rectY` / `rectX` with `binX` and a `fill` | Stacked bar | A stacked histogram, read over its bins |
 | `rectY` / `rectX` on a categorical axis | Bar | |
-| `dot` on two continuous axes | Scatter | |
+| `dot` on two continuous axes | Scatter | A categorical `fill` or `stroke` gives each point its group, and an `r` channel its measurement; see below |
 | `line` | Line | One series per drawn path |
 | `line` under `curveStep` / `curveStepAfter` / `curveStepBefore` | Step | Which side the value is held on is announced; see below |
 | `linearRegressionY` / `linearRegressionX` | Smooth | The fitted line; see below |
@@ -277,6 +277,18 @@ These may change without a deprecation period; see [Trace type stability](SCHEMA
 Titles, subtitles, captions, and axis labels are taken from what Plot rendered. The directional arrows Plot draws into an axis label (`↑ Count`) are stripped.
 
 ## Stable chart types
+
+### Scatters in groups, and bubbles
+
+A `dot` coloured by a category is one scatter whose points each carry their group. The colour scale of a categorical `fill` or `stroke` is the chart's legend: its domain lists the names in order, and each dot's colour is looked up there for the name it stands for. MAIDR then reads the layer as the whole cloud and as each group in turn (PageUp and PageDown), on the same dots, and gives each group its own sound. Plot's colour scale does not say what its field is called (measured on 0.6.17, whose `plot.scale('color')` carries no `label`), so the groups are announced under MAIDR's own word for them unless the scale does carry one or, on a scatter with no `r` channel, `axes.z` names them.
+
+```js
+Plot.dot(penguins, {x: 'culmen_length_mm', y: 'culmen_depth_mm', stroke: 'species', r: 'body_mass_g'}).plot()
+```
+
+An `r` channel is a measurement, and each point carries it as its z: the circle's radius run back through the `r` scale that sized it, the way a position is run back through its axis' scale. Pass `axes.z` to name it (`bindObservablePlot(chart, { axes: { z: 'Body mass (g)' } })`): the `r` scale has no axis for Plot to draw a label on, and its `label` is read only where the scale carries one. So the chart above reads the species as each point's group and the body mass as its z.
+
+Nothing is read from styling. A colour or radius set on the whole mark (`stroke: 'steelblue'`, `r: 5`) is written on the mark's group and has no scale, so it adds neither a group nor a z. A colour along a continuous scale is not read either, for the reason `cell` is not: a shade does not invert to the value it was drawn for. A colour scale that draws two categories alike, as the default scheme does from the eleventh category on, names no groups, because a dot's colour then has two answers. A symbol other than a circle is a path with no radius on it, and is read without a z. Dots of a single category are the whole cloud, and are read as a plain scatter.
 
 ### Regression lines
 

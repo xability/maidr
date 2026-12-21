@@ -1,18 +1,17 @@
 /**
- * The colour groups of a Vega-Lite scatter keep their own marks once MAIDR
- * has inserted highlight copies among them.
+ * A grouped Vega-Lite scatter names its marks with the one selector of its
+ * one layer, in the order of its points, on the drawn chart.
  *
- * Each group's points are named by their place in the mark, and MAIDR inserts
- * a hidden copy beside each element a layer's selector names when it reads
- * the layer. Read one after another, a later group's places counted the
- * earlier groups' copies: on py-maidr's Altair iris scatter the versicolor
- * point at 4.9 by 2.4 was outlined on a setosa point at 5.2 by 3.4. The bind
- * pass marks each group's points before MAIDR reads any layer, and leaves a
- * group whose places do not name one drawn mark per point without an outline
- * rather than with another group's.
+ * Each colour group used to be a layer of its own, its points named by their
+ * place in the mark. MAIDR inserts a hidden copy beside each element a
+ * layer's selector names when it reads the layer, so a later group's places
+ * counted the earlier groups' copies: on py-maidr's Altair iris scatter the
+ * versicolor point at 4.9 by 2.4 was outlined on a setosa point at 5.2 by
+ * 3.4, and the bind pass had to mark each group's points first. One layer is
+ * read once, and MAIDR's view of each group reuses its marks by index.
  */
 import type { VegaLiteSpec, VegaView } from '@adapters/vegalite/types';
-import type { Maidr, MaidrLayer } from '@type/grammar';
+import type { Maidr, MaidrLayer, ScatterPoint } from '@type/grammar';
 import { initMaidrOnElement } from '@util/initMaidr';
 import { JSDOM } from 'jsdom';
 import { bindVegaLite } from '../../../src/vegalite-entry';
@@ -130,54 +129,64 @@ function readLayer(container: HTMLElement, layer: MaidrLayer): string[] {
   return named.map(element => element.id);
 }
 
-describe('the colour groups of a vega-lite scatter', () => {
-  it('name their own points after the groups before them are read', () => {
+/**
+ * The species each mark a layer names is drawn for, beside the group the
+ * point at its place carries.
+ * @param container - The chart's container
+ * @param layer - The layer
+ * @returns A pair per point
+ */
+function drawnAndRead(container: HTMLElement, layer: MaidrLayer): Array<[string | null, string | undefined]> {
+  const marks = Array.from(container.querySelectorAll(layer.selectors as string));
+  return (layer.data as ScatterPoint[]).map((point, k) => [marks[k]?.getAttribute('data-species') ?? null, point.zGroup]);
+}
+
+describe('a grouped vega-lite scatter, bound to its chart', () => {
+  it('names every mark with one selector, the n-th the n-th point\'s', () => {
     const { container, view } = chart();
 
     bindVegaLite(view, SPEC);
     const maidr = (initMaidrOnElement as jest.Mock).mock.calls[0][0] as Maidr;
     const layers = maidr.subplots[0][0].layers;
-    // Read the groups in turn, as MAIDR does, each inserting its copies.
-    const read = layers.map(layer => readLayer(container, layer));
 
-    // Before: the second group's places counted the first group's copies.
-    expect(layers.map(layer => layer.name)).toEqual(['versicolor', 'setosa', 'virginica']);
-    expect(read).toEqual([['row-0', 'row-4'], ['row-1', 'row-3'], ['row-2']]);
+    expect(layers).toHaveLength(1);
+    expect(layers[0].scatterGroups?.levels).toEqual(['versicolor', 'setosa', 'virginica']);
+    // Every point's mark is one drawn in its own group's colour.
+    expect(drawnAndRead(container, layers[0])).toEqual(IRIS.map(row => [row.species, row.species]));
+    expect(readLayer(container, layers[0])).toEqual(['row-0', 'row-1', 'row-2', 'row-3', 'row-4']);
+    // Nothing is stamped on the chart's marks for it.
+    expect(container.querySelectorAll('[data-maidr-group]')).toHaveLength(0);
   });
 
-  it('are not outlined where their places do not name one drawn mark per point', () => {
-    // Two of the five rows drawn: virginica's place, the third, names nothing.
-    const { container, view } = chart(2);
+  it('names the same marks once MAIDR has inserted its copies among them', () => {
+    const { container, view } = chart();
 
     bindVegaLite(view, SPEC);
     const maidr = (initMaidrOnElement as jest.Mock).mock.calls[0][0] as Maidr;
-    const layers = maidr.subplots[0][0].layers;
-    const read = layers.map(layer => readLayer(container, layer));
+    const [layer] = maidr.subplots[0][0].layers;
+    readLayer(container, layer);
 
-    // Before: virginica kept its place, which named the setosa point at row 1
-    // once the copies of the groups before it were in.
-    expect(read).toEqual([[], [], []]);
-    expect(layers.map(layer => layer.selectors)).toEqual([undefined, undefined, undefined]);
-    expect(warn.mock.calls.filter(([message]) => String(message).includes('without an outline'))).toHaveLength(3);
+    // The copies are told apart by MAIDR's own attribute, not by a place.
+    const own = Array.from(container.querySelectorAll(layer.selectors as string)).filter(element => !element.hasAttribute('data-maidr-owned'));
+    expect(own.map(element => element.id)).toEqual(['row-0', 'row-1', 'row-2', 'row-3', 'row-4']);
   });
 
-  it('name their own points on a scatter of thousands', () => {
+  it('names its points in order on a scatter of thousands', () => {
     const species = ['setosa', 'versicolor', 'virginica'];
     const rows = Array.from({ length: 3000 }, (_, k) => ({ species: species[k % 3], length: k, width: k % 7 }));
-    const paths = rows.map((_, k) => `<path id="row-${k}"></path>`).join('');
+    const paths = rows.map((row, k) => `<path id="row-${k}" data-species="${row.species}"></path>`).join('');
     const { container, view } = chartOf(`<g class="mark-symbol role-mark marks">${paths}</g>`);
 
     bindVegaLite(view, { ...SPEC, data: { values: rows } } as VegaLiteSpec);
     const maidr = (initMaidrOnElement as jest.Mock).mock.calls[0][0] as Maidr;
     const layers = maidr.subplots[0][0].layers;
-    const read = layers.map(layer => readLayer(container, layer));
 
-    // Each group is its 1,000 rows, every third from its first.
-    expect(layers.map(layer => layer.name)).toEqual(species);
-    expect(read).toEqual(species.map((_, g) => rows.flatMap((_, k) => (k % 3 === g ? [`row-${k}`] : []))));
+    expect(layers).toHaveLength(1);
+    expect(drawnAndRead(container, layers[0]).filter(([drawn, read]) => drawn !== read)).toEqual([]);
+    expect(readLayer(container, layers[0])).toEqual(rows.map((_, k) => `row-${k}`));
   }, 30000);
 
-  it('name their own points in every panel of a facet', () => {
+  it('names each panel\'s own marks in a facet', () => {
     const { container, view } = facetChart();
 
     bindVegaLite(view, FACET_SPEC);
@@ -185,8 +194,10 @@ describe('the colour groups of a vega-lite scatter', () => {
     const layers = maidr.subplots.flat().flatMap(subplot => subplot.layers);
     const read = layers.map(layer => readLayer(container, layer));
 
-    // Each group's mark names the whole chart, and its id is its own panel's.
-    expect(layers.map(layer => layer.name)).toEqual(['versicolor', 'virginica', 'setosa', 'setosa', 'versicolor']);
-    expect(read).toEqual([['A-0'], ['A-1'], ['A-2'], ['B-0'], ['B-1']]);
+    expect(layers.map(layer => (layer.data as ScatterPoint[]).map(point => point.zGroup))).toEqual([
+      ['versicolor', 'virginica', 'setosa'],
+      ['setosa', 'versicolor'],
+    ]);
+    expect(read).toEqual([['A-0', 'A-1', 'A-2'], ['B-0', 'B-1']]);
   });
 });

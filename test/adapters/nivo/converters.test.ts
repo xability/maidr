@@ -309,26 +309,122 @@ describe('nivo line', () => {
 });
 
 describe('nivo scatterplot', () => {
-  it('reads each series as its own named scatter layer', () => {
+  const TWO_SERIES = [
+    { id: 'group A', data: [{ x: 1, y: 2 }, { x: 3, y: 1 }] },
+    { id: 'group B', data: [{ x: 2, y: 2 }] },
+  ];
+
+  it('reads several series as one scatter layer whose points name their series', () => {
     const figure = nivoToMaidr({
       id: 'c',
       type: 'scatterplot',
       props: {
-        data: [
-          { id: 'group A', data: [{ x: 1, y: 2 }, { x: 3, y: 1 }] },
-          { id: 'group B', data: [{ x: 2, y: 2 }] },
-        ],
+        data: TWO_SERIES,
         axisBottom: { legend: 'weight' },
         axisLeft: { legend: 'size' },
       },
     });
     const { layers, legend } = figure.subplots[0][0];
 
-    expect(layers.map(layer => layer.type)).toEqual([TraceType.SCATTER, TraceType.SCATTER]);
-    expect(layers.map(layer => layer.name)).toEqual(['group A', 'group B']);
-    expect(layers[0].data as ScatterPoint[]).toEqual([{ x: 1, y: 2 }, { x: 3, y: 1 }]);
-    expect(layers[1].axes).toEqual({ x: { label: 'weight' }, y: { label: 'size' } });
+    expect(layers).toHaveLength(1);
+    expect(layers[0].type).toBe(TraceType.SCATTER);
+    // Unnamed, so the core names the whole cloud and each series' view itself.
+    expect(layers[0].name).toBeUndefined();
+    expect(layers[0].scatterGroups).toEqual({ levels: ['group A', 'group B'] });
+    expect(layers[0].data as ScatterPoint[]).toEqual([
+      { x: 1, y: 2, zGroup: 'group A' },
+      { x: 3, y: 1, zGroup: 'group A' },
+      { x: 2, y: 2, zGroup: 'group B' },
+    ]);
+    expect(layers[0].axes).toEqual({ x: { label: 'weight' }, y: { label: 'size' } });
     expect(legend).toEqual(['group A', 'group B']);
+  });
+
+  it('lists the points in the order Nivo draws their nodes, skipped ones left out', () => {
+    const [info] = extractNivoLayers('scatterplot', {
+      data: [
+        { id: 'A', data: [{ x: 1, y: 1 }, { x: null, y: 2 }, { x: 2, y: 2 }] },
+        { id: 'B', data: [{ x: 'n/a', y: 0 }, { x: 3, y: 3 }] },
+      ],
+    });
+
+    expect((info.data as { points: ScatterPoint[] }).points.map(point => `${point.zGroup}:${point.x}`))
+      .toEqual(['A:1', 'A:2', 'B:3']);
+    // Point n is the n-th kept node, counted across both series.
+    expect(info.marks).toEqual({ kind: 'nodes', drawn: 5, offset: 0, kept: [0, 2, 4] });
+  });
+
+  it('leaves a single series a plain scatter layer named after it', () => {
+    const [layer, ...rest] = nivoToMaidr({
+      id: 'c',
+      type: 'scatterplot',
+      props: { data: [TWO_SERIES[0]] },
+    }).subplots[0][0].layers;
+
+    expect(rest).toHaveLength(0);
+    expect(layer.name).toBe('group A');
+    expect(layer.scatterGroups).toBeUndefined();
+    expect(layer.data).toEqual([{ x: 1, y: 2 }, { x: 3, y: 1 }]);
+  });
+
+  it('groups only the series Nivo draws, and keeps one left with a single series plain', () => {
+    const [layer, ...rest] = nivoToMaidr({
+      id: 'c',
+      type: 'scatterplot',
+      props: { data: TWO_SERIES, initialHiddenIds: ['group B'] },
+    }).subplots[0][0].layers;
+
+    expect(rest).toHaveLength(0);
+    expect(layer.scatterGroups).toBeUndefined();
+    expect(layer.data).toEqual([{ x: 1, y: 2 }, { x: 3, y: 1 }]);
+  });
+
+  it('keeps a layer per series where two series share an id', () => {
+    const layers = nivoToMaidr({
+      id: 'c',
+      type: 'scatterplot',
+      props: { data: [TWO_SERIES[0], { id: 'group A', data: [{ x: 9, y: 9 }] }] },
+    }).subplots[0][0].layers;
+
+    expect(layers.map(layer => layer.name)).toEqual(['group A', 'group A']);
+    expect(layers.map(layer => layer.scatterGroups)).toEqual([undefined, undefined]);
+    expect(layers[1].data).toEqual([{ x: 9, y: 9 }]);
+  });
+
+  it('reads the field a dynamic nodeSize is keyed on as a numeric z, named by the field', () => {
+    const [layer] = nivoToMaidr({
+      id: 'c',
+      type: 'scatterplot',
+      props: {
+        nodeSize: { key: 'data.volume', values: [0, 40], sizes: [6, 30] },
+        data: [
+          { id: 'A', data: [{ x: 1, y: 2, volume: 10 }, { x: 3, y: 1 }] },
+          { id: 'B', data: [{ x: 2, y: 2, volume: 'n/a' }, { x: 4, y: 4, volume: 40 }] },
+        ],
+      },
+    }).subplots[0][0].layers;
+
+    // A missing or non-numeric measurement leaves the key out.
+    expect(layer.data).toEqual([
+      { x: 1, y: 2, z: 10, zGroup: 'A' },
+      { x: 3, y: 1, zGroup: 'A' },
+      { x: 2, y: 2, zGroup: 'B' },
+      { x: 4, y: 4, z: 40, zGroup: 'B' },
+    ]);
+    expect(layer.axes?.z).toEqual({ label: 'volume' });
+  });
+
+  it('reads no z from a fixed node size, a size function, or a key no datum holds', () => {
+    const data = [{ id: 'A', data: [{ x: 1, y: 2, volume: 10 }] }];
+    const layerWith = (nodeSize: unknown): MaidrLayer =>
+      nivoToMaidr({ id: 'c', type: 'scatterplot', props: { data, nodeSize } }).subplots[0][0].layers[0];
+
+    for (const nodeSize of [12, () => 12, { key: 'data.mass', values: [0, 1], sizes: [1, 2] }, { key: 'xValue', values: [0, 1], sizes: [1, 2] }]) {
+      const layer = layerWith(nodeSize);
+
+      expect(layer.data).toEqual([{ x: 1, y: 2 }]);
+      expect(layer.axes?.z).toBeUndefined();
+    }
   });
 
   it('reads dates as timestamps and skips points with no position', () => {

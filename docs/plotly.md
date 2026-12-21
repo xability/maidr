@@ -68,6 +68,8 @@ A panel's layers are listed in the order of their traces, which is the order Plo
 |-----------|-------------|---------|
 | Bar | `type: 'bar'` | [Bar chart](examples.html) |
 | Scatter | `type: 'scatter'`, `mode: 'markers'` | [Scatter plot](examples.html) |
+| Scatter in groups | several `mode: 'markers'` traces on one panel, each named in the legend | — |
+| Bubble | `mode: 'markers'` with an array `marker.size` or a numeric array `marker.color` | — |
 | Line | `type: 'scatter'`, `mode: 'lines'` | [Line chart](examples.html) |
 | Step | `type: 'scatter'`, `mode: 'lines'`, `line: { shape: 'hv' \| 'vh' \| 'hvh' \| 'vhv' }` | [Step chart](examples.html) |
 | Box Plot | `type: 'box'` | [Box plot](examples.html) |
@@ -113,6 +115,31 @@ These may change without a deprecation period; see [Trace type stability](SCHEMA
 
 ### Notes on chart-type detection
 
+- Marker traces a legend tells apart are one scatter in several groups, which
+  is how Plotly Express draws `color='species'`: a trace per species. They are
+  read as one layer whose points each carry their trace's name, so MAIDR reads
+  the whole cloud first and PageUp and PageDown move through "All" and each
+  group, every group with its own sound. The groups are listed as the legend
+  lists them (`legendrank`, then trace order, turned over by
+  `legend.traceorder: 'reversed'`), and `legend.title` names what they are.
+  The layer names each trace's markers by the trace's own uid, in the order
+  Plotly drew the trace groups, so a point is outlined on its own marker.
+  Traces stay a layer each when that cannot hold or there is nothing to
+  group by: fewer than two names between them, a trace the legend does not
+  name, a `uid` that is not a usable class name, a `scattergl` trace (a
+  canvas has no element per point), a trace with no drawn point, traces on
+  different axis pairs (each panel is read on its own), and marker traces
+  mixed with lines, which stay the line layer they were.
+- A marker attribute given as one number per point is a measurement and is
+  read as each point's z: a numeric `marker.color` array, which a colour scale
+  shades, or else a `marker.size` array, which makes a bubble chart. The
+  number is the one in the array, never the shade or the radius it was drawn
+  as. The z axis is named by the colour bar's title (`marker.colorbar.title`,
+  or the shared `coloraxis`'), or by the hover template where it writes
+  `name=%{marker.size}` as Plotly Express does; a size nothing names is still
+  read, under MAIDR's own word for it. Where both are arrays, the colour is
+  read. A single `marker.size` or `marker.color`, and an array of colour
+  names, style the markers and add nothing.
 - A line trace whose `line.shape` is one of the step-wise shapes is piecewise
   constant — the value is held and then jumps — so it maps to MAIDR's step
   trace rather than to a line, and is announced and navigated as a step plot
@@ -436,6 +463,28 @@ at the x being read, on the fill's edge or on the median's line.
     title: { text: 'Iris Sepal vs Petal Length' },
     xaxis: { title: { text: 'Sepal Length (cm)' } },
     yaxis: { title: { text: 'Petal Length (cm)' } }
+  });
+</script>
+```
+
+A trace per group, with a measurement on the marker size, is read as one
+scatter: the legend's names are the groups, and the `marker.size` array is each
+point's z.
+
+```html
+<div id="bubble-chart" style="width: 700px; height: 500px"></div>
+<script>
+  const hover = 'GDP per capita=%{x}<br>Life expectancy=%{y}<br>Population (millions)=%{marker.size}<extra></extra>';
+  Plotly.newPlot('bubble-chart', [
+    { name: 'Asia', x: [4.2, 12.6, 39.3], y: [68, 77, 84], mode: 'markers', type: 'scatter',
+      marker: { size: [1380, 1400, 126], sizemode: 'area', sizeref: 1 }, hovertemplate: hover },
+    { name: 'Europe', x: [46.2, 39.0], y: [81, 82], mode: 'markers', type: 'scatter',
+      marker: { size: [83, 67], sizemode: 'area', sizeref: 1 }, hovertemplate: hover }
+  ], {
+    title: { text: 'Life expectancy against income' },
+    legend: { title: { text: 'Continent' } },
+    xaxis: { title: { text: 'GDP per capita (thousand $)' } },
+    yaxis: { title: { text: 'Life expectancy (years)' } }
   });
 </script>
 ```

@@ -1,5 +1,5 @@
 import type { EChartsInstance, EChartsList, EChartsSeriesModel } from '@adapters/echarts/types';
-import type { BarPoint, LinePoint, PiePoint, ScatterPoint, SegmentedPoint } from '@type/grammar';
+import type { BarPoint, LinePoint, MaidrLayer, PiePoint, ScatterPoint, SegmentedPoint } from '@type/grammar';
 import { createMaidrFromEChart } from '@adapters/echarts/converters';
 import { afterAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { Orientation, TraceType } from '@type/grammar';
@@ -224,6 +224,116 @@ describe('a series fed from a dataset', () => {
       { x: 2, y: 5 },
       { x: 3, y: 6 },
     ]);
+  });
+
+  it('names the magnitude by the dataset column the symbols are sized by', () => {
+    const chart = fakeInstance(
+      [{
+        type: 'scatter',
+        columns: { gdp: [1, 2], life: [2, 3], population: [30, 40] },
+        encode: { x: 'gdp', y: 'life' },
+      }],
+      { x: { type: 'value' } },
+    );
+    // A column ECharts named itself says nothing about what it holds.
+    const inline = fakeInstance(
+      [{ type: 'scatter', columns: { x: [1, 2], y: [2, 3], value: [30, 40] }, encode: { x: 'x', y: 'y' } }],
+      { x: { type: 'value' } },
+    );
+
+    const [named] = createMaidrFromEChart(chart, drawnChart(2, 0)).subplots[0][0].layers;
+    const [unnamed] = createMaidrFromEChart(inline, drawnChart(2, 0)).subplots[0][0].layers;
+
+    expect(named.axes?.z).toEqual({ label: 'population' });
+    expect(unnamed.axes?.z).toBeUndefined();
+    expect(unnamed.data as ScatterPoint[]).toEqual([{ x: 1, y: 2, z: 30 }, { x: 2, y: 3, z: 40 }]);
+  });
+});
+
+describe('scatter series that differ in name alone', () => {
+  const series = (name: string, x: number[], options: Record<string, unknown> = {}): FakeSeries => ({
+    type: 'scatter',
+    columns: { gdp: x, life: x.map(value => value * 10), population: x.map(value => value * 100) },
+    encode: { x: 'gdp', y: 'life' },
+    options: { name, ...options },
+  });
+  const layersOf = (all: FakeSeries[], marks: number): MaidrLayer[] =>
+    createMaidrFromEChart(fakeInstance(all, { x: { type: 'value' } }), drawnChart(marks, 0))
+      .subplots[0][0]
+      .layers;
+
+  it('are one layer: the series is each point\'s category, the sized column its magnitude', () => {
+    const [layer, ...rest] = layersOf([series('Europe', [1, 2]), series('Asia', [3])], 3);
+
+    expect(rest).toEqual([]);
+    expect(layer.type).toBe(TraceType.SCATTER);
+    expect(layer.name).toBeUndefined();
+    expect(layer.scatterGroups).toEqual({ levels: ['Europe', 'Asia'] });
+    expect(layer.axes?.z).toEqual({ label: 'population' });
+    expect(layer.data as ScatterPoint[]).toEqual([
+      { x: 1, y: 10, z: 100, zGroup: 'Europe' },
+      { x: 2, y: 20, z: 200, zGroup: 'Europe' },
+      { x: 3, y: 30, z: 300, zGroup: 'Asia' },
+    ]);
+  });
+
+  it('list their points in the order the marks are painted, and the legend as declared', () => {
+    // ECharts paints by `z` before declaration order, and the layer's one
+    // selector matches the marks in the order they are in the drawing.
+    const all = [series('Europe', [1, 2], { z: 8 }), series('Asia', [3])];
+    const chart = fakeInstance(all, { x: { type: 'value' } });
+    const container = drawnChart(3, 0);
+
+    const [layer] = createMaidrFromEChart(chart, container).subplots[0][0].layers;
+
+    expect(layer.scatterGroups).toEqual({ levels: ['Europe', 'Asia'] });
+    expect((layer.data as ScatterPoint[]).map(point => [point.x, point.zGroup])).toEqual([
+      [3, 'Asia'],
+      [1, 'Europe'],
+      [2, 'Europe'],
+    ]);
+    // One mark per point, the n-th mark the n-th point's.
+    const marks = Array.from(container.querySelectorAll('path[fill="#509EE3"]'));
+    expect(Array.from(container.querySelectorAll(layer.selectors as string))).toEqual(marks);
+  });
+
+  it.each<[string, FakeSeries[]]>([
+    ['a series nobody named', [
+      { type: 'scatter', columns: { x: [1, 2], y: [10, 20] }, encode: { x: 'x', y: 'y' }, options: { name: 'Europe' } },
+      { type: 'scatter', columns: { x: [3], y: [30] }, encode: { x: 'x', y: 'y' } },
+    ]],
+    ['two series left with one name', [series('Europe', [1, 2]), series('Europe', [3])]],
+    ['a series on another axis', [series('Europe', [1, 2]), series('Asia', [3], { yAxisIndex: 1 })]],
+    ['a name that is a colour', [series('Europe', [1, 2]), series('#ff0000', [3])]],
+    ['series sized by different columns', [
+      series('Europe', [1, 2]),
+      { type: 'scatter', columns: { gdp: [3], life: [30], area: [9] }, encode: { x: 'gdp', y: 'life' }, options: { name: 'Asia' } },
+    ]],
+  ])('stay a layer each with %s', (_case, all) => {
+    const layers = layersOf(all, 3);
+
+    expect(layers).toHaveLength(2);
+    for (const layer of layers) {
+      expect(layer.scatterGroups).toBeUndefined();
+      expect((layer.data as ScatterPoint[]).every(point => point.zGroup === undefined)).toBe(true);
+    }
+  });
+
+  it('leave a line on the chart its own layer', () => {
+    const fit: FakeSeries = {
+      type: 'line',
+      columns: { x: [1, 3], y: [10, 30] },
+      encode: { x: 'x', y: 'y' },
+      options: { name: 'Fit' },
+    };
+
+    const layers = createMaidrFromEChart(
+      fakeInstance([series('Europe', [1, 2]), fit, series('Asia', [3])], { x: { type: 'value' } }),
+      drawnChart(3, 1),
+    ).subplots[0][0].layers;
+
+    expect(layers.map(layer => layer.type)).toEqual([TraceType.SCATTER, TraceType.LINE]);
+    expect(layers[0].scatterGroups).toEqual({ levels: ['Europe', 'Asia'] });
   });
 });
 

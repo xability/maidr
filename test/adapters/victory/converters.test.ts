@@ -1,6 +1,6 @@
 import type { VictoryLayerInfo } from '@adapters/victory/types';
 import type { AbstractTrace } from '@model/abstract';
-import type { BarPoint, CandlestickPoint, MaidrLayer, SegmentedPoint } from '@type/grammar';
+import type { BarPoint, CandlestickPoint, MaidrLayer, ScatterPoint, SegmentedPoint } from '@type/grammar';
 import type { ReactNode } from 'react';
 import {
   arrangeByDrawnPosition,
@@ -1069,6 +1069,180 @@ describe('dot plot', () => {
 
     expect(layer.type).toBe(TraceType.DOT);
     expect(layer.data).toEqual([{ x: 'Denmark', y: 7.6 }]);
+  });
+});
+
+describe('several scatters in one chart', () => {
+  const VictoryLegend = stub('VictoryLegend');
+  const bay = [{ x: 1, y: 2 }, { x: 3, y: 4 }];
+  const cape = [{ x: 2, y: 1 }];
+  const layersOf = (...children: ReactNode[]): MaidrLayer[] =>
+    extractVictoryLayers(chart({}, ...children)).map(info => toMaidrLayer(info));
+
+  it('reads scatters drawn one after another as one layer whose points name their series', () => {
+    const infos = extractVictoryLayers(chart(
+      {},
+      createElement(VictoryScatter, { key: 'a', name: 'Bay', data: bay }),
+      createElement(VictoryScatter, { key: 'b', name: 'Cape', data: cape }),
+    ));
+    const [layer] = infos.map(info => toMaidrLayer(info));
+
+    expect(infos).toHaveLength(1);
+    // The tagger takes this many marks, in the order the points are listed.
+    expect(infos[0].dataCount).toBe(3);
+    expect(layer.type).toBe(TraceType.SCATTER);
+    expect(layer.name).toBeUndefined();
+    expect(layer.scatterGroups).toEqual({ levels: ['Bay', 'Cape'] });
+    expect(layer.data).toEqual([
+      { x: 1, y: 2, zGroup: 'Bay' },
+      { x: 3, y: 4, zGroup: 'Bay' },
+      { x: 2, y: 1, zGroup: 'Cape' },
+    ]);
+  });
+
+  it('names an unnamed series by its place, as a stack does', () => {
+    const [layer] = layersOf(
+      createElement(VictoryScatter, { key: 'a', name: 'Bay', data: bay }),
+      createElement(VictoryScatter, { key: 'b', data: cape }),
+    );
+
+    expect(layer.scatterGroups).toEqual({ levels: ['Bay', 'Series 2'] });
+  });
+
+  it('takes the names and the title of a legend that lists exactly the scatters', () => {
+    const [layer, ...rest] = layersOf(
+      createElement(VictoryLegend, { key: 'l', title: 'Team', data: [{ name: 'Bay crew' }, { name: 'Cape crew' }] }),
+      createElement(VictoryScatter, { key: 'a', name: 'bay', data: bay }),
+      createElement(VictoryScatter, { key: 'b', name: 'cape', data: cape }),
+    );
+
+    expect(rest).toHaveLength(0);
+    expect(layer.scatterGroups).toEqual({ label: 'Team', levels: ['Bay crew', 'Cape crew'] });
+    expect((layer.data as ScatterPoint[]).map(point => point.zGroup)).toEqual(['Bay crew', 'Bay crew', 'Cape crew']);
+  });
+
+  it('leaves a legend that lists something else out of it', () => {
+    const [layer] = layersOf(
+      createElement(VictoryLegend, { key: 'l', title: 'Team', data: [{ name: 'Only one' }] }),
+      createElement(VictoryScatter, { key: 'a', name: 'Bay', data: bay }),
+      createElement(VictoryScatter, { key: 'b', name: 'Cape', data: cape }),
+    );
+
+    expect(layer.scatterGroups).toEqual({ levels: ['Bay', 'Cape'] });
+  });
+
+  it('joins the scatters a VictoryGroup wraps', () => {
+    const layers = layersOf(createElement(
+      VictoryGroup,
+      null,
+      createElement(VictoryScatter, { key: 'a', name: 'Bay', data: bay }),
+      createElement(VictoryScatter, { key: 'b', name: 'Cape', data: cape }),
+    ));
+
+    expect(layers).toHaveLength(1);
+    expect(layers[0].scatterGroups).toEqual({ levels: ['Bay', 'Cape'] });
+  });
+
+  it('leaves a single scatter a plain layer', () => {
+    const [layer] = layersOf(createElement(VictoryScatter, { name: 'Bay', data: bay }));
+
+    expect(layer.scatterGroups).toBeUndefined();
+    expect(layer.data).toEqual(bay);
+  });
+
+  it('keeps scatters with another layer drawn between them apart', () => {
+    const layers = layersOf(
+      createElement(VictoryScatter, { key: 'a', name: 'Bay', data: bay }),
+      createElement(VictoryLine, { key: 'l', data: lineData }),
+      createElement(VictoryScatter, { key: 'b', name: 'Cape', data: cape }),
+    );
+
+    expect(layers.map(layer => layer.type)).toEqual([TraceType.SCATTER, TraceType.LINE, TraceType.SCATTER]);
+    expect(layers.map(layer => layer.id)).toEqual(['0', '1', '2']);
+    expect(layers[0].scatterGroups).toBeUndefined();
+    expect(layers[2].data).toEqual(cape);
+  });
+
+  it('keeps two scatters under one name apart', () => {
+    const layers = layersOf(
+      createElement(VictoryScatter, { key: 'a', name: 'Bay', data: bay }),
+      createElement(VictoryScatter, { key: 'b', name: 'Bay', data: cape }),
+    );
+
+    expect(layers).toHaveLength(2);
+    expect(layers.map(layer => layer.scatterGroups)).toEqual([undefined, undefined]);
+  });
+
+  it('keeps a scatter of dates apart from one of numbers', () => {
+    const layers = layersOf(
+      createElement(VictoryScatter, { key: 'a', name: 'Bay', data: [{ x: new Date(2024, 0, 1), y: 1 }] }),
+      createElement(VictoryScatter, { key: 'b', name: 'Cape', data: cape }),
+    );
+
+    expect(layers).toHaveLength(2);
+    expect(layers[0].axes?.x?.format).toEqual({ type: 'date' });
+    expect(layers[1].axes?.x?.format).toBeUndefined();
+  });
+
+  it('joins the scatters of each panel on their own', () => {
+    const panel = (key: string): ReactNode => chart(
+      { key },
+      createElement(VictoryScatter, { key: 'a', name: 'Bay', data: bay }),
+      createElement(VictoryScatter, { key: 'b', name: 'Cape', data: cape }),
+    );
+
+    const subplots = extractVictorySubplots([panel('p'), panel('q')]);
+
+    expect(subplots.map(subplot => subplot.layers.map(layer => layer.id))).toEqual([['0_0'], ['1_0']]);
+    expect(subplots.map(subplot => subplot.layers[0].dataCount)).toEqual([3, 3]);
+  });
+});
+
+describe('bubble chart', () => {
+  const sized = [{ x: 1, y: 2, amount: 10 }, { x: 3, y: 4 }, { x: 5, y: 6, amount: 'n/a' }, { x: 7, y: 8, amount: 40 }];
+
+  it('reads the field the bubbles are sized by as a numeric z, named by the field', () => {
+    const [info] = extractVictoryLayers(chart({}, createElement(VictoryScatter, { data: sized, bubbleProperty: 'amount' })));
+
+    const layer = toMaidrLayer(info);
+
+    // A missing or non-numeric measurement leaves the key out.
+    expect(layer.data).toEqual([{ x: 1, y: 2, z: 10 }, { x: 3, y: 4 }, { x: 5, y: 6 }, { x: 7, y: 8, z: 40 }]);
+    expect(layer.axes?.z).toEqual({ label: 'amount' });
+  });
+
+  it('reads no z from a fixed size, a size function, or a field no datum holds', () => {
+    for (const props of [{ size: 7 }, { size: () => 7 }, { bubbleProperty: 'mass' }]) {
+      const [info] = extractVictoryLayers(chart({}, createElement(VictoryScatter, { data: sized, ...props })));
+
+      const layer = toMaidrLayer(info);
+
+      expect(layer.data).toEqual(sized.map(({ x, y }) => ({ x, y })));
+      expect(layer.axes?.z).toBeUndefined();
+    }
+  });
+
+  it('carries both the series and the size of bubbles sized by one field', () => {
+    const [layer, ...rest] = extractVictoryLayers(chart(
+      {},
+      createElement(VictoryScatter, { key: 'a', name: 'Bay', bubbleProperty: 'amount', data: [{ x: 1, y: 2, amount: 10 }] }),
+      createElement(VictoryScatter, { key: 'b', name: 'Cape', bubbleProperty: 'amount', data: [{ x: 2, y: 1, amount: 20 }] }),
+    )).map(info => toMaidrLayer(info));
+
+    expect(rest).toHaveLength(0);
+    expect(layer.data).toEqual([{ x: 1, y: 2, z: 10, zGroup: 'Bay' }, { x: 2, y: 1, z: 20, zGroup: 'Cape' }]);
+    expect(layer.axes?.z).toEqual({ label: 'amount' });
+  });
+
+  it('keeps a sized scatter apart from one that is not', () => {
+    const layers = extractVictoryLayers(chart(
+      {},
+      createElement(VictoryScatter, { key: 'a', name: 'Bay', bubbleProperty: 'amount', data: [{ x: 1, y: 2, amount: 10 }] }),
+      createElement(VictoryScatter, { key: 'b', name: 'Cape', data: [{ x: 2, y: 1 }] }),
+    )).map(info => toMaidrLayer(info));
+
+    expect(layers.map(layer => layer.data)).toEqual([[{ x: 1, y: 2, z: 10 }], [{ x: 2, y: 1 }]]);
+    expect(layers.map(layer => layer.axes?.z)).toEqual([{ label: 'amount' }, undefined]);
   });
 });
 

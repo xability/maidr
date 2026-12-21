@@ -64,6 +64,12 @@ export const BLANK_LABEL = '(blank)';
 /** The slice a pie of pie or bar of pie gathers its split-off points into. */
 const OTHER_LABEL = 'Other';
 
+/**
+ * A series name that is a rendered colour rather than a name. MAIDR reads a
+ * scatter's categories from legend text and takes these for paint.
+ */
+const RENDERED_COLOR = /^(?:#[0-9a-f]{3,4}|#[0-9a-f]{6}|#[0-9a-f]{8}|(?:rgba?|hsla?)\(.*\))$/i;
+
 /** What a bubble's size is called when no header cell names it. */
 const SIZE_LABEL = 'Bubble size';
 
@@ -828,29 +834,73 @@ function scatterPoints(series: ExcelSeriesSnapshot, blanks: Blanks = 'gap'): [nu
 }
 
 /**
- * A scatter of markers: one `point` layer per series, since each series is
- * its own cloud. A point missing either coordinate is left out: there is no
- * position to place it at.
+ * Whether the series of one group can share a `point` layer, each point
+ * carrying its series' name as its category.
+ *
+ * Only when the names tell the series apart: Excel lets two series share a
+ * name, or have none, and points merged under one name could not be told
+ * apart again. A name that is only a colour (`#ff0000`) is not one MAIDR
+ * reads as a category either. Those charts keep a layer per series.
+ */
+function seriesAreCategories(series: readonly ExcelSeriesSnapshot[]): boolean {
+  const names = series.map(one => one.name.trim());
+  return series.length > 1
+    && new Set(names).size === names.length
+    && names.every(name => name !== '' && !RENDERED_COLOR.test(name));
+}
+
+/**
+ * One `point` layer over several series: MAIDR reads the whole cloud and,
+ * from the names, a view of each series with a sound of its own.
+ *
+ * `levels` are the series in the order Excel lists them in the legend. Excel
+ * has no name for what the series are, so the legend gets no `label`.
+ */
+function mergeClouds(
+  clouds: readonly { readonly series: ExcelSeriesSnapshot; readonly data: ScatterPoint[] }[],
+  axes: NonNullable<MaidrLayer['axes']>,
+): Built {
+  return {
+    layer: {
+      type: TraceType.SCATTER,
+      axes,
+      scatterGroups: { levels: clouds.map(({ series }) => series.name.trim()) },
+      data: clouds.flatMap(({ series, data }) => data.map(point => ({ ...point, zGroup: series.name.trim() }))),
+    },
+    series: clouds.map(({ series }) => series),
+  };
+}
+
+/**
+ * A scatter of markers. A point missing either coordinate is left out: there
+ * is no position to place it at.
+ *
+ * Several series are one `point` layer, each point's `zGroup` its series, in
+ * series order -- the series of one chart on one pair of axes are one cloud,
+ * told apart by the legend. Series measured on the secondary axis are another
+ * group and so another layer, and series whose names cannot tell them apart
+ * ({@link seriesAreCategories}) keep a layer each.
  */
 function buildScatter(group: Group, labels: Labels): Built[] {
-  const built: Built[] = [];
-  for (const series of group.series) {
-    const data: ScatterPoint[] = scatterPoints(series, labels.blanks)
-      .filter((point): point is [number, number] => point[0] !== null && point[1] !== null)
-      .map(([x, y]) => ({ x, y }));
-    if (data.length === 0) {
-      continue;
-    }
-    built.push({
-      layer: {
-        type: TraceType.SCATTER,
-        axes: buildAxes(labels.category, labels.value({ ...group, series: [series] })),
-        data,
-      },
-      series: [series],
-    });
+  const clouds = group.series
+    .map(series => ({
+      series,
+      data: scatterPoints(series, labels.blanks)
+        .filter((point): point is [number, number] => point[0] !== null && point[1] !== null)
+        .map(([x, y]): ScatterPoint => ({ x, y })),
+    }))
+    .filter(({ data }) => data.length > 0);
+  if (seriesAreCategories(clouds.map(({ series }) => series))) {
+    return [mergeClouds(clouds, buildAxes(labels.category, labels.value(group)))];
   }
-  return built;
+  return clouds.map(({ series, data }) => ({
+    layer: {
+      type: TraceType.SCATTER,
+      axes: buildAxes(labels.category, labels.value({ ...group, series: [series] })),
+      data,
+    },
+    series: [series],
+  }));
 }
 
 /**
@@ -880,14 +930,18 @@ function buildScatterLines(group: Group, labels: Labels): Built | null {
 }
 
 /**
- * A bubble chart: one `point` layer per series, as a scatter is, with each
- * bubble's size as the point's `z` -- a third measured quantity, which MAIDR
- * announces and sonifies. The size is named by the header cell above the
- * sizes when it was read. A bubble whose size is blank, zero or negative is
- * one Excel does not draw, by default, and is left out.
+ * A bubble chart: a scatter, with each bubble's size as the point's `z` -- a
+ * third measured quantity, which MAIDR announces and sonifies. The size is
+ * named by the header cell above the sizes when it was read. A bubble whose
+ * size is blank, zero or negative is one Excel does not draw, by default, and
+ * is left out.
+ *
+ * Several series are one layer, as a scatter's are, when their sizes measure
+ * one thing: `z` has one name and one scale per layer, so series whose size
+ * headers differ keep a layer each rather than read areas against counts.
  */
 function buildBubbles(group: Group, labels: Labels): Built[] {
-  const built: Built[] = [];
+  const clouds: { series: ExcelSeriesSnapshot; data: ScatterPoint[] }[] = [];
   for (const series of group.series) {
     const points = scatterPoints(series);
     const sizes = readNumbers(series.name, series.bubbleSizes, points.length);
@@ -907,19 +961,23 @@ function buildBubbles(group: Group, labels: Labels): Built[] {
     if (unsized > 0) {
       warn(`${unsized} bubble(s) of series "${series.name}" have no positive size, so Excel draws none; skipping them.`);
     }
-    if (data.length === 0) {
-      continue;
+    if (data.length > 0) {
+      clouds.push({ series, data });
     }
-    built.push({
-      layer: {
-        type: TraceType.SCATTER,
-        axes: buildAxes(labels.category, labels.value({ ...group, series: [series] }), series.sizeHeader?.trim() || SIZE_LABEL),
-        data,
-      },
-      series: [series],
-    });
   }
-  return built;
+  const sizeLabel = (series: ExcelSeriesSnapshot): string => series.sizeHeader?.trim() || SIZE_LABEL;
+  const drawn = clouds.map(({ series }) => series);
+  if (seriesAreCategories(drawn) && new Set(drawn.map(sizeLabel)).size === 1) {
+    return [mergeClouds(clouds, buildAxes(labels.category, labels.value(group), sizeLabel(drawn[0])))];
+  }
+  return clouds.map(({ series, data }) => ({
+    layer: {
+      type: TraceType.SCATTER,
+      axes: buildAxes(labels.category, labels.value({ ...group, series: [series] }), sizeLabel(series)),
+      data,
+    },
+    series: [series],
+  }));
 }
 
 /** The series of a stock chart, in the order Excel requires them. */
@@ -1448,9 +1506,9 @@ function buildGroup(group: Group, labels: Labels): Built[] {
  * Name the layers a reader could not otherwise tell apart.
  *
  * A layer switch announces the layer's type, which is enough between a
- * column layer and a line layer. Two layers of one type -- the clouds of a
- * scatter, the boxes of two series, or two lines on different value axes --
- * are told apart by name, so each is named after its series.
+ * column layer and a line layer. Two layers of one type -- the boxes of two
+ * series, or two lines or two clouds on different value axes -- are told
+ * apart by name, so each is named after its series.
  */
 function nameLayers(built: readonly Built[]): void {
   const counts = new Map<TraceType, number>();

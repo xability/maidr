@@ -172,6 +172,9 @@ const GUIDES: Record<string, Guide> = {
     examples: { after: '## Code Examples', before: '## Dynamic Charts', level: '###', min: 15 },
     labels: {
       'gauge / bullet': ['gauge'],
+      // Both are a scatter: one of several legend entries, one carrying a z.
+      'scatter in groups': ['point'],
+      'bubble': ['point'],
       'polar area / rose': ['polar_area'],
       'gantt / timeline': ['gantt'],
       'diverging bar / pyramid': ['diverging_bar'],
@@ -315,7 +318,8 @@ const GUIDES: Record<string, Guide> = {
       'polar area (coxcomb, rose)': ['polar_area'],
       'choropleth map': ['choropleth'],
       'scatter, each point carrying its name': ['point'],
-      'scatter, a layer per colour group': ['point'],
+      'scatter, a view per colour group': ['point'],
+      'scatter carrying the measurement as its z': ['point'],
       'absorbed — the names go to the layer it labels': [],
       'normalized (100%) stacked bar chart': ['stacked_normalized_bar'],
     },
@@ -341,6 +345,7 @@ const GUIDES: Record<string, Guide> = {
       '100% stacked charts': ['stacked_normalized_bar', 'stacked_normalized_area'],
       'step curves': ['step'],
       'spike and vector marks': ['point'],
+      'scatters in groups, and bubbles': ['point'],
       'link and arrow marks': ['gantt'],
       'rule marks': ['gantt'],
       'waffle charts': ['bar', 'stacked_bar'],

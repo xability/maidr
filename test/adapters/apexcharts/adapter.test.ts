@@ -664,18 +664,19 @@ describe('y axes', () => {
 });
 
 describe('scatter', () => {
-  it('should emit one layer per series with a marker selector', () => {
+  it('should emit a single series as one layer with a marker selector', () => {
     const chart = fakeChart({
       type: 'scatter',
-      series: [{ name: 'A', values: [2, 3], x: [1, 2] }, { name: 'B', values: [1, null], x: [4, 5] }],
+      series: [{ name: 'B', values: [1, null], x: [4, 5] }],
       isXNumeric: true,
     });
 
-    const layers = layersOf(chart);
+    const layer = onlyLayer(chart);
 
-    expect(layers.map(l => [l.type, l.name])).toEqual([[TraceType.SCATTER, 'A'], [TraceType.SCATTER, 'B']]);
-    expect(layers[1].data).toEqual([{ x: 4, y: 1 }]);
-    expect(layers[0].selectors).toBe(`${GROUP(chart, 0)} .apexcharts-series-markers > path.apexcharts-marker[j]:not([data-maidr-owned])`);
+    expect([layer.type, layer.name]).toEqual([TraceType.SCATTER, 'B']);
+    expect(layer.data).toEqual([{ x: 4, y: 1 }]);
+    expect(layer.scatterGroups).toBeUndefined();
+    expect(layer.selectors).toBe(`${GROUP(chart, 0)} .apexcharts-series-markers > path.apexcharts-marker[j]:not([data-maidr-owned])`);
   });
 
   it('should keep only the points ApexCharts drew a marker for', () => {

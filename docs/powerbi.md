@@ -14,7 +14,7 @@ npm install maidr
 
 ### 1. `capabilities.json`
 
-Declare the field wells MAIDR reads, a categorical mapping over them, and keyboard focus. The role names below are the adapter's defaults: `category`, `series` and `measure`, plus `x` and `y` for a scatter. If you name your roles differently, map them with the [`roles`](#powerbirolenames) option.
+Declare the field wells MAIDR reads, a categorical mapping over them, and keyboard focus. The role names below are the adapter's defaults: `category`, `series` and `measure`, plus `x`, `y` and optionally `size` for a scatter. If you name your roles differently, map them with the [`roles`](#powerbirolenames) option.
 
 ```json
 {
@@ -51,6 +51,16 @@ For a scatter visual, add two more measure roles and select them alongside (or i
 
 ```json
 "select": [{ "for": { "in": "x" } }, { "for": { "in": "y" } }]
+```
+
+A bubble chart adds a third, `size`, the same way. MAIDR reads it as each point's `z` and names it on the `z` axis:
+
+```json
+{ "name": "size", "displayName": "Size", "kind": "Measure" }
+```
+
+```json
+"select": [{ "for": { "in": "x" } }, { "for": { "in": "y" } }, { "for": { "in": "size" } }]
 ```
 
 `"supportsKeyboardFocus": true` is recommended. It is what makes Power BI's keyboard model reach inside the visual: <kbd>Enter</kbd> on the visual's container moves focus into the visual, and <kbd>Tab</kbd> then stays inside it until the reader presses <kbd>Esc</kbd>. Microsoft's documentation notes that <kbd>Enter</kbd> does not always land on the first focusable element and recommends moving focus there programmatically; for this adapter that element is MAIDR's figure (see [Keyboard Controls](#keyboard-controls)). `privileges` is required from visuals API 4.6.0 onward. Leave it empty unless you want MAIDR's AI descriptions (see [Limitations](#limitations)).
@@ -150,7 +160,7 @@ The data view alone does not say what a visual draws. One category and one measu
 | `bar` + `barMode: 'grouped'` / `'stacked'` | Clustered / stacked bar chart | `dodged_bar` / `stacked_bar` (horizontal) |
 | `line` | Line chart, one line per series or per measure | `line` |
 | `line` | Precision-recall curve [experimental], one curve per series | `pr_curve` |
-| `scatter` | Scatter chart, one layer per series | `point` |
+| `scatter` | Scatter or bubble chart, one layer; a Legend field is each point's category, a Size measure its `z` | `point` |
 | `pie` / `donut` | Pie or donut chart | `pie` |
 
 "Several series" means either a field in the `series` (Legend) role or several measures in the Values well with no series field. Both are drawn by Power BI as a clustered chart, and both read as one here. `barMode` has no default guess from the data: a clustered and a stacked chart receive the same data view. MAIDR's segmented bar adds its *Total* row after the series in both cases, so the per-category sum is always available.
@@ -192,8 +202,10 @@ How values become what MAIDR announces:
 - **No category field.** A bar or column chart becomes one bar per series or measure, and a pie becomes one slice per series or measure, each reading its single value. When the data view holds several rows and no category (a table view, see above), it converts to nothing with a warning rather than reading the first row alone. A line needs a category to run along, so it converts to nothing and logs a warning.
 - **A pie reads one series.** With a Legend field and a category both bound, the first series is read and a warning names how many were ignored.
 - **A scatter needs two measures** for each series. Without them nothing is built, and a warning says why. A bound category becomes each point's label, like Power BI's Details well.
+- **A scatter's Legend field is each point's category.** The series are one `point` layer with id `0`: each point carries its legend value as `zGroup`, and `scatterGroups` names the Legend field (`label`) and lists its values in the order the data view groups them (`levels`), leaving out a value with no point. MAIDR builds the whole cloud and a view of each legend value from that one layer, each value with a sound of its own. The points are laid out series by series and `points.get('0')` follows the same order, and every view reports `layerId: '0'` with indices into it, so a ref resolves to the same data point whichever view the reader is in. Two cases keep a layer per series, with ids `0`, `1`, … as before: legend values that do not tell the series apart (two that read alike, a blank one, or one that is only a colour such as `#ff0000`), and series bound to different measures.
+- **A bubble's size is found by role only.** A measure in the `size` role is each point's `z`, a third measured value, and its display name labels the `z` axis. A point with a blank size keeps its place and has no `z`. A measure that is merely left over after `x` and `y` is never taken for a size: it is as likely a tooltip. Marker colour and radius as the visual draws them are never read.
 
-**Axis labels** default to the display names of the bound fields: the category on the category axis and the measure on the value axis. The measure name is used only when every series reads the same measure. A horizontal `bar` chart swaps the two. The Legend field names the `z` axis of a segmented bar or a multi-line chart. For a pie the labels are the category and measure names, and for a scatter the two measure names. The `axes` option overrides `x` and `y` as the layer emits them: on a horizontal bar chart, `x` is the measure axis.
+**Axis labels** default to the display names of the bound fields: the category on the category axis and the measure on the value axis. The measure name is used only when every series reads the same measure. A horizontal `bar` chart swaps the two. The Legend field names the `z` axis of a segmented bar or a multi-line chart. For a pie the labels are the category and measure names, and for a scatter the two measure names, with the size measure on `z` when one is bound. The `axes` option overrides `x` and `y` as the layer emits them: on a horizontal bar chart, `x` is the measure axis.
 
 When there is nothing to navigate (no fields bound yet, no rows, or every reading blank), the conversion is `null`. The binder then mounts no MAIDR figure. In its place it renders a focusable empty state (`role="status"`, `tabIndex` 0, attribute `data-maidr-powerbi-empty`) whose text is [`emptyLabel`](#powerbibindoptions), default `No data to read`. In companion mode the empty state is visible; in chart mode it is visually hidden and your drawing stays on screen, so show your own empty state there, or declare `supportsLandingPage` in `capabilities.json`. If the reader was inside the figure when the data went away, for example a slicer filtered it to nothing, focus is handed to the empty state, so they hear why the chart is gone instead of being dropped onto the frame's body. When data comes back, focus moves from the empty state to MAIDR's figure the same way.
 
@@ -362,6 +374,7 @@ Every field of [`PowerBIAdapterOptions`](#powerbiadapteroptions), plus:
 | `measure` | `'measure'` | The value measure(s). |
 | `x` | `'x'` | A scatter's horizontal measure. |
 | `y` | `'y'` | A scatter's vertical measure. |
+| `size` | `'size'` | A scatter's bubble-size measure, read as each point's `z`. |
 
 ### `convertPowerBIDataView(dataView, options)`
 
@@ -371,7 +384,7 @@ The pure half of the adapter: no DOM, no Power BI host, no React. It takes a dat
 |---|---|---|
 | `maidr` | `Maidr` | The MAIDR data, ready for `<Maidr data={...}>`. `onNavigate` is not set. Wiring it is the binder's job. |
 | `cells` | `ReadonlyMap<string, (PowerBIDataPointRef \| null)[][]>` | For the grid-shaped layers (bar, segmented bar, line, pie): layer id → `[row][col]` → the data point at that position. `null` marks a position with no mark: a blank line sample, or a gap padded to keep a segmented grid rectangular. A segmented layer's rows are its series. The *Total* row MAIDR adds after them has no entry. |
-| `points` | `ReadonlyMap<string, (PowerBIDataPointRef \| null)[]>` | For scatter layers: layer id → the data point behind each point. |
+| `points` | `ReadonlyMap<string, (PowerBIDataPointRef \| null)[]>` | For scatter layers: layer id → the data point behind each point. A scatter with a Legend field is one layer, its points in series order. |
 
 ### `resolvePowerBIDataPoints(conversion, info)`
 
@@ -428,7 +441,7 @@ Once the figure is focused, the standard MAIDR shortcuts apply:
 |----------|--------------|-----------|
 | Move between data points | Arrow keys | Arrow keys |
 | Go to extremes | Ctrl + Arrow | Cmd + Arrow |
-| Switch between a scatter's series (layers) | Page Up / Page Down | Page Up / Page Down |
+| Switch between a scatter's whole cloud and each of its series | Page Up / Page Down | Page Up / Page Down |
 | Toggle Sonification | S | S |
 | Toggle Braille Mode | B | B |
 | Toggle Text Mode | T | T |

@@ -72,7 +72,7 @@ import {
   substituteRepeatFields,
 } from './facets';
 import { compiledName, drawsPathOverlay, markViews, repeatCellName, viewName } from './names';
-import { buildLineSelectors, buildMarkGroup, buildPlacesSelectors, buildSelector, markToCssClass } from './selectors';
+import { buildLineSelectors, buildSelector, markToCssClass } from './selectors';
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -1147,7 +1147,7 @@ function buildMaidr(
 ): Maidr {
   for (const row of subplots) {
     for (const subplot of row)
-      subplot.layers = subplot.layers.flatMap(readColourGroups).map(readTemporalAxes);
+      subplot.layers = subplot.layers.map(readTemporalAxes);
   }
   warnUnplacedColourGroups(subplots);
   warnUncalculatedFields();
@@ -3726,9 +3726,21 @@ function extractParallelData(
   return [...observations.values()];
 }
 
+/**
+ * What a scatter's points carry beside their position: the legend each one is
+ * listed under, and the measurement its colour or size is drawn from.
+ */
+interface ScatterExtras {
+  /** The field whose value names each point's group in the legend. */
+  readonly groupField?: string;
+  /** The channel a third measurement is read from. */
+  readonly measure?: VegaLiteChannelDef;
+}
+
 function extractScatterData(
   rows: Record<string, unknown>[],
   encoding: VegaLiteEncoding,
+  extras: ScatterExtras = {},
 ): ScatterPoint[] {
   const xField = encoding.x?.field ?? 'x';
   const yField = encoding.y?.field ?? 'y';
@@ -3736,12 +3748,25 @@ function extractScatterData(
   // mark is drawn for. Absent on every other mark that reaches here, and an
   // empty string counts as absent per `ScatterPoint.label` (#1124).
   const labelField = hasField(encoding.text) ? encoding.text?.field : undefined;
+  const { groupField, measure } = extras;
+  const measureField = measure?.field;
 
   return rows.map((row) => {
     const point: ScatterPoint = {
       x: Number(row[xField] ?? 0),
       y: Number(row[yField] ?? 0),
     };
+    // A row with no measurement keeps no `z`: read as 0 it would be heard at
+    // one end of the range, as a point that was measured there.
+    if (measureField !== undefined) {
+      const z = measuredValue(row, measure, measureField);
+      if (z !== undefined)
+        point.z = z;
+    }
+    // As the legend writes it, a null or missing value included: Vega-Lite
+    // lists those as "null" and "undefined", two groups of their own.
+    if (groupField !== undefined)
+      point.zGroup = String(row[groupField]);
     const label = labelField === undefined ? undefined : row[labelField];
     if (label !== undefined && label !== null && String(label) !== '')
       point.label = String(label);
@@ -3749,109 +3774,127 @@ function extractScatterData(
   });
 }
 
-/** One group of a scatter's points, by the colour they are drawn in. */
-interface ColourGroup {
-  /** The colour field's value, as the legend writes it. */
-  name: string;
-  /** Where the group's rows are among the scatter's, in their order. */
-  positions: number[];
+/**
+ * A row's value on a measurement channel, as a finite number.
+ *
+ * Read off the channel's own column only: `readEncodedValue` falls back to
+ * the row's count, which is a measurement of nothing the channel names.
+ *
+ * @param row - The row
+ * @param channel - The channel the measurement is bound to
+ * @param field - The channel's field
+ * @returns The number, or `undefined` when the row holds none
+ */
+function measuredValue(
+  row: Record<string, unknown>,
+  channel: VegaLiteChannelDef | undefined,
+  field: string,
+): number | undefined {
+  const value = row[field] ?? (channel?.aggregate == null ? undefined : row[`${channel.aggregate}_${field}`]);
+  // A written number is one too; a date, a boolean or an empty cell is not.
+  if (typeof value !== 'number' && (typeof value !== 'string' || value.trim() === ''))
+    return undefined;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : undefined;
 }
 
 /**
- * The groups a scatter's colour splits its points into, in the order its
- * legend lists them.
+ * The channel a scatter's third measurement is drawn from: a quantitative
+ * colour, which shades the points along a scale, or else a quantitative size,
+ * which is what makes a bubble chart.
+ *
+ * A point carries one `z`, so where both are bound the colour is read, as it
+ * is the one channel the other layer types name their z axis by. Whichever
+ * it is, the number is the field's own, never the shade or the area it was
+ * drawn as. A binned or dated channel, a count, and a channel set to a
+ * constant measure nothing of one point.
+ *
+ * @param encoding - The layer's encoding, merged with any parent's
+ * @returns The channel, or `undefined` when no measurement is drawn
+ */
+function measureChannelOf(encoding: VegaLiteEncoding): VegaLiteChannelDef | undefined {
+  return [encoding.color, encoding.fill, encoding.size].find(channel =>
+    hasField(channel) && channel?.type === 'quantitative' && !channel.bin && channel.timeUnit == null);
+}
+
+/** The groups a scatter's legend splits its points into. */
+interface ColourGroups {
+  /** The field whose value names each point's group. */
+  readonly field: string;
+  /** What the legend is titled: the channel's title, or the field. */
+  readonly label: string;
+  /** The groups' names, in the order the legend lists them. */
+  readonly levels: string[];
+}
+
+/**
+ * The groups a scatter's colour, or else its shape, splits its points into,
+ * in the order its legend lists them.
  *
  * Vega-Lite draws a scatter coloured by a nominal or ordinal field as one
  * mark, each point in its group's colour, and names the groups in a legend.
- * Read as one layer, the groups could not be told apart: the iris scatter
+ * Read without them, the groups could not be told apart: the iris scatter
  * coloured by species was announced as one cloud of 150 points, no species
- * ever said, and none could be walked on its own.
+ * ever said, and none could be walked on its own. Each point is given its
+ * group as `zGroup`, and MAIDR reads the one layer as the whole cloud and as
+ * each group in turn, on the layer's own marks.
  *
- * The legend lists the groups in the order of the colour scale's domain,
+ * A `shape` bound to such a field has a legend of its own and is read where
+ * the colour names no group. Where both do, the colour is read: a point
+ * carries one group.
+ *
+ * The legend lists the groups in the order of the channel's scale domain,
  * which Vega sorts unless the spec orders it; without a compiled view, the
  * groups are listed as their rows first name them. A colour that is
- * continuous shades the points along a scale rather than grouping them, and
- * a single group is the whole cloud, so neither splits it.
+ * continuous shades the points along a scale rather than grouping them
+ * (see {@link measureChannelOf}), and a single group is the whole cloud, so
+ * neither groups it.
  *
  * @param rows - The scatter's rows, in the order its points are drawn
  * @param encoding - The layer's encoding, merged with any parent's
- * @param legendOrder - The colour scale's domain, when the view has one
- * @returns The groups, or `undefined` when the colour does not group the points
+ * @param legendOrder - Reads a channel's scale domain, when the view has one
+ * @returns The groups, or `undefined` when no channel groups the points
  */
 function colourGroupsOf(
   rows: Record<string, unknown>[],
   encoding: VegaLiteEncoding,
-  legendOrder: unknown[] | undefined,
-): ColourGroup[] | undefined {
-  const channel = encoding.color ?? encoding.fill;
-  const field = channel?.field;
-  if (!isCategorical(channel) || typeof field !== 'string'
-    || channel?.aggregate != null || channel?.bin || channel?.timeUnit != null) {
-    return undefined;
+  legendOrder: (channel: 'color' | 'shape') => unknown[] | undefined,
+): ColourGroups | undefined {
+  const channels = [['color', encoding.color ?? encoding.fill], ['shape', encoding.shape]] as const;
+  for (const [scale, channel] of channels) {
+    const field = channel?.field;
+    if (!isCategorical(channel) || typeof field !== 'string'
+      || channel?.aggregate != null || channel?.bin || channel?.timeUnit != null) {
+      continue;
+    }
+    const names = new Set<string>();
+    for (const row of rows)
+      names.add(String(row[field]));
+    if (names.size < 2)
+      continue;
+    // The legend's order first, then any group it does not list, as drawn.
+    // A group no row of this layer is in is not listed: a legend shared with
+    // another panel lists that panel's groups too.
+    const legend = (legendOrder(scale) ?? []).map(String);
+    const levels = [...legend.filter(name => names.has(name)), ...[...names].filter(name => !legend.includes(name))];
+    // `||`, not `??`: an empty title falls back to the field, as
+    // `colorFieldLabel` does.
+    return { field, label: channel?.title || field, levels: [...new Set(levels)] };
   }
-  const byName = new Map<string, number[]>();
-  rows.forEach((row, position) => {
-    const name = String(row[field]);
-    const positions = byName.get(name);
-    if (positions)
-      positions.push(position);
-    else
-      byName.set(name, [position]);
-  });
-  if (byName.size < 2)
-    return undefined;
-  const legend = (legendOrder ?? []).map(String);
-  const rank = (name: string): number => {
-    const at = legend.indexOf(name);
-    return at === -1 ? legend.length : at;
-  };
-  return [...byName]
-    .map(([name, positions]) => ({ name, positions }))
-    .sort((a, b) => rank(a.name) - rank(b.name));
+  return undefined;
 }
-
-/**
- * Where the points of a scatter's colour group are drawn: each one's place
- * among the elements of its mark's group.
- */
-export interface ColourGroupPlaces {
-  /** The mark's group, as a selector list, inside its facet cell if any. */
-  readonly marks: string;
-  /** The element each point is drawn as. */
-  readonly element: string;
-  /** Each point's place among the group's elements, in the order of the points. */
-  readonly positions: readonly number[];
-}
-
-/** What a colour group of a scatter changes of the layer that reads it as one cloud. */
-interface ColourGroupLayer {
-  readonly layer: Pick<MaidrLayer, 'name' | 'axes' | 'data' | 'selectors'>;
-  readonly places: ColourGroupPlaces;
-  /** Converted without a view, and given no selector of its places. */
-  readonly unplaced: boolean;
-}
-
-/**
- * The colour groups a scatter is read as, keyed by the layer that reads it as
- * one cloud. {@link buildMaidr} puts them in its place once every caller has
- * numbered it and, in a composite, named its panel on it.
- */
-const colourGroupLayers = new WeakMap<MaidrLayer, ColourGroupLayer[]>();
-
-/** Where the points of each layer {@link readColourGroups} made are drawn. */
-const colourGroupPlacesOf = new WeakMap<MaidrLayer, ColourGroupPlaces>();
 
 /** The transforms that add a field to every row and keep the rows and their order. */
 const FIELD_TRANSFORMS = ['calculate', 'timeUnit', 'bin'] as const;
 
 /**
  * Whether a scatter's inline rows are the points its mark draws, one to one
- * and in order, which is what naming its points by their places needs.
+ * and in order, which is what pairing its n-th point with the n-th mark needs.
  *
  * A transform that drops, adds or reorders rows (a filter, a sample, a sort,
  * an aggregate, a fold) changes what is drawn, and so do an `order` channel,
  * which draws the points sorted, and a missing or non-numeric position, which
- * Vega-Lite leaves undrawn. Read from the spec's rows, the places would then
+ * Vega-Lite leaves undrawn. Read from the spec's rows, the marks would then
  * outline other points than the ones announced, which misleads more than no
  * outline does.
  *
@@ -4246,72 +4289,25 @@ function rowFilter(
   return tests.length === 0 ? undefined : row => tests.every(test => test(row));
 }
 
-/** The layers {@link readColourGroups} made that no selector outlines. */
+/** The grouped scatters, converted without a view, that no selector outlines. */
 const unplacedColourGroups = new WeakSet<MaidrLayer>();
 
 /**
- * Say once for a chart which of its colour groups, converted without a view,
- * are read without an outline (see `buildPlacesSelectors`).
+ * Say once for a chart which of its grouped scatters, converted without a
+ * view, are read without an outline (see `drawsRowsAsListed`).
  *
- * @param subplots - The chart's subplots, their colour groups read
+ * @param subplots - The chart's subplots
  */
 function warnUnplacedColourGroups(subplots: MaidrSubplot[][]): void {
   const names = subplots.flat().flatMap(subplot => subplot.layers).filter(layer => unplacedColourGroups.has(layer)).map(layer => `"${layer.name ?? layer.id}"`);
   if (names.length === 0)
     return;
   console.warn(
-    `[maidr/vegalite] The scatter colour groups ${names.join(', ')} were converted without a view and are `
+    `[maidr/vegalite] The grouped scatter layers ${names.join(', ')} were converted without a view and are `
     + 'read without an outline. Without a view a group\'s points are outlined only when the spec\'s rows are '
     + 'the points it draws, in order (no transform that drops, adds or reorders rows, no `order` channel, no '
-    + 'missing position), when its rows are not interleaved with other groups\' over thousands of points, and '
-    + 'where `:nth-child(... of ...)` can be checked to be supported. embed() and bindVegaLite() outline them.',
+    + 'missing position). embed() and bindVegaLite() outline them.',
   );
-}
-
-/**
- * Where the points of a colour group of a scatter are drawn, for the bind
- * pass to mark them by: a group converted with a compiled view leaves the
- * converter with no selector.
- *
- * Its points are its rows' places among the mark's elements, and a selector
- * naming each place (`> path:nth-child(k)`) took Chromium 1.3 s to resolve on
- * a scatter of 3,000 points, and 18 s on one of 10,000, every place being
- * tried on every element. Read out of the drawn group by index, they take
- * milliseconds. Such a selector also names the wrong points once MAIDR has
- * inserted the copies of a group read before, which marking the points first
- * is what avoids.
- *
- * @param layer - A converted layer
- * @returns Where its points are drawn, or `undefined` when it is no colour group
- */
-export function colourGroupPlaces(layer: MaidrLayer): ColourGroupPlaces | undefined {
-  return colourGroupPlacesOf.get(layer);
-}
-
-/**
- * A layer as the layers it is read as: the colour groups of a scatter,
- * the first taking the layer's id and title, or the layer itself.
- *
- * @param layer - A converted layer
- * @returns The layers it is read as
- */
-function readColourGroups(layer: MaidrLayer): MaidrLayer[] {
-  const groups = colourGroupLayers.get(layer);
-  if (!groups)
-    return [layer];
-  const { title, selectors: _cloud, ...rest } = layer;
-  return groups.map((group, k) => {
-    const read: MaidrLayer = {
-      ...rest,
-      ...(k === 0 && title !== undefined ? { title } : {}),
-      ...group.layer,
-      id: k === 0 ? layer.id : `${layer.id}.${k}`,
-    };
-    colourGroupPlacesOf.set(read, group.places);
-    if (group.unplaced)
-      unplacedColourGroups.add(read);
-    return read;
-  });
 }
 
 /**
@@ -6348,7 +6344,7 @@ function convertLayerSpec(
   let unoutlinedBand = false;
   let orientation: Orientation | undefined;
   let domMapping: MaidrLayer['domMapping'];
-  let colourGroups: ColourGroup[] | undefined;
+  let colourGroups: ColourGroups | undefined;
   // The type the layer is announced as. Almost always the resolved one;
   // a diverging bar is the exception, since nothing but the values says
   // a stacked bar is drawn either side of a baseline.
@@ -6511,18 +6507,25 @@ function convertLayerSpec(
       }
       break;
     }
-    case TraceType.SCATTER:
-      data = extractScatterData(rows, encoding);
-      selectors = buildSelector(mark, marks);
+    case TraceType.SCATTER: {
       // A declaration names the layer as one, so it is read as one.
       if (!declaration) {
         colourGroups = colourGroupsOf(
           rows,
           encoding,
-          readScale(view, 'color', place.scopes)?.domain(),
+          channel => readScale(view, channel, place.scopes)?.domain(),
         );
       }
+      const measure = measureChannelOf(encoding);
+      const points = extractScatterData(rows, encoding, { groupField: colourGroups?.field, measure });
+      data = points;
+      selectors = buildSelector(mark, marks);
+      // Named only where a point carries it, so the axis is not announced
+      // for a measurement no point has.
+      if (measure && points.some(point => point.z !== undefined))
+        axes.z = { label: measure.title || measure.field };
       break;
+    }
     // The ticks stand on whichever axis is bound; a rug beside the y axis
     // is the horizontal one, and `RugTrace` reads the position off `y`
     // only when told so.
@@ -6739,36 +6742,19 @@ function convertLayerSpec(
     untransformedLayers.add(layer);
   }
 
-  // Each colour group of a scatter is a layer of its own, named as the
-  // legend names it, its points the group's rows and its elements theirs:
-  // the mark draws row k as the k-th element of its group.
-  //
-  // The bind pass marks a group's elements and names them by the mark. A
-  // spec converted without a view has no bind pass, so its group names its
-  // elements by their places, as the cloud's selector would name them all.
+  // The groups of a scatter stay in its one layer, whose selector names
+  // every point in the order the points are listed, and MAIDR reads each
+  // group on those same marks. Each used to be a layer of its own, which had
+  // to name its points by their places among the mark's elements.
   if (colourGroups) {
-    const legendTitle = colorFieldLabel(encoding);
-    const drawn = buildMarkGroup(mark, marks);
-    const placed = view === undefined && drawsRowsAsListed(rows, encoding, transform)
-      ? buildPlacesSelectors(mark, marks, colourGroups.map(group => group.positions), rows.length)
-      : undefined;
-    colourGroupLayers.set(layer, colourGroups.map((group, k) => {
-      const selector = placed?.[k];
-      return {
-        layer: {
-          name: group.name,
-          axes: legendTitle === undefined ? axes : { ...axes, z: { label: legendTitle } },
-          data: extractScatterData(group.positions.map(position => rows[position]), encoding),
-          ...(selector === undefined ? {} : { selectors: cellScope ? scopeSelector(selector, cellScope) : selector }),
-        },
-        unplaced: view === undefined && selector === undefined,
-        places: {
-          marks: cellScope ? scopeSelector(drawn.marks, cellScope) : drawn.marks,
-          element: drawn.element,
-          positions: group.positions,
-        },
-      };
-    }));
+    layer.scatterGroups = { label: colourGroups.label, levels: colourGroups.levels };
+    // Without a view the points are the spec's rows, which are the drawn
+    // marks only when nothing drops, adds or reorders them. Outlining
+    // another group's point misleads more than no outline does.
+    if (view === undefined && layer.selectors !== undefined && !drawsRowsAsListed(rows, encoding, transform)) {
+      delete layer.selectors;
+      unplacedColourGroups.add(layer);
+    }
   }
 
   return layer;
@@ -7827,16 +7813,8 @@ function withoutPanelOutlines(subplots: MaidrSubplot[][]): void {
     for (const layer of subplot.layers) {
       outlined ||= layer.selectors !== undefined;
       delete layer.selectors;
-      // The groups are put in the layer's place by `readColourGroups`, in the
-      // `buildMaidr` call that follows, which reads this entry and no other.
-      const groups = colourGroupLayers.get(layer);
-      if (groups) {
-        outlined ||= groups.some(group => group.layer.selectors !== undefined);
-        colourGroupLayers.set(layer, groups.map((group) => {
-          const { selectors: _selectors, ...read } = group.layer;
-          return { ...group, layer: read, unplaced: false };
-        }));
-      }
+      // Said once for the facet, below, not again for each grouped scatter.
+      unplacedColourGroups.delete(layer);
     }
   }
   if (outlined) {

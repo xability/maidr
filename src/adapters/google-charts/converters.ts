@@ -71,6 +71,7 @@ import type {
   GoogleGaugeOptions,
 } from './types';
 import { Orientation, TraceType } from '@type/grammar';
+import { legendText } from '@util/scatterGroup';
 import {
   percentileBandPoints,
   readPercentileBandOptions,
@@ -1320,11 +1321,57 @@ function buildLineLayer(
 // Scatter
 // ---------------------------------------------------------------------------
 
+/**
+ * Builds a scatter layer from a Google Charts `ScatterChart`.
+ *
+ * Column 0 is x and every data column after it is a series, named by its
+ * column label in the legend. One series is read as before. Several are the
+ * usual scatter with a legend -- one set of observations, a column per
+ * category -- and are read as ONE layer whose points name their series in
+ * `zGroup`, with the legend's order in `scatterGroups.levels`; MAIDR makes
+ * the whole cloud and a view per category out of that. Until then only the
+ * first series was read at all, and the others were on the chart and nowhere
+ * in what a reader was told.
+ *
+ * The points are listed series by series, each in row order, which is the
+ * order Google draws the circles in; {@link markScatterElements} checks that
+ * against the drawn chart and withdraws the highlight rather than outline a
+ * neighbour. A row with no value for a series draws no circle for it, so it
+ * is no point of that series.
+ *
+ * Series the legend cannot tell apart -- a column with no label, two with one
+ * label, a label that is only a colour -- are not merged, because the name is
+ * all a category has. That chart keeps the earlier reading of its first
+ * series, and the console says the rest were left out.
+ *
+ * @param chart     - The Google Chart instance
+ * @param dt        - The DataTable the chart was drawn from
+ * @param container - The DOM container element
+ * @returns The MAIDR layer
+ */
 function buildScatterLayer(
   chart: GoogleChart,
   dt: GoogleDataTable,
   container: HTMLElement,
 ): MaidrLayer {
+  const seriesColumns: number[] = [];
+  for (let c = 1; c < dt.getNumberOfColumns(); c++) {
+    if (!isRoleColumn(dt, c)) {
+      seriesColumns.push(c);
+    }
+  }
+  if (seriesColumns.length > 1) {
+    const names = seriesColumns.map(c => legendText(dt.getColumnLabel(c)));
+    if (new Set(names).size === names.length && !names.includes(undefined)) {
+      return buildGroupedScatterLayer(chart, dt, container, seriesColumns);
+    }
+    console.warn(
+      `[MAIDR] This ScatterChart has ${seriesColumns.length} series whose column labels do not `
+      + 'name each of them, so they cannot be read as categories of one scatter. Only the '
+      + 'first series is read; give every series column a label of its own to read them all.',
+    );
+  }
+
   const rows = dt.getNumberOfRows();
   const data: ScatterPoint[] = [];
 
@@ -1350,6 +1397,60 @@ function buildScatterLayer(
 }
 
 /**
+ * Builds the one layer of a `ScatterChart` with a series per category (see
+ * {@link buildScatterLayer}).
+ *
+ * The y axis takes no column's label: each names one category, not the
+ * quantity all of them are measured in, and announcing every value under the
+ * first one's name is the mistake {@link buildLineLayer} already avoids.
+ *
+ * @param chart         - The Google Chart instance
+ * @param dt            - The DataTable the chart was drawn from
+ * @param container     - The DOM container element
+ * @param seriesColumns - The data columns, each a series with its own label
+ * @returns The MAIDR layer
+ */
+function buildGroupedScatterLayer(
+  chart: GoogleChart,
+  dt: GoogleDataTable,
+  container: HTMLElement,
+  seriesColumns: number[],
+): MaidrLayer {
+  const rows = dt.getNumberOfRows();
+  const data: ScatterPoint[] = [];
+  // Where the layout interface names each point's box: `point#<series>#<row>`,
+  // series counted over the data columns alone.
+  const ids: string[] = [];
+
+  seriesColumns.forEach((c, series) => {
+    const zGroup = dt.getColumnLabel(c);
+    for (let r = 0; r < rows; r++) {
+      const x = numericValue(dt, r, 0);
+      const y = numericValue(dt, r, c);
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        data.push({ x, y, zGroup });
+        ids.push(`point#${series}#${r}`);
+      }
+    }
+  });
+
+  const selector = markScatterElements(chart, container, data, ids);
+
+  return {
+    id: nextId('layer'),
+    type: TraceType.SCATTER,
+    ...(selector ? { selectors: selector } : {}),
+    axes: {
+      x: { label: dt.getColumnLabel(0) || undefined },
+      y: { label: undefined },
+    },
+    // The legend lists the series in column order and has no title.
+    scatterGroups: { levels: seriesColumns.map(c => dt.getColumnLabel(c)) },
+    data,
+  };
+}
+
+/**
  * Builds a scatter layer from a Google Charts `BubbleChart`.
  *
  * A bubble chart is a scatter that carries more per point than a position,
@@ -1365,7 +1466,7 @@ function buildScatterLayer(
  * | 0 — ID | {@link ScatterPoint.label} | `ScatterTrace` announces it as the point's name |
  * | 1 — x | {@link ScatterPoint.x} | |
  * | 2 — y | {@link ScatterPoint.y} | |
- * | 3 — group | *not emitted* — see below |
+ * | 3 — group | {@link ScatterPoint.zGroup} | the category views `ScatterTrace` makes |
  * | 4 — size | {@link ScatterPoint.z} | #826 — `zIntensityFor()`, so it is *audible* |
  *
  * The same reading Chart.js already gives its own `bubble` type, which
@@ -1385,17 +1486,14 @@ function buildScatterLayer(
  *
  * `[ID, x, y]` alone is legal and reads as a plain named scatter.
  *
- * **The group is deliberately not emitted.** `group` is declared on
- * {@link VolcanoPoint}, not on {@link ScatterPoint}, and `VolcanoTrace` is
- * the only thing that reads it — `ScatterTrace` announces `label`, the two
- * coordinates and `z`, and nothing else. Putting a series name in the
- * payload would add a field no reader is told, which looks like coverage and
- * is not. A string column 3 is therefore recognised only so it is not
- * mistaken for a magnitude. Carrying it properly means promoting `group` to
- * `ScatterPoint` and teaching `ScatterTrace` to announce it — the same move
- * {@link ScatterPoint.label} records having already been made, and one that
- * changes every adapter's scatter rather than this one converter, so it is
- * left to its own change (#1174).
+ * **A string column 3 is the bubble's category**, the name the legend lists
+ * it under, and travels as `zGroup` beside the size in `z`: `colour =
+ * region, size = population` says two things and both are read. The layer
+ * names the scale after the column (`scatterGroups.label`) and lists its
+ * categories in the order the legend does, which is the order they first
+ * appear in the table. The points stay in row order -- one chart, one layer,
+ * as before -- so the circles pair with them exactly as they did. A bubble
+ * whose cell is empty has no category and is given none.
  *
  * A `BubbleChart` is a **corechart** class, so unlike Sankey, TreeMap and
  * Gantt it does expose `getChartLayoutInterface()`, and its circles are
@@ -1415,10 +1513,13 @@ function buildBubbleLayer(
   // The size column when there is one, and otherwise a numeric column 3 --
   // a gradient value is still a third magnitude, and naming the axis after
   // its own column is what keeps that honest. A *string* column 3 is a
-  // series name and falls through to neither, which is what leaves it out.
+  // series name and falls through to neither; it is the category instead.
   const magnitudeCol = columns > 4 && dt.getColumnType(4) === 'number'
     ? 4
     : (columns > 3 && dt.getColumnType(3) === 'number' ? 3 : undefined);
+
+  const groupCol = columns > 3 && dt.getColumnType(3) === 'string' ? 3 : undefined;
+  const levels: string[] = [];
 
   const rows = dt.getNumberOfRows();
   const data: ScatterPoint[] = [];
@@ -1428,6 +1529,14 @@ function buildBubbleLayer(
       x: numericValue(dt, r, 1),
       y: numericValue(dt, r, 2),
     };
+
+    const group = groupCol === undefined ? undefined : legendText(dt.getValue(r, groupCol));
+    if (group !== undefined) {
+      point.zGroup = group;
+      if (!levels.includes(group)) {
+        levels.push(group);
+      }
+    }
 
     const id = dt.getValue(r, 0);
     if (typeof id === 'string' && id !== '') {
@@ -1456,8 +1565,25 @@ function buildBubbleLayer(
         ? { z: { label: dt.getColumnLabel(magnitudeCol) || undefined } }
         : {}),
     },
+    // One category is a constant, which says nothing about any bubble; the
+    // layer is then the plain scatter it was.
+    ...(groupCol !== undefined && levels.length > 1
+      ? { scatterGroups: { ...scaleLabel(dt.getColumnLabel(groupCol)), levels } }
+      : {}),
     data,
   };
+}
+
+/**
+ * What a bubble chart's category column is called, when it is called
+ * anything.
+ *
+ * @param label - The column's label
+ * @returns The `label` of a `scatterGroups`, or nothing
+ */
+function scaleLabel(label: string): { label?: string } {
+  const name = legendText(label);
+  return name === undefined ? {} : { label: name };
 }
 
 // ---------------------------------------------------------------------------
@@ -3963,12 +4089,15 @@ function findRectByBoundingBox(
  * @param chart - The Google Chart instance
  * @param container - The DOM container element
  * @param data - Array of scatter points with x, y coordinates
+ * @param ids - The layout interface's id for each point's box, for a layer
+ *   read from several series; `point#0#<index>` when omitted
  * @returns CSS selector for the marked elements, or undefined if no elements found
  */
 function markScatterElements(
   chart: GoogleChart,
   container: HTMLElement,
   data: ScatterPoint[],
+  ids?: string[],
 ): string | undefined {
   const svg = container.querySelector('svg');
   if (!svg)
@@ -3993,7 +4122,7 @@ function markScatterElements(
 
   // Approach 1: Try getBoundingBox('point#series#row') - similar to bar charts
   for (let i = 0; i < data.length; i++) {
-    const bbox = layout.getBoundingBox(`point#0#${i}`);
+    const bbox = layout.getBoundingBox(ids?.[i] ?? `point#0#${i}`);
     if (bbox) {
       const circle = findCircleByBoundingBox(placed, bbox);
       if (circle && !circle.hasAttribute('data-maidr-point')) {

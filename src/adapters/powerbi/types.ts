@@ -138,7 +138,9 @@ export interface PowerBIDataView {
  *   {@link PowerBIAdapterOptions.barMode}.
  * - `bar` — the same, drawn horizontally.
  * - `line` — one line per series (or per measure, with no series field).
- * - `scatter` — a point per category, positioned by the `x` and `y` measures.
+ * - `scatter` — a point per category, positioned by the `x` and `y` measures,
+ *   in one `point` layer; a series field becomes each point's category, and a
+ *   `size` measure its third value.
  * - `pie` / `donut` — one slice per category. MAIDR reads a donut as a pie.
  *
  * The data view alone cannot say which of these the visual draws — a
@@ -174,6 +176,12 @@ export interface PowerBIRoleNames {
   readonly x?: string;
   /** A scatter's vertical measure. Default `y`. */
   readonly y?: string;
+  /**
+   * A scatter's bubble-size measure, read as each point's `z`. Default
+   * `size`. Found by role only, never by position: a visual that declares no
+   * such role emits no `z`.
+   */
+  readonly size?: string;
 }
 
 /**

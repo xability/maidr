@@ -475,6 +475,7 @@ export const PAGE_TYPES = {
   'chartjs/boxplot-horizontal.html': ['box'],
   'chartjs/line-stacked-panels.html': ['line'],
   'd3-bindarea.html': ['stacked_area'],
+  'd3-bindscatter-groups.html': ['point'],
   'frappe-mixed.html': ['bar', 'line'],
   'google-charts.html': ['bar', 'line', 'point', 'stacked_bar', 'dodged_bar', 'candlestick'],
   'google-charts-gauge-map.html': ['gauge', 'choropleth'],

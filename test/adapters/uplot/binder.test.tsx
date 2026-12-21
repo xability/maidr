@@ -275,6 +275,21 @@ describe('navigation drawn onto the chart', () => {
     expect(u.setCursor).toHaveBeenLastCalledWith({ left: 40, top: 180 });
   });
 
+  it('boxes a point of a layer of several series on the series that drew it', () => {
+    const u = fakeUPlot({
+      data: [[1, 2, 3], [10, null, 30], [50, 60, 75]],
+      series: [{}, { label: 'A', _paths: POINT_PATHS }, { label: 'B', _paths: POINT_PATHS }],
+    });
+    place(u);
+    bind(u);
+    // The layer's points: A0, B0, B1, A2, B2. MAIDR's view of one series
+    // reports the same indices the whole cloud does.
+    act(() => onNavigate()({ layerId: 'scatter', row: -1, col: -1, pointIndices: [1] }));
+    expect(boxes(u).map(b => [b.left, b.top])).toEqual([['34px', '94px']]);
+    act(() => onNavigate()({ layerId: 'scatter', row: -1, col: -1, pointIndices: [3, 4] }));
+    expect(boxes(u).map(b => [b.left, b.top])).toEqual([['114px', '134px'], ['114px', '44px']]);
+  });
+
   it('releases uPlot\'s cursor when a scatter selection is empty', () => {
     const u = fakeUPlot({
       data: [[1, 2, 3], [10, null, 30]],
@@ -573,9 +588,11 @@ describe('clicks on the plot', () => {
     click(u, { idx: 0, idxs: [null, 2, 0], left: 275, top: 180 });
     click(u, { idx: 0, idxs: [null, 2, 0], left: 118, top: 85 });
     click(u, { idx: 0, idxs: [null, null, null], left: 118, top: 85 });
+    // One layer holds both series, its points by index then by series:
+    // A0, B0, A1, B1, A2.
     expect(mockMaidr.targets).toEqual([
-      { layerId: 'scatter-2', pointIndex: 0 },
-      { layerId: 'scatter-1', pointIndex: 2 },
+      { layerId: 'scatter', pointIndex: 1 },
+      { layerId: 'scatter', pointIndex: 4 },
     ]);
   });
 

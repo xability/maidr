@@ -23,11 +23,18 @@ import type { Maidr, MaidrLayer } from '@type/grammar';
  * scales carry no `invert`, which is why {@link valueAtPixel} maps a pixel back
  * to a category by walking the domain instead.
  *
- * The descriptor deliberately has no `label`: Plot keeps the axis label in the
- * DOM (`g[aria-label="x-axis label"]`), and {@link readAxisLabel} reads it from
- * there.
+ * A position scale's `label` is not read here: Plot keeps the axis label in
+ * the DOM (`g[aria-label="x-axis label"]`), and {@link readAxisLabel} reads it
+ * from there. A colour or radius scale has no axis to draw one on, so its
+ * `label` is the only place the chart names what it encodes.
  */
 export interface PlotScale {
+  /**
+   * What the scale encodes, as Plot names it: the option's own `label`, or
+   * the name of the field the channel was read from. Read for the `color` and
+   * `r` scales of a scatter only.
+   */
+  label?: string;
   /** Scale kind, e.g. `'linear'`, `'log'`, `'utc'`, `'band'`, `'point'`, `'ordinal'`. */
   type: string;
   /** Input domain. Categories for band/ordinal scales, endpoints for continuous ones. */

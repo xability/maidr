@@ -70,6 +70,7 @@ import type {
 import type { DeclarationContext } from '../shared/traceDeclaration';
 import type { HighchartsAdapterOptions, HighchartsAxis, HighchartsChart, HighchartsNode, HighchartsPoint, HighchartsSeries } from './types';
 import { Orientation, TraceType } from '../../type/grammar';
+import { legendText } from '../../util/scatterGroup';
 import { isAngle, pieGeometry } from '../shared/pieGeometry';
 import { readTimesOfDay } from '../shared/timeOfDay';
 import {
@@ -368,9 +369,18 @@ export function buildSubplot(
     }
   }
 
-  // Convert non-line/non-area/non-bar series individually.
+  // Convert non-line/non-area/non-bar series individually -- except the
+  // scatter or bubble series that are one cloud coloured by series, which
+  // become one layer at the place of the first of them.
+  const clouds = groupedScatterSeries(otherSeries, chart);
   for (const series of otherSeries) {
-    const layer = convertSeries(series, chart, containerId, options);
+    const cloud = clouds.get(series);
+    if (cloud && cloud[0] !== series) {
+      continue;
+    }
+    const layer = cloud
+      ? convertGroupedScatterSeries(cloud, chart, containerId)
+      : convertSeries(series, chart, containerId, options);
     if (layer) {
       layers.push(layer);
     }
@@ -5164,25 +5174,204 @@ function convertScatterSeries(
   // field for that -- "this position on x is called Norway", as against
   // `label`, which names the point itself. A continuous axis has no such name,
   // so nothing is invented where there is none.
-  const named = isCategoryScatter(series);
-  const data: ScatterPoint[] = series.data
-    .filter(p => p.y !== null)
-    .map(p => ({
-      x: position(p.x),
-      y: p.y as number,
-      ...(typeof p.z === 'number' ? { z: p.z } : {}),
-      ...(named ? { xLabel: String(pointLabel(p)) } : {}),
-    }));
-
+  const data = scatterPoints(series);
   return {
     id: String(series.index),
     type: TraceType.SCATTER,
     name: seriesName(series),
     selectors: scatterSelector(containerId, series.index),
-    axes: {
-      x: getAxisLabel(series, 'x'),
-      y: getAxisLabel(series, 'y'),
-    },
+    axes: scatterAxes(series, data),
+    data,
+  };
+}
+
+/**
+ * What Highcharts itself calls a bubble's third quantity: its default tooltip
+ * reads `(x, y), Size: z`. A bubble series has no z axis to title, so this is
+ * the only name the chart gives the measurement.
+ */
+const BUBBLE_SIZE_AXIS = 'Size';
+
+/**
+ * The axes of a scatter or bubble layer: the two the chart draws, and a `z`
+ * naming the size where the points carry one. Without it MAIDR announced a
+ * bubble's size under its own stand-in word for a third quantity.
+ *
+ * @param series - The series whose axes are named
+ * @param data - The layer's points
+ * @returns The layer's axes
+ */
+function scatterAxes(series: HighchartsSeries, data: ScatterPoint[]): MaidrLayer['axes'] {
+  return {
+    x: getAxisLabel(series, 'x'),
+    y: getAxisLabel(series, 'y'),
+    ...(data.some(point => typeof point.z === 'number') ? { z: { label: BUBBLE_SIZE_AXIS } } : {}),
+  };
+}
+
+/**
+ * The points of a scatter or bubble series, one per marker Highcharts draws.
+ *
+ * `z` is kept only as a finite number: it is the measurement the bubble's
+ * area was computed from, and a point that carries none simply has no third
+ * quantity -- nothing is read back from how large the marker came out.
+ *
+ * @param series - The scatter or bubble series
+ * @returns Its points, in `series.data` order
+ */
+function scatterPoints(series: HighchartsSeries): ScatterPoint[] {
+  // A category axis names the slot each point sits in, and `xLabel` is the
+  // field for that -- "this position on x is called Norway", as against
+  // `label`, which names the point itself. A continuous axis has no such name,
+  // so nothing is invented where there is none.
+  const named = isCategoryScatter(series);
+  return drawnScatterPoints(series).map(p => ({
+    x: position(p.x),
+    y: p.y as number,
+    ...(typeof p.z === 'number' && Number.isFinite(p.z) ? { z: p.z } : {}),
+    ...(named ? { xLabel: String(pointLabel(p)) } : {}),
+  }));
+}
+
+/**
+ * The points of a scatter or bubble series that are read: those with a `y`.
+ *
+ * @param series - The scatter or bubble series
+ * @returns The Highcharts points, in `series.data` order
+ */
+function drawnScatterPoints(series: HighchartsSeries): HighchartsPoint[] {
+  return series.data.filter(p => p.y !== null);
+}
+
+/**
+ * The scatter or bubble series of a panel that are one cloud coloured by
+ * series, keyed by each of their members.
+ *
+ * The usual scatter with a legend is one set of observations split into a
+ * series per category, and MAIDR reads that as one `point` layer whose points
+ * name their category: the reader gets the whole cloud first, then a view of
+ * each category, every category with a sound of its own. Left as a layer per
+ * series, the whole was never heard at all.
+ *
+ * Series are read together only where that is certainly what was drawn:
+ *
+ * - the same kind, so a `bubble` series' sizes are not set beside plain
+ *   scatter points that have none;
+ * - the same x axis and the same y axis, since one layer has one pair of
+ *   axis labels and one pair of scales to pitch against;
+ * - each with a name of its own, because the name is all that tells two
+ *   categories apart. An unnamed series, two series of one name, or a name
+ *   that is only a colour keeps every series of the group apart;
+ * - and with their markers in the order the layer lists its points (see
+ *   {@link drawnInDataOrder}), which is what pairs a point with its marker.
+ *
+ * Anything else stays a layer per series, exactly as before.
+ *
+ * @param seriesList - The panel's individually converted series
+ * @param chart - The chart, for resolving each series' type
+ * @returns Each merged series mapped to its group, in series order
+ */
+function groupedScatterSeries(
+  seriesList: HighchartsSeries[],
+  chart: HighchartsChart,
+): Map<HighchartsSeries, HighchartsSeries[]> {
+  const candidates = new Map<string, HighchartsSeries[]>();
+  const axisIds = new Map<HighchartsAxis | undefined, number>();
+  const axisId = (axis: HighchartsAxis | undefined): number => {
+    if (!axisIds.has(axis)) {
+      axisIds.set(axis, axisIds.size);
+    }
+    return axisIds.get(axis) as number;
+  };
+
+  for (const series of seriesList) {
+    const type = resolveSeriesType(series, chart);
+    // A scatter on category ticks is a dot plot, which has no categories of
+    // points to speak of.
+    if (type !== 'bubble' && (type !== 'scatter' || isCategoryScatter(series))) {
+      continue;
+    }
+    const key = `${type}|${axisId(series.xAxis)}|${axisId(series.yAxis)}`;
+    candidates.set(key, [...(candidates.get(key) ?? []), series]);
+  }
+
+  const grouped = new Map<HighchartsSeries, HighchartsSeries[]>();
+  for (const group of candidates.values()) {
+    const names = group.map(series => legendText(seriesName(series)));
+    const distinct = new Set(names).size === names.length && !names.includes(undefined);
+    if (group.length < 2 || !distinct || !drawnInDataOrder(group)) {
+      continue;
+    }
+    for (const series of group) {
+      grouped.set(series, group);
+    }
+  }
+  return grouped;
+}
+
+/** `Node.DOCUMENT_POSITION_FOLLOWING`, which is not a global outside a page. */
+const DOCUMENT_POSITION_FOLLOWING = 4;
+
+/**
+ * Whether several series' markers sit in the document in the order their
+ * points are listed: series by series, each in `series.data` order.
+ *
+ * `ScatterTrace` pairs the n-th element its one selector matches with the
+ * n-th point, and a selector spanning several series matches in document
+ * order. Measured on Highcharts 13, that is series order -- each series'
+ * group is appended to the shared `.highcharts-series-group` as it renders,
+ * bubbles included -- but a series raised with `zIndex` is moved ahead of or
+ * behind its neighbours, and then the second category's points would be
+ * outlined on the first's markers. So the drawn markers are asked rather
+ * than assumed. A chart that has drawn nothing yet has nothing to ask, and is
+ * read in series order.
+ *
+ * @param group - The series to be read as one layer
+ * @returns False when a drawn marker comes before the one listed ahead of it
+ */
+function drawnInDataOrder(group: HighchartsSeries[]): boolean {
+  const marks = group
+    .flatMap(drawnScatterPoints)
+    .map(point => point.graphic?.element)
+    .filter((element): element is SVGElement => element !== undefined);
+  return marks.every((mark, i) => i === 0
+    || (marks[i - 1].compareDocumentPosition(mark) & DOCUMENT_POSITION_FOLLOWING) !== 0);
+}
+
+/**
+ * Converts the scatter or bubble series of one cloud into one layer.
+ *
+ * Each point carries its series' name as `zGroup` -- the legend's text, never
+ * the colour it stands for -- and the layer lists the names in legend order,
+ * which is series order. A bubble keeps its size in `z` beside it: the
+ * category and the measurement are two things, and a chart of
+ * `colour = continent, size = population` has both.
+ *
+ * The layer takes no name from a single series, since none of them names the
+ * whole; MAIDR calls it by the legend's title where the chart gives one.
+ *
+ * @param group - The series {@link groupedScatterSeries} put together
+ * @param chart - The chart, for its legend title
+ * @param containerId - The chart's container, for the selector
+ * @returns The layer
+ */
+function convertGroupedScatterSeries(
+  group: HighchartsSeries[],
+  chart: HighchartsChart,
+  containerId: string,
+): MaidrLayer {
+  const levels = group.map(series => seriesName(series) as string);
+  const data: ScatterPoint[] = group.flatMap((series, i) =>
+    scatterPoints(series).map(point => ({ ...point, zGroup: levels[i] })));
+  const label = legendText(chart.options.legend?.title?.text);
+
+  const first = group[0];
+  return {
+    id: group.map(series => String(series.index)).join('-'),
+    type: TraceType.SCATTER,
+    selectors: volcanoSelector(containerId, group.map(series => series.index)),
+    axes: scatterAxes(first, data),
+    scatterGroups: { ...(label ? { label } : {}), levels },
     data,
   };
 }

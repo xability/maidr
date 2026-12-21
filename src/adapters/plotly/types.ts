@@ -42,6 +42,26 @@ export interface PlotlyTrace {
   uid?: string;
   visible?: boolean | 'legendonly';
   /**
+   * Marker styling. `color` and `size` are data when they are an array of one
+   * number per point: the value a colour scale shades the marker by, and the
+   * value a bubble's area is drawn from. A single value, or an array of
+   * colour names, is styling. `coloraxis` names the layout's shared colour
+   * axis, whose colour bar then titles the colour in place of the trace's own.
+   */
+  marker?: {
+    color?: unknown;
+    size?: unknown;
+    coloraxis?: string;
+    colorbar?: { title?: { text?: string } | string };
+  };
+  /** Where the trace is listed in the legend; lower first, 1000 by default. */
+  legendrank?: number;
+  /**
+   * What the hover label says. Plotly Express writes each column it drew
+   * from here, as `name=%{attribute}`.
+   */
+  hovertemplate?: string | string[];
+  /**
    * Line styling. `shape` is how plotly joins consecutive samples: `linear`
    * and `spline` interpolate, while `hv`, `vh`, `hvh` and `vhv` draw a
    * piecewise-constant staircase.

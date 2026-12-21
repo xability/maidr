@@ -203,6 +203,13 @@ export interface ApexConfig {
     /** Marker size, or one per series. `0` means no per-point markers. */
     size?: number | number[];
   };
+  /** The tooltip, for what it calls a bubble's third value. */
+  tooltip?: {
+    z?: {
+      /** The text printed before the third value, `Size: ` by default. */
+      title?: string;
+    };
+  };
   /** Per-type drawing options. */
   plotOptions?: {
     bar?: {

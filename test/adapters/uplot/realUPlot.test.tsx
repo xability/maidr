@@ -154,12 +154,13 @@ describe('the real uPlot package', () => {
     expect(layers.map(l => [l.id, l.type])).toEqual([
       ['line-y', TraceType.LINE],
       ['bar-2', TraceType.BAR],
-      ['scatter-3', TraceType.SCATTER],
-      ['scatter-4', TraceType.SCATTER],
+      // Both points-only series, as one cloud.
+      ['scatter', TraceType.SCATTER],
     ]);
     expect((layers[0].data as LinePoint[][]).map(row => row[0].z)).toEqual(['Line', 'Steps']);
     expect(layers[1].data as BarPoint[]).toHaveLength(3);
-    expect(layers[2].data as ScatterPoint[]).toHaveLength(3);
+    expect(layers[2].data as ScatterPoint[]).toHaveLength(6);
+    expect(layers[2].scatterGroups).toEqual({ levels: ['Points', 'Bare points'] });
     u.destroy();
   });
 

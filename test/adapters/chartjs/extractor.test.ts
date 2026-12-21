@@ -490,7 +490,7 @@ describe('chart.js extractor', () => {
       expect(layerDatasetIndices.get(maidr.subplots[1][0].layers[0].id)).toEqual([0, 1]);
     });
 
-    it('keeps per-dataset scatter layers within each panel, mapped to original datasets', () => {
+    it('reads each panel\'s scatter datasets as one cloud, mapped to original datasets', () => {
       const chart = createChart({
         type: 'scatter',
         data: {
@@ -511,15 +511,17 @@ describe('chart.js extractor', () => {
 
       const { maidr, layerDatasetIndices } = extractChartData(chart);
 
-      // Bottom-first rows: the y2 panel (declared last) is row 0.
+      // Bottom-first rows: the y2 panel (declared last) is row 0. It holds one
+      // dataset, which stays a plain layer; the y panel's two are one cloud.
       expect(maidr.subplots).toHaveLength(2);
-      const panelOneIds = maidr.subplots[0][0].layers.map(l => l.id);
-      const panelTwoIds = maidr.subplots[1][0].layers.map(l => l.id);
-      expect(panelOneIds).toEqual(['0_0']);
-      expect(panelTwoIds).toEqual(['1_0', '1_1']);
+      const [panelOne] = maidr.subplots[0][0].layers;
+      const panelTwo = maidr.subplots[1][0].layers;
+      expect(panelOne.id).toBe('0_0');
+      expect(panelOne.scatterGroups).toBeUndefined();
+      expect(panelTwo.map(l => l.id)).toEqual(['1_0']);
+      expect(panelTwo[0].scatterGroups).toEqual({ levels: ['S1', 'S2'] });
       expect(layerDatasetIndices.get('0_0')).toEqual([2]);
-      expect(layerDatasetIndices.get('1_0')).toEqual([0]);
-      expect(layerDatasetIndices.get('1_1')).toEqual([1]);
+      expect(layerDatasetIndices.get('1_0')).toEqual([0, 1]);
     });
 
     it('falls back to the first dataset label when a panel scale has no title', () => {
@@ -951,6 +953,131 @@ describe('chart.js extractor', () => {
       // layer: the other point in this dataset does carry a size, and it is
       // the layer that owns the axis.
       expect(layer.axes?.z).toEqual({ label: 'Size' });
+    });
+  });
+
+  describe('scatter series as one cloud', () => {
+    const series = (extra: Partial<ChartJsDataset>[] = [{}, {}]): ChartJsData => ({
+      datasets: [
+        { label: 'Adelie', data: [{ x: 1, y: 2 }, { x: 3, y: 4 }], ...extra[0] },
+        { label: 'Gentoo', data: [{ x: 5, y: 6 }], ...extra[1] },
+      ],
+    });
+
+    it('folds the datasets into one layer whose points name their dataset', () => {
+      // "Colour = series" is one cloud split by a legend. A layer per dataset
+      // never lets the reader hear the cloud; one layer with the dataset's
+      // name on each point gets the whole cloud and a view per series.
+      const chart = createChart({ type: 'scatter', data: series() });
+
+      const { maidr, layerDatasetIndices } = extractChartData(chart);
+      const layers = maidr.subplots[0][0].layers;
+
+      expect(layers).toHaveLength(1);
+      expect(layers[0].type).toBe(TraceType.SCATTER);
+      // The cloud is not any one series, so it takes no dataset's name.
+      expect(layers[0].name).toBeUndefined();
+      expect(layers[0].scatterGroups).toEqual({ levels: ['Adelie', 'Gentoo'] });
+      expect(layers[0].data).toEqual([
+        { x: 1, y: 2, zGroup: 'Adelie' },
+        { x: 3, y: 4, zGroup: 'Adelie' },
+        { x: 5, y: 6, zGroup: 'Gentoo' },
+      ]);
+      expect(layerDatasetIndices.get(layers[0].id)).toEqual([0, 1]);
+    });
+
+    it('names the legend by the title Chart.js draws over it', () => {
+      const shown = createChart({
+        type: 'scatter',
+        data: series(),
+        options: { plugins: { legend: { title: { display: true, text: 'Species' } } } },
+      });
+      // Chart.js ignores a title that is not displayed, so it names nothing.
+      const unshown = createChart({
+        type: 'scatter',
+        data: series(),
+        options: { plugins: { legend: { title: { text: 'Species' } } } },
+      });
+
+      expect(extractMaidrData(shown).subplots[0][0].layers[0].scatterGroups)
+        .toEqual({ levels: ['Adelie', 'Gentoo'], label: 'Species' });
+      expect(extractMaidrData(unshown).subplots[0][0].layers[0].scatterGroups)
+        .toEqual({ levels: ['Adelie', 'Gentoo'] });
+    });
+
+    it('keeps a bubble\'s radius beside its series', () => {
+      // Size is a measurement and the dataset a category: z and zGroup.
+      const chart = createChart({
+        type: 'bubble',
+        data: {
+          datasets: [
+            { label: 'Europe', data: [{ x: 1, y: 2, r: 30 }] },
+            { label: 'Asia', data: [{ x: 3, y: 4, r: 5 }] },
+          ],
+        },
+      });
+
+      const layer = extractMaidrData(chart, { axes: { z: 'Population' } }).subplots[0][0].layers[0];
+
+      expect(layer.axes?.z).toEqual({ label: 'Population' });
+      expect(layer.scatterGroups).toEqual({ levels: ['Europe', 'Asia'] });
+      expect(layer.data).toEqual([
+        { x: 1, y: 2, z: 30, zGroup: 'Europe' },
+        { x: 3, y: 4, z: 5, zGroup: 'Asia' },
+      ]);
+    });
+
+    it('leaves a single dataset without a legend of one', () => {
+      const chart = createChart({
+        type: 'scatter',
+        data: { datasets: [{ label: 'Points', data: [{ x: 1, y: 2 }] }] },
+      });
+
+      const layer = extractMaidrData(chart).subplots[0][0].layers[0];
+
+      expect(layer.name).toBe('Points');
+      expect(layer.scatterGroups).toBeUndefined();
+      expect(layer.data).toEqual([{ x: 1, y: 2 }]);
+    });
+
+    it.each<[string, Partial<ChartJsDataset>[]]>([
+      ['a dataset on another scale', [{}, { yAxisID: 'y2' }]],
+      ['a dataset drawn as another type', [{}, { type: 'line' }]],
+      ['a hidden dataset', [{}, { hidden: true }]],
+      ['a dataset with no label', [{}, { label: undefined }]],
+      ['a label that is a colour', [{}, { label: '#ff0000' }]],
+      ['two datasets with one label', [{}, { label: 'Adelie' }]],
+      ['a dataset that declares its own reading', [{}, { maidr: { type: 'point' } } as Partial<ChartJsDataset>]],
+    ])('keeps a layer per dataset with %s', (_case, extra) => {
+      // Anything that makes the datasets more than a legend: their points do
+      // not share a reading, or the legend does not tell them apart.
+      const chart = createChart({ type: 'scatter', data: series(extra) });
+
+      const layers = extractMaidrData(chart).subplots[0][0].layers;
+
+      expect(layers.map(layer => layer.id)).toEqual(['0', '1']);
+      for (const layer of layers) {
+        expect(layer.scatterGroups).toBeUndefined();
+        expect((layer.data as { zGroup?: string }[]).every(point => point.zGroup === undefined)).toBe(true);
+      }
+    });
+
+    it('keeps a layer per dataset when Chart.js reports one as not drawn', () => {
+      // A legend click hides a dataset without touching `dataset.hidden`.
+      const chart = {
+        ...createChart({ type: 'scatter', data: series() }),
+        isDatasetVisible: (index: number) => index !== 1,
+      };
+
+      expect(extractMaidrData(chart).subplots[0][0].layers).toHaveLength(2);
+    });
+
+    it('leaves a chart-wide volcano as the layers it declared', () => {
+      const chart = createChart({ type: 'scatter', data: series() });
+
+      const layers = extractMaidrData(chart, { traceType: TraceType.VOLCANO }).subplots[0][0].layers;
+
+      expect(layers.map(layer => layer.type)).toEqual([TraceType.VOLCANO, TraceType.VOLCANO]);
     });
   });
 });

@@ -108,12 +108,13 @@ const CASES: Case[] = [
   },
   {
     // The legend draws its symbols as circles; the highlight must still land
-    // on the data nodes.
+    // on the data nodes. Both groups are one layer, walked by x, so the
+    // second point is Group B's first, the sixth circle Nivo drew.
     example: 'Scatter Plot',
     id: 'nivo-scatter',
     steps: [
       { key: 'ArrowRight', says: 'Study hours is 1.2', mark: { selector: 'svg > g > circle', nth: 0 } },
-      { key: 'ArrowRight', says: 'Study hours is 2.4', mark: { selector: 'svg > g > circle', nth: 1 } },
+      { key: 'ArrowRight', says: 'Study hours is 1.5, Score is 1.2, Group is Group B', mark: { selector: 'svg > g > circle', nth: 5 } },
     ],
   },
   {

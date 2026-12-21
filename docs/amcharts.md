@@ -217,7 +217,7 @@ A field you leave out falls back to its canonical name and then to a short list 
 | `"forest"` | everything `error_bar` takes, plus `weight`, `pooled`, `pooledIndex`, `pooledSeries`, `nullValue` |
 | `"manhattan"` | `label`, `group`, `significance`, `significanceDirection`, `effect`, `merge` (default `true`) |
 | `"volcano"` | the same, with `merge` defaulting to `false` |
-| `"point"` | `label`, `merge` (default `false`) — note the value is `"point"`, not `"scatter"` |
+| `"point"` | `label`, `merge` (default `false`) — note the value is `"point"`, not `"scatter"`. With `merge: true` the series become the scatter's categories — see [Scatter categories and sizes](#scatter-categories-and-sizes) |
 | `"alluvial"` | nothing — the block is the whole declaration |
 | `"choropleth"` | `region`, `value`, `lon`, `lat` |
 
@@ -226,6 +226,24 @@ A field you leave out falls back to its canonical name and then to a short list 
 `"alluvial"` takes no fields at all, and that is the point: an alluvial is the same weighted flow a sankey carries, drawn without a left-to-right budget, so the nodes, the links and their weights are already in the drawing and the only thing missing is which of the two readings it stands for. It is accepted only on an `am5flow` series that carries at least one readable link — a block on anything else is reported and the chart is read as what it was drawn as.
 
 Every variant also accepts `title` (what the chart is called) and `name` (what this layer is called among its siblings). Any other key is reported and ignored, which is what catches a `significanse: 7.3` in plain JavaScript, where nothing else would.
+
+### Scatter categories and sizes
+
+A scatter drawn as one series per category — the usual chart with a legend — is declared once, on the first series, with `merge: true`:
+
+```javascript
+am5xy.LineSeries.new(root, {
+  name: 'Bay',                    // the category, as the legend shows it
+  valueXField: 'station',
+  valueYField: 'temperature',
+  valueField: 'depth',            // optional: what the bullets are sized by
+  userData: { maidr: { type: 'point', merge: true } },
+});
+```
+
+The undeclared series that follow join it, and the layer reads as one cloud: every point carries its series' name as its category, the layer lists the names in the order the series were added, and MAIDR offers the whole cloud first, each category on an instrument of its own, with a view of each category a Page Up / Page Down away. The highlight follows into those views, because it is addressed by the point's place in the data the adapter supplied. The names are the only thing that tells the categories apart, so a merged cloud whose series are unnamed, or share a name, stays one plain scatter. Without `merge`, a declared series is one scatter with no categories and its siblings are read as what they are drawn as.
+
+A series bound to a `valueField` — the bubble recipe, whose heat rules size each bullet from it — hands every point a measured third quantity. It is announced with the point under the column's own name (`depth` above), or under `axisLabels.z` when the binder is given one. The value is read from the data item, never from the radius of the bullet, and a series with no `valueField` carries none.
 
 ### Companion series
 

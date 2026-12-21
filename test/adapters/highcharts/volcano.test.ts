@@ -208,8 +208,10 @@ describe('highcharts significance plots', () => {
     const layers = highchartsToMaidr(volcanoChart(CLOUDS)).subplots[0][0].layers;
 
     // Nothing in the chart object distinguishes a volcano from a scatter of
-    // two variables, so silence means scatter.
-    expect(layers.map(l => l.type)).toEqual([TraceType.SCATTER, TraceType.SCATTER]);
+    // two variables, so silence means scatter: one cloud, its series the
+    // categories (see scatterGroups.test.ts).
+    expect(layers.map(l => l.type)).toEqual([TraceType.SCATTER]);
+    expect(layers[0].scatterGroups?.levels).toEqual(Object.keys(CLOUDS));
   });
 
   it('drops a point Highcharts drew no marker for', () => {

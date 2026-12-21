@@ -477,6 +477,76 @@ describe('victory polar area', () => {
   }
 });
 
+describe('victory scatters drawn as one cloud', () => {
+  /** Where Victory drew a marker: the centre the tagger stamps on it. */
+  const centre = (mark: Element): [number, number] =>
+    [Number(mark.getAttribute('cx')), Number(mark.getAttribute('cy'))];
+  const rank = (values: number[]): number[] =>
+    values.map(value => [...values].sort((a, b) => a - b).indexOf(value));
+
+  it('tags the marks of every series for one layer, in the order of its points', () => {
+    const { doc, layers } = renderAndTag(createElement(
+      VictoryChart,
+      { domain: { x: [0, 6], y: [0, 6] } },
+      createElement(VictoryScatter, { key: 'a', name: 'Bay', data: [{ x: 1, y: 2 }, { x: 3, y: 5 }] }),
+      createElement(VictoryScatter, { key: 'b', name: 'Cape', data: [{ x: 2, y: 1 }, { x: 5, y: 3 }, { x: 4, y: 4 }] }),
+    ));
+
+    expect(layers).toHaveLength(1);
+    expect(layers[0].scatterGroups).toEqual({ levels: ['Bay', 'Cape'] });
+    const points = layers[0].data as { x: number; y: number; zGroup?: string }[];
+    expect(points.map(point => point.zGroup)).toEqual(['Bay', 'Bay', 'Cape', 'Cape', 'Cape']);
+    const marks = Array.from(doc.querySelectorAll(layers[0].selectors as string));
+    expect(marks).toHaveLength(5);
+    // The n-th mark is drawn where the n-th point is: further right for a
+    // larger x, further up the page for a larger y.
+    expect(rank(marks.map(mark => centre(mark)[0]))).toEqual(rank(points.map(point => point.x)));
+    expect(rank(marks.map(mark => centre(mark)[1]))).toEqual(rank(points.map(point => -point.y)));
+  });
+
+  it('tags the marks of scatters inside a VictoryGroup the same way', () => {
+    const { doc, layers } = renderAndTag(createElement(
+      VictoryChart,
+      { domain: { x: [0, 6], y: [0, 6] } },
+      createElement(
+        VictoryGroup,
+        null,
+        createElement(VictoryScatter, { key: 'a', name: 'Bay', data: [{ x: 1, y: 2 }, { x: 3, y: 5 }] }),
+        createElement(VictoryScatter, { key: 'b', name: 'Cape', data: [{ x: 2, y: 1 }] }),
+      ),
+    ));
+
+    expect(layers).toHaveLength(1);
+    const points = layers[0].data as { x: number; y: number }[];
+    const marks = Array.from(doc.querySelectorAll(layers[0].selectors as string));
+    expect(marks).toHaveLength(3);
+    expect(rank(marks.map(mark => centre(mark)[0]))).toEqual(rank(points.map(point => point.x)));
+  });
+
+  it('sizes a bubble chart\'s marks by the field read as z', () => {
+    const { doc, layers } = renderAndTag(createElement(
+      VictoryChart,
+      null,
+      createElement(VictoryScatter, {
+        bubbleProperty: 'amount',
+        maxBubbleSize: 20,
+        minBubbleSize: 3,
+        data: [{ x: 1, y: 2, amount: 10 }, { x: 2, y: 3, amount: 40 }, { x: 3, y: 1, amount: 20 }],
+      }),
+    ));
+
+    expect((layers[0].data as { z?: number }[]).map(point => point.z)).toEqual([10, 40, 20]);
+    expect(layers[0].axes?.z).toEqual({ label: 'amount' });
+    // A circle's path is two arcs of its radius: the larger the amount, the
+    // wider the mark.
+    const widths = Array.from(doc.querySelectorAll(layers[0].selectors as string), mark =>
+      Number(/a\s*(-?[\d.]+)/i.exec(mark.getAttribute('d') ?? '')?.[1]));
+    expect(widths).toHaveLength(3);
+    expect(widths[1]).toBeGreaterThan(widths[2]);
+    expect(widths[2]).toBeGreaterThan(widths[0]);
+  });
+});
+
 describe('victory dot plot', () => {
   it('tags one mark per category', () => {
     const { doc, layers } = renderAndTag(createElement(
