@@ -18,6 +18,7 @@ import type {
 import type { FakeGeometryConfig } from './helpers';
 import { extractTableau } from '@adapters/tableau/extractor';
 import { Orientation, TraceType } from '@type/grammar';
+import { scatterViewCount } from '@util/scatterGroup';
 import {
   fakeColumn,
   fakeEncoding,
@@ -335,6 +336,122 @@ describe('tableau extractor', () => {
         { x: 10, y: 1, z: 7 },
         { x: 20, y: 2, z: 8 },
       ]);
+    });
+
+    describe('a point cloud with a legend', () => {
+      const columns = [
+        fakeColumn('Customer', 'string', 0),
+        fakeColumn('Segment', 'string', 1),
+        fakeColumn('SUM(Sales)', 'float', 2),
+        fakeColumn('AVG(Profit)', 'float', 3),
+      ];
+      const rows = [
+        ['Alice', 'Consumer', 10, 1],
+        ['Bob', 'Corporate', 20, 2],
+        ['Cara', 'Consumer', 30, 3],
+        ['Dev', 'Corporate', null, 4],
+        ['Eve', null, 50, 5],
+      ];
+      const coloured = (type: 'color' | 'shape' | 'detail' = 'color', field = 'Segment') =>
+        fakeVisualSpec([fakeMarksCard('circle', [fakeEncoding(type, fakeField(field))])]);
+
+      it('reads a dimension on Color as each point\'s category, in one layer', () => {
+        const extraction = extractTableau([fakeSnapshot({ columns, rows, spec: coloured() })]);
+
+        const layer = layerOf(extraction);
+        expect(layer.type).toBe(TraceType.SCATTER);
+        // The legend's field names it. Tableau reports no legend order, so
+        // none is claimed.
+        expect(layer.scatterGroups).toEqual({ label: 'Segment' });
+        expect(layer.axes).toEqual({ x: { label: 'Sales' }, y: { label: 'Profit' } });
+        // Dev has no x; Eve has no segment, and is given no made-up one.
+        expect(layer.data as ScatterPoint[]).toEqual([
+          { x: 10, y: 1, zGroup: 'Consumer' },
+          { x: 20, y: 2, zGroup: 'Corporate' },
+          { x: 30, y: 3, zGroup: 'Consumer' },
+          { x: 50, y: 5 },
+        ]);
+        expect(scatterViewCount(layer)).toBe(3);
+      });
+
+      it('keeps the points in row order, so an index still addresses its own mark', () => {
+        const extraction = extractTableau([fakeSnapshot({ columns, rows, spec: coloured() })]);
+
+        // MAIDR reports a point by its index in the layer whichever category
+        // view the reader is in, so the third point is Cara in all of them.
+        expect(extraction.selection.points.get('0')).toEqual([
+          [{ fieldName: 'Customer', value: 'Alice' }, { fieldName: 'Segment', value: 'Consumer' }],
+          [{ fieldName: 'Customer', value: 'Bob' }, { fieldName: 'Segment', value: 'Corporate' }],
+          [{ fieldName: 'Customer', value: 'Cara' }, { fieldName: 'Segment', value: 'Consumer' }],
+          null,
+        ]);
+      });
+
+      it('reads a dimension on Shape when none is on Color, and Color first when both are', () => {
+        const shaped = extractTableau([fakeSnapshot({ columns, rows, spec: coloured('shape') })]);
+        expect(layerOf(shaped).scatterGroups).toEqual({ label: 'Segment' });
+
+        const both = extractTableau([fakeSnapshot({
+          columns,
+          rows,
+          spec: fakeVisualSpec([fakeMarksCard('circle', [
+            fakeEncoding('shape', fakeField('Customer')),
+            fakeEncoding('color', fakeField('Segment')),
+          ])]),
+        })]);
+        expect(layerOf(both).scatterGroups).toEqual({ label: 'Segment' });
+      });
+
+      it('keeps a measure beside the category: z is the third measure, zGroup the legend', () => {
+        const extraction = extractTableau([fakeSnapshot({
+          columns: [...columns, fakeColumn('SUM(Quantity)', 'float', 4)],
+          rows: [['Alice', 'Consumer', 10, 1, 7], ['Bob', 'Corporate', 20, 2, 8]],
+          spec: coloured(),
+        })]);
+
+        const layer = layerOf(extraction);
+        expect(layer.axes?.z).toEqual({ label: 'Quantity' });
+        expect(layer.scatterGroups).toEqual({ label: 'Segment' });
+        expect(layer.data as ScatterPoint[]).toEqual([
+          { x: 10, y: 1, z: 7, zGroup: 'Consumer' },
+          { x: 20, y: 2, z: 8, zGroup: 'Corporate' },
+        ]);
+      });
+
+      it('reads the dimension the page names as the group, with no specification to say so', () => {
+        const extraction = extractTableau(
+          [fakeSnapshot({ name: 'Customers', columns, rows })],
+          { overrides: { Customers: { traceType: TraceType.SCATTER, z: 'Segment' } } },
+        );
+
+        const layer = layerOf(extraction);
+        expect(layer.scatterGroups).toEqual({ label: 'Segment' });
+        expect((layer.data as ScatterPoint[])[1]).toEqual({ x: 20, y: 2, zGroup: 'Corporate' });
+      });
+
+      it.each([
+        ['a dimension only on Detail', coloured('detail')],
+        ['a measure on Color', coloured('color', 'AVG(Profit)')],
+        ['no encodings at all', fakeVisualSpec(['circle'])],
+      ])('gives the points no category with %s', (_, spec) => {
+        const extraction = extractTableau([fakeSnapshot({ columns, rows, spec })]);
+
+        const layer = layerOf(extraction);
+        expect(layer.type).toBe(TraceType.SCATTER);
+        expect(layer.scatterGroups).toBeUndefined();
+        expect((layer.data as ScatterPoint[]).every(point => point.zGroup === undefined)).toBe(true);
+        expect(scatterViewCount(layer)).toBe(0);
+      });
+
+      it('claims no legend when every cell of the coloured dimension is a gap', () => {
+        const extraction = extractTableau([fakeSnapshot({
+          columns,
+          rows: [['Alice', null, 10, 1], ['Bob', null, 20, 2]],
+          spec: coloured(),
+        })]);
+
+        expect(layerOf(extraction).scatterGroups).toBeUndefined();
+      });
     });
 
     it('reads several measures over a repeating category as bars, not a point cloud', () => {

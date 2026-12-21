@@ -744,7 +744,7 @@ export interface TableauWorksheetOverride {
   x?: string;
   /** Measure to use as the value. */
   y?: string;
-  /** Dimension to group series by. */
+  /** Dimension to group series by; on a point cloud, each point's category. */
   z?: string;
   /** Nothing in summary data says which way the bars were drawn. */
   orientation?: Orientation;
