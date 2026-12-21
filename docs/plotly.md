@@ -60,6 +60,30 @@ The chart's title is the layout's `title`. A trace's `name` names its layer, whi
 
 A panel's layers are listed in the order of their traces, which is the order Plotly draws them in and lists them in its legend (unless it turns the legend over, as it does for stacked bars and filled areas): a bar drawn before a line is Layer 1, whichever kind of chart each is. Traces read as one layer -- several lines, a stack of bars -- take the place of the first of them, and a fan chart the place of its median line.
 
+## Bibliometrix and Biblioshiny
+
+The R package's `maidr_biblioshiny()` starts the dashboard with MAIDR on
+the page. For a standalone Plotly widget, use `maidr::maidr_htmlwidget(p)`.
+The adapter reads the rendered output, including charts rebuilt after a
+filter or a change of period. The following readings use the conventions
+in bibliometrix 5.6.
+
+| View | What to explore |
+| --- | --- |
+| Ranked sources, authors, affiliations and terms | Move between the named entries in a lollipop plot. The stem and its printed value belong to the same observation. |
+| Author production and trend topics | Each bubble carries the author or term, year and tooltip. Where the count is given for every bubble, it controls depth. In Trend Topics, change layers to compare the quartiles with the median and frequency. |
+| Conceptual and thematic maps | Point labels identify the terms or clusters at their plotted coordinates. A density overlay can also have a layer of labelled locations. |
+| Three-field plots | The field identifies each occurrence of a term. Follow the weighted flows between columns. |
+| Thematic evolution | Follow themes across periods and compare lineage strengths. Transparent spacer ribbons are skipped. The stacked maps view links the corresponding themes as a directed graph. |
+| Country production and collaboration | Explore publications by country. Change layers to follow the partners of a country or compare counts for pairs of countries. |
+
+Names on a categorical axis can come from Plotly's categories or from
+ggplotly's numbered tick positions. The geographic reader uses named
+country polygons and the pair counts in collaboration tooltips. An
+ordinary route with no collaboration data does not imply a count.
+When the expected metadata is missing, the usual Plotly readers apply
+where available.
+
 ## Supported Chart Types
 
 ### Stable chart types
@@ -107,6 +131,7 @@ These may change without a deprecation period; see [Trace type stability](SCHEMA
 | Diverging Bar / Pyramid [experimental] | `barmode: 'relative'` + bar traces with opposed signs | [Population pyramid](examples.html) |
 | Dot Plot [experimental] | `type: 'scatter'`, `mode: 'markers'`, one marker per category | [Dot plot](examples.html) |
 | Word Cloud [experimental] | `type: 'scatter'`, `mode: 'text'`, array `textfont.size` | [Word cloud](examples.html) |
+| Geographic markers [experimental] | `type: 'scattergeo'` with markers | — |
 | Choropleth [experimental] | `type: 'choropleth'` | [Choropleth map](examples.html) |
 | Contour [experimental] | `type: 'contour'` or `type: 'histogram2dcontour'` | [Contour plot](examples.html) |
 | Mosaic / Marimekko [experimental] | stacked `bar` traces declaring `meta: { maidr: { type: 'mosaic' } }` | [Mosaic plot](examples.html) |

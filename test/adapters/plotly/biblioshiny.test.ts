@@ -1,0 +1,227 @@
+/**
+ * Shapes produced by Biblioshiny's plot.ly() with bibliometrix 5.6.0 and
+ * plotly 4.12.1. In particular, ggplotly sends a linear axis with tick
+ * text for a factor, diameters in pixels, and a null point for a logo.
+ */
+import type { PlotlyAnnotation, PlotlyAxis, PlotlyGraphDiv, PlotlyTrace } from '@adapters/plotly/types';
+import type { MaidrLayer } from '@type/grammar';
+import { extractPlotlyData } from '@adapters/plotly/extractor';
+import { describe, expect, it } from '@jest/globals';
+import { Orientation, TraceType } from '@type/grammar';
+import { JSDOM } from 'jsdom';
+
+const GAP = null as unknown as number;
+const LOGO: PlotlyTrace = { type: 'scatter', mode: 'lines+markers', showlegend: false, x: [GAP], y: [GAP] };
+const TERM: PlotlyAxis = { type: 'linear', title: '<b> Term </b>', tickmode: 'array', tickvals: [1, 2], ticktext: ['data', 'design'] };
+
+function layers(
+  traces: PlotlyTrace[],
+  yaxis: PlotlyAxis = TERM,
+  xaxis: PlotlyAxis = { title: 'Year' },
+  annotations?: PlotlyAnnotation[],
+): MaidrLayer[] {
+  const doc = new JSDOM('<div id="chart"></div>').window.document;
+  const div = doc.getElementById('chart') as PlotlyGraphDiv;
+  div._fullData = traces;
+  div._fullLayout = {
+    xaxis: { domain: [0, 1], ...xaxis },
+    yaxis: { domain: [0, 1], ...yaxis },
+    barmode: 'stack',
+    annotations,
+  };
+  return extractPlotlyData(div)?.subplots[0][0].layers ?? [];
+}
+
+const DOTS: PlotlyTrace = {
+  type: 'scatter',
+  uid: 'words',
+  mode: 'markers',
+  showlegend: false,
+  x: [8, 3],
+  y: [2, 1],
+  marker: { size: [45, 19] },
+};
+const STEMS: PlotlyTrace = {
+  type: 'scatter',
+  uid: 'stems',
+  mode: 'lines',
+  showlegend: false,
+  x: [0, 8, GAP, 0, 3],
+  y: [2, 2, GAP, 1, 1],
+};
+const LABELS: PlotlyTrace = {
+  type: 'scatter',
+  mode: 'text',
+  showlegend: false,
+  x: [8.32, 3.32],
+  y: [2, 1],
+  text: [8, 3],
+};
+
+describe('Biblioshiny frequency rankings', () => {
+  it('reads the values once, at their markers and with the terms from the flipped axis', () => {
+    const result = layers([STEMS, DOTS, LABELS, LOGO], TERM, { title: 'Occurrences' });
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      type: TraceType.LOLLIPOP,
+      orientation: Orientation.HORIZONTAL,
+      axes: { x: { label: 'Occurrences' }, y: { label: 'Term' } },
+      data: [{ x: 8, y: 'design' }, { x: 3, y: 'data' }],
+      selectors: '.subplot.xy .scatterlayer g.trace.tracewords .point',
+    });
+  });
+
+  it('keeps unrelated lines, markers and annotations separate', () => {
+    const result = layers([{ ...STEMS, x: [0, 8, GAP, 0, 4] }, DOTS, LABELS]);
+
+    expect(result.map(layer => layer.type)).toEqual([TraceType.LINE, TraceType.SCATTER, TraceType.SCATTER]);
+  });
+
+  it('keeps country names on bars of single and multiple country publications', () => {
+    const bars: PlotlyTrace = { type: 'bar', orientation: 'h', name: 'SCP', x: [8, 3], y: [2, 1] };
+    const countries = { ...TERM, title: 'Country', ticktext: ['Italy', 'Korea'] };
+
+    const [stacked] = layers([bars, { ...bars, name: 'MCP', x: [2, 1] }], countries);
+    const [single] = layers([bars], countries);
+
+    expect(stacked.data).toEqual([
+      [{ x: 8, y: 'Korea', z: 'SCP' }, { x: 3, y: 'Italy', z: 'SCP' }],
+      [{ x: 2, y: 'Korea', z: 'MCP' }, { x: 1, y: 'Italy', z: 'MCP' }],
+    ]);
+    expect(single.data).toEqual([{ x: 8, y: 'Korea' }, { x: 3, y: 'Italy' }]);
+  });
+});
+
+describe('Topic and author bubbles', () => {
+  const topics: PlotlyTrace = {
+    ...DOTS,
+    x: [2024, 2022],
+    text: ['Term:  design <br />Year:  2024 <br />Term frequency:  7', 'Term: data<br>Year: 2022<br>Term frequency: 2'],
+  };
+  const spans: PlotlyTrace = { ...STEMS, x: [2021, 2025, GAP, 2022, 2022] };
+
+  it('keeps median year, quartiles and term frequencies, including a range of one year', () => {
+    const [bubbles, intervals] = layers([topics, LOGO, spans]);
+
+    expect(bubbles.axes?.z?.label).toBe('Term frequency');
+    expect(bubbles.data).toMatchObject([
+      { x: 2024, yLabel: 'design', z: 7 },
+      { x: 2022, yLabel: 'data', z: 2 },
+    ]);
+    expect(intervals).toMatchObject({
+      type: TraceType.ERROR_BAR,
+      selectors: '.subplot.xy .scatterlayer g.trace.tracestems path.js-line',
+      orientation: Orientation.HORIZONTAL,
+      data: [
+        { x: 'design', y: 2024, yMin: 2021, yMax: 2025 },
+        { x: 'data', y: 2022, yMin: 2022, yMax: 2022 },
+      ],
+    });
+  });
+
+  it('never mixes tooltip counts with pixel sizes or claims bounds that miss the marker', () => {
+    const bad = { ...topics, x: [2020, 2022] };
+
+    const [bubbles, line] = layers([bad, spans]);
+
+    expect(bubbles.axes?.z).toBeUndefined();
+    expect(bubbles.data).toMatchObject([{ z: 45 }, { z: 19 }]);
+    expect(line.type).toBe(TraceType.LINE);
+  });
+
+  it('reads the article count and citation rate at each author and year', () => {
+    const authors = { ...TERM, title: 'Author', ticktext: ['Jo', 'Lin'] };
+    const points = {
+      ...DOTS,
+      x: [2020, 2022],
+      y: [1, 1],
+      text: [
+        'Author: Jo<br />Year: 2020<br />N. of Articles: 3<br />Total Citations per Year: 1.43',
+        'Author: Jo<br />Year: 2022<br />N. of Articles: 2<br />Total Citations per Year: 0',
+      ],
+    };
+
+    const [bubbles, lines] = layers([points, { ...STEMS, x: [2020, 2022], y: [1, 1] }, LOGO], authors);
+
+    expect(bubbles.axes?.z?.label).toBe('N. of Articles');
+    expect(bubbles.data).toMatchObject([
+      { yLabel: 'Jo', z: 3, label: expect.stringContaining('Total Citations per Year: 1.43') },
+      { yLabel: 'Jo', z: 2, label: expect.stringContaining('Total Citations per Year: 0') },
+    ]);
+    expect(lines.data).toEqual([[{ x: 2020, y: 1, label: 'Jo' }, { x: 2022, y: 1, label: 'Jo' }]]);
+  });
+
+  it('uses Plotly category order across repeated positions and skips gaps without shifting labels', () => {
+    const points = { ...DOTS, x: [2018, GAP, 2020], y: ['Jo', 'Lin', 'Jo'], text: ['A', 'B', 'C'], marker: {} };
+
+    const [bubbles] = layers([points], { type: 'category', _categories: ['Lin', 'Jo'] });
+
+    expect(bubbles.data).toEqual([
+      { x: 2018, y: 1, yLabel: 'Jo', label: 'A' },
+      { x: 2020, y: 1, yLabel: 'Jo', label: 'C' },
+    ]);
+  });
+
+  it('reads the names of terms, including ones hidden to avoid a collision', () => {
+    const points = {
+      ...DOTS,
+      x: [0.1, 0.2],
+      y: [1, 2],
+      text: [' <b>AI &amp; ML</b>\n Contribute: 0.3', '<i>p < 0.05</i>'],
+    };
+
+    const [bubbles] = layers([points], { ...TERM, ticktext: ['1.00', '2.00'] });
+
+    expect(bubbles.data).toEqual([
+      { x: 0.1, y: 1, z: 45, label: 'AI & ML Contribute: 0.3' },
+      { x: 0.2, y: 2, z: 19, label: 'p < 0.05' },
+    ]);
+  });
+});
+
+describe('Network density overlays', () => {
+  const hidden = { showticklabels: false };
+  const heat: PlotlyTrace = {
+    type: 'heatmap',
+    x: [1, 2],
+    y: [3, 4],
+    z: [[1, 2], [4, 3]],
+    zsmooth: 'best',
+    showscale: false,
+    hoverinfo: 'none',
+  };
+  const term = { xref: 'x', yref: 'y', x: 1.5, y: 3, text: '<b>Design</b>', showarrow: false };
+
+  it('exposes each visible term once, beside the smoothed grid and on its own panel', () => {
+    const annotations = [
+      term,
+      term,
+      { ...term, text: 'Research' },
+      { ...term, visible: false, text: 'Hidden' },
+      { ...term, xref: 'paper', text: 'Title' },
+      { ...term, yref: 'y2', text: 'Other panel' },
+    ];
+
+    const [density, terms] = layers([heat], hidden, hidden, annotations);
+
+    expect(density.type).toBe(TraceType.HEATMAP);
+    expect(terms.type).toBe(TraceType.SCATTER);
+    expect(terms.data).toEqual([{ x: 1.5, y: 3, label: 'Design' }, { x: 1.5, y: 3, label: 'Research' }]);
+    expect(terms.selectors).toBeUndefined();
+  });
+
+  it('leaves annotations on ordinary heatmaps alone', () => {
+    const result = layers([{ ...heat, zsmooth: false }], hidden, hidden, [term]);
+
+    expect(result.map(layer => layer.type)).toEqual([TraceType.HEATMAP]);
+  });
+});
+
+it('reads the model fit in a life cycle chart title without its inline markup', () => {
+  const div = new JSDOM('<div></div>').window.document.querySelector('div') as PlotlyGraphDiv;
+  div._fullData = [{ type: 'scatter', mode: 'lines', x: [2022, 2023], y: [8, 9] }];
+  div._fullLayout = { title: { text: 'Life Cycle<br><sup>R² = 0.98</sup>' } };
+
+  expect(extractPlotlyData(div)?.title).toBe('Life Cycle R² = 0.98');
+});
