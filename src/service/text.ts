@@ -11,6 +11,7 @@ import { Constant } from '@util/constant';
 import { defaultFormat, fixedText, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { plotTypeLabel } from '@util/plotTypeLabel';
+import { SCATTER_INLINE_POINTS } from '@util/scatterGroup';
 
 /**
  * Enumeration of available text output modes.
@@ -42,9 +43,6 @@ export class TextService implements Observer<PlotState>, Disposable {
   private readonly notification: NotificationService;
   private readonly formatter?: FormatterService;
   private readonly inspectShortcut?: () => string | undefined;
-
-  /** Read small groups in full. Longer lists are available one point at a time. */
-  private static readonly INLINE_POINTS = 3;
 
   private mode: TextMode;
   private currentState: PlotState | null = null;
@@ -626,7 +624,7 @@ export class TextService implements Observer<PlotState>, Disposable {
    */
   private scatterOverview(state: TextState, verbose: boolean): string | null {
     const count = state.scatterCount;
-    if (count === undefined || count <= TextService.INLINE_POINTS || Array.isArray(state.main.value)) {
+    if (count === undefined || count <= SCATTER_INLINE_POINTS || Array.isArray(state.main.value)) {
       return null;
     }
     const anchor = this.formatSingleValue(state.main.value, state.mainAxis ?? 'x');
@@ -996,7 +994,7 @@ export class TextService implements Observer<PlotState>, Disposable {
    */
   private formatGridText(state: TextState, verbose: boolean): string {
     const points = state.gridPoints!;
-    const dense = points.length > TextService.INLINE_POINTS;
+    const dense = points.length > SCATTER_INLINE_POINTS;
     const mainAxis = state.mainAxis ?? 'x';
     const crossAxis = state.crossAxis ?? 'y';
     const parts: string[] = [];

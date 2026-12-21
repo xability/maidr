@@ -229,6 +229,39 @@ describe('settings tabs', () => {
     expect(saved.general.highContrastLevels).toBe(7);
   });
 
+  it('names the scatter depth choices and explains how a zero echo count affects them', () => {
+    renderSettings();
+
+    openTab('Audio');
+
+    const depth = screen.getByRole('radiogroup', { name: 'Scatter Plot Depth' });
+    const count = screen.getByRole('spinbutton', { name: '3D Echo Count' });
+    expect(depth).toHaveAccessibleDescription(/0 silences both depth cues/);
+    expect(count).toHaveAccessibleDescription(/0 silences both depth cues/);
+    expect(screen.getByRole('radio', { name: /larger Z values sound farther away/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /Counted echoes/ })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'No depth cue' })).not.toBeChecked();
+  });
+
+  it.each([
+    { name: /Counted echoes/, mode: 'echo' },
+    { name: /No depth cue/, mode: 'off' },
+  ])('keeps echo preferences when saving $mode from another tab', ({ name, mode }) => {
+    const echoes = { echoCount: 7, echoVolume: 30, echoDuration: 0.5 };
+    const saveAndClose = renderSettings({
+      ...DEFAULT_SETTINGS,
+      general: { ...DEFAULT_SETTINGS.general, ...echoes },
+    });
+
+    openTab('Audio');
+    fireEvent.click(screen.getByRole('radio', { name }));
+    openTab('General');
+    fireEvent.click(screen.getByRole('button', { name: SAVE_BUTTON_NAME }));
+
+    const [saved] = saveAndClose.mock.calls[0];
+    expect(saved.general).toMatchObject({ scatterDepthMode: mode, ...echoes });
+  });
+
   it('should move focus along the tablist without selecting as it goes', () => {
     renderSettings();
 

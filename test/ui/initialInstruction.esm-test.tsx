@@ -214,6 +214,24 @@ describe('pre-activation name', () => {
     expect(name).toBe('Chart with 2 layers');
   });
 
+  test('counts the complete scatter and each available category before focus', () => {
+    const scatter: MaidrLayer = {
+      id: 'cloud',
+      type: TraceType.SCATTER,
+      data: [{ x: 1, y: 2, z: 'A' }, { x: 2, y: 1, z: 'B' }],
+    };
+    const { name, description } = announcementOf({
+      id: 'grouped',
+      subplots: [[{ layers: [scatter, createLineLayer()] }]],
+    });
+
+    expect(name).toBe('Chart with 4 layers');
+    expect(description).toContain('layer 1 of 4');
+    expect(description.match(/Page Up and Page Down/g)).toHaveLength(1);
+    expect(labelFor(createBarLayer(), createLineLayer())).not.toContain('Page Up');
+    expect(labelFor({ ...scatter, scatterGroups: { views: false } }, createLineLayer())).not.toContain('Page Up');
+  });
+
   test('names a figure of several panels by their count, not by one panel', () => {
     const { name } = announcementOf({
       id: 'name-test',

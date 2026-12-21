@@ -97,7 +97,9 @@ export function createLobbyObserver(
         callback(null);
         return;
       }
-      callback(null, { layerIds: figure.activeSubplot.traces.flat().map(trace => trace.getId()) });
+      // A scatter and its category views identify the same canvas layer.
+      const ids = figure.activeSubplot.traces.flat().map(trace => trace.getId());
+      callback(null, { layerIds: [...new Set(ids)] });
     },
   };
 }

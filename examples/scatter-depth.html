@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Water temperature along a reef · MAIDR scatter example</title>
+  <link rel="stylesheet" href="../dist/maidr.css">
+  <script src="../dist/maidr.js"></script>
+  <style>
+    body { background: #f7f9f8; color: #152f37; margin: 0; font: 1.0625rem/1.55 system-ui, sans-serif; }
+    main { max-width: 52rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+    h1 { font-size: clamp(1.65rem, 4vw, 2.35rem); line-height: 1.15; margin: .25em 0; }
+    p { max-width: 69ch; }
+    svg { display: block; width: 100%; height: auto; background: white; border: 1px solid #b4c7ca; }
+    svg:focus-visible { outline: 3px solid #005faa; outline-offset: 4px; }
+    text { fill: #173742; font: 17px system-ui, sans-serif; }
+    .labels { text-anchor: middle; }
+    .marks { fill-opacity: .14; stroke-width: 2.8; }
+    .bay { fill: #0966b0; stroke: #0966b0; }
+    .cape { fill: #b24600; stroke: #b24600; stroke-dasharray: 5 2; }
+    .inlet { fill: #05775f; stroke: #05775f; stroke-dasharray: 2 2; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Water temperature along a reef</h1>
+  <p>These sample readings come from three survey teams. Station controls stereo position, temperature controls pitch and depth changes the distance you hear. Each team has its own instrument.</p>
+  <p>Tab to the chart and press <strong>Right</strong>, then <strong>Enter</strong>. Use <strong>Right</strong> twice to compare the same temperature at 1, 5 and 9 metres. Press <strong>Escape</strong>, then <strong>Right</strong> to hear all three teams at station 2.</p>
+  <svg xmlns="http://www.w3.org/2000/svg" id="reef" viewBox="0 0 760 436"
+       maidr='{"id":"reef","subplots":[[{"layers":[{
+         "type":"point","id":"surveys","title":"Water temperature along a reef",
+         "selectors":"#observations circle",
+         "axes":{"x":{"label":"Station","min":0.5,"max":5.5,"tickStep":1},
+                 "y":{"label":"Temperature (°C)","min":12,"max":20,"tickStep":2},
+                 "z":{"label":"Depth (m)"}},
+         "scatterGroups":{"label":"Team","levels":["Bay","Cape","Inlet"]},
+         "data":[
+           {"x":1,"y":16,"z":1,"zGroup":"Bay"},
+           {"x":1,"y":16,"z":5,"zGroup":"Bay"},
+           {"x":1,"y":16,"z":9,"zGroup":"Bay"},
+           {"x":2,"y":14,"z":5,"zGroup":"Bay"},
+           {"x":2,"y":16,"z":5,"zGroup":"Cape"},
+           {"x":2,"y":18,"z":5,"zGroup":"Inlet"},
+           {"x":3,"y":15,"z":9,"zGroup":"Cape"},
+           {"x":3,"y":19,"z":1,"zGroup":"Inlet"},
+           {"x":4,"y":13,"z":9,"zGroup":"Bay"},
+           {"x":4,"y":18,"z":1,"zGroup":"Cape"},
+           {"x":4,"y":15,"z":5,"zGroup":"Inlet"},
+           {"x":5,"y":17,"z":1,"zGroup":"Bay"},
+           {"x":5,"y":14,"z":9,"zGroup":"Inlet"}
+         ]
+       }]}]]}'>
+    <text x="32" y="40" font-weight="bold">Temperature (°C)</text>
+    <g class="marks">
+      <circle cx="338" cy="34" r="9" class="bay"/>
+      <circle cx="452" cy="34" r="9" class="cape"/>
+      <circle cx="576" cy="34" r="9" class="inlet"/>
+    </g>
+    <text x="356" y="40">Bay</text><text x="470" y="40">Cape</text><text x="594" y="40">Inlet</text>
+    <path d="M92 78h610 M92 142h610 M92 206h610 M92 270h610 M92 334h610" fill="none" stroke="#ccd9db"/>
+    <g text-anchor="end">
+      <text x="76" y="84">20</text><text x="76" y="148">18</text>
+      <text x="76" y="212">16</text><text x="76" y="276">14</text><text x="76" y="340">12</text>
+    </g>
+    <g class="labels">
+      <text x="153" y="364">1</text><text x="275" y="364">2</text><text x="397" y="364">3</text>
+      <text x="519" y="364">4</text><text x="641" y="364">5</text><text x="397" y="404">Station</text>
+    </g>
+    <g id="observations" class="marks">
+      <circle cx="153" cy="206" r="6" class="bay"/>
+      <circle cx="153" cy="206" r="13" class="bay"/>
+      <circle cx="153" cy="206" r="20" class="bay"/>
+      <circle cx="275" cy="270" r="13" class="bay"/>
+      <circle cx="275" cy="206" r="13" class="cape"/>
+      <circle cx="275" cy="142" r="13" class="inlet"/>
+      <circle cx="397" cy="238" r="20" class="cape"/>
+      <circle cx="397" cy="110" r="6" class="inlet"/>
+      <circle cx="519" cy="302" r="20" class="bay"/>
+      <circle cx="519" cy="142" r="6" class="cape"/>
+      <circle cx="519" cy="238" r="13" class="inlet"/>
+      <circle cx="641" cy="174" r="6" class="bay"/>
+      <circle cx="641" cy="270" r="20" class="inlet"/>
+    </g>
+  </svg>
+  <p>Small, medium and large circles represent depths of 1, 5 and 9 metres. Solid, dashed and dotted outlines distinguish Bay, Cape and Inlet.</p>
+  <p><strong>Page Up</strong> moves from all teams to one team at a time. <strong>Page Down</strong> steps back. Press <strong>S</strong> to cycle between a chord, staggered notes and silence. <strong>Space</strong> replays the current selection.</p>
+</main>
+</body>
+</html>

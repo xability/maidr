@@ -1,5 +1,6 @@
 import type { MaidrLayer } from '@type/grammar';
 import type { Trace } from './plot';
+import type { ScatterView } from './scatterGroups';
 import { TraceType } from '@type/grammar';
 import { warnUnknownDiagramType, warnUnreadTypeGuide } from '@util/chartTypeLabel';
 import { declaresSelectors, warnSelectors } from '@util/selectors';
@@ -57,8 +58,8 @@ export abstract class TraceFactory {
    *
    * Each layer's type maps directly to a trace class. No heuristic detection needed.
    */
-  public static create(layer: MaidrLayer): Trace {
-    const trace = TraceFactory.build(layer);
+  public static create(layer: MaidrLayer, view?: ScatterView): Trace {
+    const trace = TraceFactory.build(layer, view);
     TraceFactory.reportUnresolvedSelectors(layer, trace);
     warnUnknownDiagramType(layer);
     warnUnreadTypeGuide(layer);
@@ -104,9 +105,10 @@ export abstract class TraceFactory {
    * Builds the trace class for a layer's type.
    *
    * @param layer - The layer to build a trace for
+   * @param view - The legend and source of a scatter view, if grouped
    * @returns The trace
    */
-  private static build(layer: MaidrLayer): Trace {
+  private static build(layer: MaidrLayer, view?: ScatterView): Trace {
     switch (layer.type) {
       // All three area variants share one class: the stacking is a property
       // of the layer it reads off `layer.type`, not a different navigation
@@ -235,7 +237,7 @@ export abstract class TraceFactory {
         // One class for both: a sunflower plot is a scatter whose marks
         // carry a count, and nothing a reader navigates differs. The name is
         // what tells them the marks are not one-per-observation.
-        return new ScatterTrace(layer);
+        return new ScatterTrace(layer, view);
 
       case TraceType.SMOOTH:
         return createSmoothTrace(layer);

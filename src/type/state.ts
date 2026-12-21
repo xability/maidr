@@ -331,9 +331,15 @@ export interface AudioState {
   /**
    * Normalized z-axis intensity (0-1) for a third-dimension sonification cue.
    * Scalar for a single tone; array (index-aligned with `freq.raw`) for group playback.
-   * Currently set by 3D scatter plots and drives echo count in the audio service.
+   * A scatter presents depth according to the listener's audio settings.
    */
   zIntensity?: number | number[];
+  /** Use the listener's depth preference for numeric scatter values. */
+  scatterDepth?: boolean;
+  /** Legend index for a single note, or one per chord tone in playback order. */
+  scatterTimbre?: number | (number | undefined)[];
+  /** The same x sounds in the same place across views, while P counts locally. */
+  scatterPan?: { x: number; cols: number };
   /**
    * Per-tone stereo slots, index-aligned with `freq.raw` when that is an array
    * and read against the same `panning.cols`. Present only when one navigation

@@ -12,6 +12,7 @@ import { t } from '@util/i18n';
 import { groupCountKey } from '@util/instruction';
 import { formatPlotType } from '@util/orientation';
 import { plotTypeLabel } from '@util/plotTypeLabel';
+import { withScatterGroupHint } from '@util/scatterGroup';
 import { Stack } from '@util/stack';
 import { DEFAULT_CAPTION, DEFAULT_FIGURE_AXIS, DEFAULT_SUBTITLE, isAuthoredTitle as isAuthoredTitleValue } from './plot';
 
@@ -1073,7 +1074,10 @@ export class Context implements Disposable {
         if (this.figure.subplots.flat().every(subplot => subplot.traces.flat().length === 0)) {
           return t('model.instructionEmptyFigure', { clickPrompt });
         }
-        return t('model.instructionFigure', { size: state.size, clickPrompt });
+        return withScatterGroupHint(
+          t('model.instructionFigure', { size: state.size, clickPrompt }),
+          this.figure.subplots.some(row => row.some(panel => panel.hasScatterGroups)),
+        );
 
       case 'subplot': {
         const subplotTraceOrientation = !state.trace.empty ? state.trace.orientation : undefined;
@@ -1084,12 +1088,12 @@ export class Context implements Disposable {
           state.trace.empty ? plotTypeLabel(state.trace.traceType) : state.trace.plotType,
           subplotTraceOrientation,
         );
-        return t('model.instructionSubplot', {
+        return withScatterGroupHint(t('model.instructionSubplot', {
           size: state.size,
           index: state.index,
           plotType: subplotPlotType,
           clickPrompt,
-        });
+        }), this.figure.activeSubplot.hasScatterGroups);
       }
 
       case 'trace': {
