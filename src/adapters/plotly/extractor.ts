@@ -1265,8 +1265,15 @@ function buildSubplotLayers(
     otherTraces.push(barTraces[0]);
   }
 
+  // The marker traces a legend tells apart are one scatter of several groups.
+  const groupedScatter = extractGroupedScatterLayer(otherTraces, xLabel, yLabel, gd);
+  if (groupedScatter)
+    layers.push(groupedScatter.layer);
+
   // Build individual layers for remaining traces.
   for (const { trace, maidrType, calcIdx, globalIdx } of otherTraces) {
+    if (groupedScatter?.entries.some(entry => entry.globalIdx === globalIdx))
+      continue;
     if (!maidrType)
       continue;
 
@@ -1916,19 +1923,93 @@ function extractLayer(
 // Scatter
 // ---------------------------------------------------------------------------
 
-function extractScatterLayer(
+/**
+ * The measurement a scatter's markers are drawn from, beside their position:
+ * a numeric `marker.color` array, which shades each marker along a colour
+ * scale, or else a `marker.size` array, which is what makes a bubble chart.
+ */
+type MarkerMeasure = 'color' | 'size';
+
+/**
+ * A marker attribute as a list of one number per point, or `undefined` when
+ * it is anything else.
+ *
+ * A single size or colour styles every marker alike and measures nothing. An
+ * array of colour names paints each marker and measures nothing either: the
+ * paint cannot be read back into the data that chose it.
+ */
+function markerNumbers(value: unknown): readonly unknown[] | undefined {
+  const list = ArrayBuffer.isView(value) ? Array.from(value as unknown as ArrayLike<unknown>) : value;
+  return Array.isArray(list) && list.some(one => typeof one === 'number' && Number.isFinite(one))
+    ? list
+    : undefined;
+}
+
+/**
+ * Which marker attribute the traces of a scatter layer measure with.
+ *
+ * A point carries one `z`, so where a trace measures with both, the colour
+ * is read: it is the one of the two the chart explains, on its colour bar.
+ *
+ * @param traces - The traces the layer reads
+ * @returns The attribute, or `undefined` when no marker measures anything
+ */
+function markerMeasureOf(traces: readonly PlotlyTrace[]): MarkerMeasure | undefined {
+  return (['color', 'size'] as const).find(attribute =>
+    traces.some(trace => markerNumbers(trace.marker?.[attribute]) !== undefined));
+}
+
+/**
+ * What a scatter's marker measurement is called, where the chart says.
+ *
+ * A colour is named on its colour bar, the trace's own or the shared colour
+ * axis'. Nothing on a Plotly chart titles a marker size, so both fall back to
+ * the hover template, which is where Plotly Express writes the column the
+ * attribute was drawn from (`pop=%{marker.size}`).
+ *
+ * @param trace - A trace of the layer
+ * @param measure - The marker attribute read
+ * @param layout - The figure's full layout
+ * @returns The name, or `undefined` when the chart gives none
+ */
+function markerMeasureLabel(
   trace: PlotlyTrace,
-  id: string,
-  name: string | undefined,
-  selectors: string | undefined,
-  axes: MaidrLayer['axes'],
-  gd: PlotlyGraphDiv,
-): MaidrLayer | null {
+  measure: MarkerMeasure,
+  layout: PlotlyFullLayout | undefined,
+): string | undefined {
+  if (measure === 'color') {
+    const shared = trace.marker?.coloraxis === undefined
+      ? undefined
+      : (layout?.[trace.marker.coloraxis] as { colorbar?: PlotlyTrace['colorbar'] } | undefined);
+    const title = extractGivenTitle(trace.marker?.colorbar?.title, layout)
+      ?? extractGivenTitle(shared?.colorbar?.title, layout);
+    if (title !== undefined)
+      return title;
+  }
+  const template = typeof trace.hovertemplate === 'string' ? trace.hovertemplate : '';
+  const written = new RegExp(`(?:^|<br>)\\s*([^<>=%{}]+?)\\s*=\\s*%\\{marker\\.${measure}[^}]*\\}`).exec(template);
+  return written?.[1] || undefined;
+}
+
+/**
+ * The points of one scatter trace, in the order Plotly draws their markers.
+ *
+ * @param trace - The trace
+ * @param measure - The marker attribute each point's `z` is read from, if any
+ * @param group - The legend name each point is listed under, if any
+ * @returns The points, none when the trace has no positions
+ */
+function readScatterPoints(
+  trace: PlotlyTrace,
+  measure: MarkerMeasure | undefined,
+  group?: string,
+): ScatterPoint[] {
   const x = trace.x;
   const y = trace.y;
   if (!x || !y)
-    return null;
+    return [];
 
+  const measured = measure === undefined ? undefined : markerNumbers(trace.marker?.[measure]);
   const len = Math.min(x.length, y.length);
   const data: ScatterPoint[] = [];
   for (let i = 0; i < len; i++) {
@@ -1940,12 +2021,30 @@ function extractScatterLayer(
     const yVal = Number(y[i]);
     if (Number.isNaN(xVal) || Number.isNaN(yVal))
       continue;
-    data.push({ x: xVal, y: yVal });
+    const point: ScatterPoint = { x: xVal, y: yVal };
+    // A marker with no measurement keeps no `z`, for the same reason: read as
+    // 0 it would be heard at one end of the range.
+    const z = measured?.[i];
+    if (typeof z === 'number' && Number.isFinite(z))
+      point.z = z;
+    if (group !== undefined)
+      point.zGroup = group;
+    data.push(point);
   }
+  return data;
+}
 
-  if (data.length === 0)
-    return null;
-
+/**
+ * A scatter layer's axes: the panel's, with Plotly's own grid for the grid
+ * navigation, and the marker measurement's name on z.
+ */
+function scatterAxes(
+  trace: PlotlyTrace,
+  axes: MaidrLayer['axes'],
+  measure: MarkerMeasure | undefined,
+  data: readonly ScatterPoint[],
+  gd: PlotlyGraphDiv,
+): MaidrLayer['axes'] {
   // Extract grid config from Plotly's computed axis values for grid navigation
   const layout = gd._fullLayout;
   let enhancedAxes = axes;
@@ -1973,14 +2072,151 @@ function extractScatterLayer(
     }
   }
 
+  // Named only where a point carries the measurement and the chart names it.
+  const label = measure !== undefined && data.some(point => point.z !== undefined)
+    ? markerMeasureLabel(trace, measure, layout)
+    : undefined;
+  return label === undefined ? enhancedAxes : { ...enhancedAxes, z: { label } };
+}
+
+function extractScatterLayer(
+  trace: PlotlyTrace,
+  id: string,
+  name: string | undefined,
+  selectors: string | undefined,
+  axes: MaidrLayer['axes'],
+  gd: PlotlyGraphDiv,
+): MaidrLayer | null {
+  const measure = markerMeasureOf([trace]);
+  const data = readScatterPoints(trace, measure);
+  if (data.length === 0)
+    return null;
+
   return {
     id,
     type: TraceType.SCATTER,
     name,
     selectors,
-    axes: enhancedAxes,
+    axes: scatterAxes(trace, axes, measure, data, gd),
     data,
   };
+}
+
+/**
+ * The marker traces of one panel that its legend tells apart, read as one
+ * scatter layer whose points each carry their trace's name as `zGroup`.
+ *
+ * A scatter split by colour reaches Plotly as a trace per colour, which is
+ * how Plotly Express writes `color='species'`, and each was a layer of its
+ * own. MAIDR reads one layer of such points as the whole cloud and as each
+ * group in turn, so the traces are handed to it as that one layer.
+ *
+ * The layer has one selector and its n-th mark is its n-th point's, so the
+ * traces are listed in the order their groups are drawn in, read off the
+ * chart: Plotly orders the groups inside `.scatterlayer` itself (`zorder`),
+ * not by trace. Each trace is named by its own uid, since `.trace.scatter`
+ * also names the markers of the panel's lines.
+ *
+ * Left as they were, a layer each: fewer than two names between the traces,
+ * a trace with no name or with no points; a trace whose uid cannot be
+ * written in a selector; a trace that draws no markers; a `scattergl` trace,
+ * drawn on a canvas; and a chart on which only some of the traces are drawn.
+ *
+ * @param entries - The panel's traces that are read a layer each
+ * @param xLabel - The panel's x axis title
+ * @param yLabel - The panel's y axis title
+ * @param gd - The plotly graph div
+ * @returns The layer and the traces it reads, or `null` to read them a layer each
+ */
+function extractGroupedScatterLayer(
+  entries: readonly TraceEntry[],
+  xLabel: string | undefined,
+  yLabel: string | undefined,
+  gd: PlotlyGraphDiv,
+): { layer: MaidrLayer; entries: TraceEntry[] } | null {
+  const layout = gd._fullLayout;
+  const scatters = entries.filter(entry => entry.maidrType === TraceType.SCATTER);
+  if (scatters.length < 2)
+    return null;
+
+  const first = scatters[0].trace;
+  const prefix = subplotCssPrefix(first.xaxis, first.yaxis);
+  const groupOf = (trace: PlotlyTrace): string => `${prefix}.scatterlayer g.trace.trace${trace.uid}`;
+  const names = scatters.map(entry => traceName(entry.trace, layout));
+  const mergeable = scatters.every((entry, i) =>
+    (entry.trace.type ?? 'scatter') === 'scatter'
+    && (entry.trace.mode ?? 'markers').includes('markers')
+    && typeof entry.trace.uid === 'string' && /^[\w-]+$/.test(entry.trace.uid)
+    && names[i] !== undefined);
+  if (!mergeable || new Set(names).size < 2)
+    return null;
+
+  // The order the groups are drawn in. On a chart not drawn yet there is
+  // none to read, and no mark for a selector to name either.
+  const drawn = Array.from(gd.querySelectorAll(`${prefix}.scatterlayer g.trace`));
+  const places = scatters.map(entry => drawn.findIndex(group => group.classList.contains(`trace${entry.trace.uid}`)));
+  const found = places.filter(place => place !== -1).length;
+  if (found !== 0 && found !== scatters.length)
+    return null;
+  const order = scatters.map((_, i) => i).sort((a, b) => places[a] - places[b]);
+
+  const measure = markerMeasureOf(scatters.map(entry => entry.trace));
+  const data: ScatterPoint[] = [];
+  const selectors: string[] = [];
+  for (const i of order) {
+    const points = readScatterPoints(scatters[i].trace, measure, names[i]);
+    // A trace with no point draws no marker, but would still be a legend
+    // entry no view could be made for.
+    if (points.length === 0)
+      return null;
+    data.push(...points);
+    selectors.push(`${groupOf(scatters[i].trace)} .point`);
+  }
+
+  const axes: MaidrLayer['axes'] = {};
+  if (xLabel)
+    axes.x = { label: xLabel };
+  if (yLabel)
+    axes.y = { label: yLabel };
+  const measured = scatters.find(entry => markerNumbers(entry.trace.marker?.[measure ?? 'color']) !== undefined) ?? scatters[0];
+  const label = extractGivenTitle((layout?.legend as { title?: { text?: string } | string } | undefined)?.title, layout);
+
+  return {
+    entries: scatters,
+    layer: {
+      // The first trace's, which is where the layer is listed among the panel's.
+      id: String(scatters[0].globalIdx),
+      type: TraceType.SCATTER,
+      selectors: selectors.join(', '),
+      axes: scatterAxes(measured.trace, axes, measure, data, gd),
+      scatterGroups: {
+        ...(label === undefined ? {} : { label }),
+        levels: legendOrder(scatters.map((entry, i) => ({ trace: entry.trace, name: names[i] as string })), layout),
+      },
+      data,
+    },
+  };
+}
+
+/**
+ * The names of a panel's traces in the order the legend lists them: by
+ * `legendrank`, then as the traces are written, and the other way round under
+ * a `reversed` trace order.
+ *
+ * @param named - The traces and their names, in trace order
+ * @param layout - The figure's full layout
+ * @returns Each name once
+ */
+function legendOrder(
+  named: ReadonlyArray<{ trace: PlotlyTrace; name: string }>,
+  layout: PlotlyFullLayout | undefined,
+): string[] {
+  const rank = (trace: PlotlyTrace): number => (typeof trace.legendrank === 'number' ? trace.legendrank : 1000);
+  const listed = [...named].sort((a, b) => rank(a.trace) - rank(b.trace)).map(one => one.name);
+  const traceorder = (layout?.legend as { traceorder?: unknown } | undefined)?.traceorder;
+  if (typeof traceorder === 'string' && traceorder.includes('reversed'))
+    listed.reverse();
+  return [...new Set(listed)];
 }
 
 // ---------------------------------------------------------------------------
