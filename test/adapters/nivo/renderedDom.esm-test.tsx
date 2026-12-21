@@ -235,8 +235,13 @@ describe('nivo line', () => {
 });
 
 describe('nivo scatterplot', () => {
-  it('tags every node of each series for its own layer', () => {
+  /** Where Nivo drew a node, as `cx,cy`: its place among the others. */
+  const centre = (node: Element): string => `${node.getAttribute('cx')},${node.getAttribute('cy')}`;
+
+  it('tags the nodes of every series for one layer, in the order of its points', () => {
     const { data } = mount('scatterplot', ScatterPlot as never, {
+      xScale: { type: 'linear', min: 0, max: 5 },
+      yScale: { type: 'linear', min: 0, max: 5 },
       data: [
         { id: 'A', data: [{ x: 1, y: 2 }, { x: 3, y: 1 }] },
         { id: 'B', data: [{ x: 2, y: 2 }, { x: 4, y: 4 }, { x: 5, y: 1 }] },
@@ -244,9 +249,19 @@ describe('nivo scatterplot', () => {
     });
     const layers = layersOf(data);
 
-    expect(layers).toHaveLength(2);
-    expect(count(layers[0].selectors as string)).toBe(2);
-    expect(count(layers[1].selectors as string)).toBe(3);
+    expect(layers).toHaveLength(1);
+    const points = layers[0].data as { x: number; y: number; zGroup?: string }[];
+    expect(points.map(point => point.zGroup)).toEqual(['A', 'A', 'B', 'B', 'B']);
+    const nodes = Array.from(document.querySelectorAll(layers[0].selectors as string));
+    expect(nodes).toHaveLength(5);
+    // The n-th node is drawn where the n-th point is: further right for a
+    // larger x, further up the page for a larger y.
+    const xs = nodes.map(node => Number(node.getAttribute('cx')));
+    const ys = nodes.map(node => Number(node.getAttribute('cy')));
+    const order = (values: number[]): number[] => values.map(value => [...new Set(values)].sort((a, b) => a - b).indexOf(value));
+    expect(order(xs)).toEqual(order(points.map(point => point.x)));
+    expect(order(ys)).toEqual(order(points.map(point => -point.y)));
+    expect(new Set(nodes.map(centre)).size).toBe(5);
   });
 
   it('keeps its nodes apart from a legend drawn with circle symbols', () => {
@@ -261,10 +276,28 @@ describe('nivo scatterplot', () => {
     expect(count('svg circle')).toBe(5 + 2);
     const layers = layersOf(data);
 
-    expect(count(layers[0].selectors as string)).toBe(2);
-    expect(count(layers[1].selectors as string)).toBe(3);
-    for (const node of document.querySelectorAll(`${layers[0].selectors as string}, ${layers[1].selectors as string}`))
+    expect(count(layers[0].selectors as string)).toBe(5);
+    for (const node of document.querySelectorAll(layers[0].selectors as string))
       expect(node.parentElement?.parentElement?.tagName.toLowerCase()).toBe('svg');
+  });
+
+  it('draws one node per datum under a dynamic nodeSize, whose field is read as z', () => {
+    const { data } = mount('scatterplot', ScatterPlot as never, {
+      nodeSize: { key: 'data.volume', values: [0, 40], sizes: [6, 30] },
+      data: [
+        { id: 'A', data: [{ x: 1, y: 2, volume: 10 }, { x: 3, y: 1, volume: 40 }] },
+        { id: 'B', data: [{ x: 2, y: 2, volume: 20 }] },
+      ],
+    });
+    const [layer] = layersOf(data);
+
+    expect((layer.data as { z?: number }[]).map(point => point.z)).toEqual([10, 40, 20]);
+    expect(layer.axes?.z).toEqual({ label: 'volume' });
+    // Nivo sized the nodes by that same field: the largest value, the widest node.
+    const radii = Array.from(document.querySelectorAll(layer.selectors as string), node => Number(node.getAttribute('r')));
+    expect(radii).toHaveLength(3);
+    expect(radii[1]).toBeGreaterThan(radii[2]);
+    expect(radii[2]).toBeGreaterThan(radii[0]);
   });
 
   it('places string dates on a time scale and tags their nodes', () => {

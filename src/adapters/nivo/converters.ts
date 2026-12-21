@@ -384,13 +384,60 @@ function lineLayers(props: Props): NivoLayerInfo[] {
 // ---------------------------------------------------------------------------
 
 /**
- * Converts `@nivo/scatterplot` props into one scatter layer per series, each
- * named after its series so a layer switch says which group is being read.
+ * The measured third quantity a scatter plot sizes its nodes by, when it has
+ * one: `nodeSize={{ key: 'data.volume', values, sizes }}`.
+ *
+ * Nivo resolves `key` against the node, whose `data` is the datum, so the
+ * path past `data.` is the datum's own field, and that field's name is all
+ * the chart says of what the size measures. A fixed `nodeSize` is a style,
+ * and a function's result is a radius whose measurement cannot be recovered,
+ * so neither gives one.
+ *
+ * @param props - The chart's props
+ * @returns The field's path inside a datum and the name to announce it by
+ */
+function sizeMeasure(props: Props): { path: string[]; label: string } | undefined {
+  const spec = props.nodeSize;
+  if (spec === null || typeof spec !== 'object')
+    return undefined;
+  const { key } = spec as Datum;
+  if (typeof key !== 'string' || !key.startsWith('data.'))
+    return undefined;
+  const path = key.slice('data.'.length).split('.');
+  return path.every(part => part !== '') ? { path, label: path.join('.') } : undefined;
+}
+
+/**
+ * A datum's measurement under `path`, when it is a finite number.
+ *
+ * @param datum - The datum
+ * @param path - The field's path inside it
+ * @returns The number, or undefined for a missing measurement
+ */
+function measured(datum: Datum, path: readonly string[]): number | undefined {
+  let value: unknown = datum;
+  for (const part of path) {
+    if (value === null || typeof value !== 'object')
+      return undefined;
+    value = (value as Datum)[part];
+  }
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/**
+ * Converts `@nivo/scatterplot` props into one scatter layer: the points of
+ * every visible series, each carrying its series' `id` as its group, so the
+ * reader gets the whole cloud first and a view per series after it. A chart
+ * of one series is a plain scatter layer named after it.
  *
  * Nivo draws a node for every datum of every visible series, series by
- * series, so the marks are located by that running position. A datum whose
- * `x` or `y` is not a number (or a date) cannot be placed by the scatter
- * trace and is left out of the payload; its node is skipped when tagging.
+ * series, so the marks are located by that running position, and the points
+ * are listed in the same order. A datum whose `x` or `y` is not a number (or
+ * a date) cannot be placed by the scatter trace and is left out of the
+ * payload; its node is skipped when tagging.
+ *
+ * Two series with one `id` would be read as one group, so a chart that has
+ * them keeps a layer per series, each with nodes of its own.
  *
  * On a time scale (`xScale: { type: 'time' }`, or `yScale`) a value is read
  * as Nivo reads it: a `Date` as is, and a string parsed with the scale's
@@ -398,7 +445,7 @@ function lineLayers(props: Props): NivoLayerInfo[] {
  * its timestamp, and the axis announces it as a date.
  *
  * @param props - The chart's props
- * @returns One layer per series that has a point
+ * @returns The layer, or one per series that has a point where ids repeat
  */
 function scatterLayers(props: Props): NivoLayerInfo[] {
   const hidden = hiddenIds(props);
@@ -411,8 +458,9 @@ function scatterLayers(props: Props): NivoLayerInfo[] {
   const yScale = timeScale(props.yScale);
   const readX = xScale ? timeReader(xScale) : toCoordinate;
   const readY = yScale ? timeReader(yScale) : toCoordinate;
+  const size = sizeMeasure(props);
 
-  const layers: NivoLayerInfo[] = [];
+  const read: { name: string; points: ScatterPoint[]; offset: number; kept: number[] }[] = [];
   let offset = 0;
   for (const entry of series) {
     const data = records(entry.data);
@@ -423,19 +471,13 @@ function scatterLayers(props: Props): NivoLayerInfo[] {
       const y = readY(datum.y);
       if (x === undefined || y === undefined)
         return;
-      points.push({ x, y });
+      // A datum with no measurement is still a point; it only has no depth.
+      const z = size ? measured(datum, size.path) : undefined;
+      points.push({ x, y, ...(z === undefined ? {} : { z }) });
       kept.push(index);
     });
     if (points.length > 0) {
-      layers.push({
-        id: String(layers.length),
-        name: String(entry.id),
-        data: { kind: 'scatter', points },
-        xAxisLabel,
-        yAxisLabel,
-        legend,
-        marks: { kind: 'nodes', drawn, offset, kept },
-      });
+      read.push({ name: String(entry.id), points, offset, kept });
     } else if (data.length > 0) {
       console.warn(
         `MAIDR: none of the ${data.length} points of Nivo scatter series "${String(entry.id)}" `
@@ -445,7 +487,35 @@ function scatterLayers(props: Props): NivoLayerInfo[] {
     offset += data.length;
   }
 
-  const allPoints = layers.flatMap(layer => (layer.data.kind === 'scatter' ? layer.data.points : []));
+  // The size is only a third quantity where some point has one to announce.
+  const zAxisLabel = size && read.some(entry => entry.points.some(point => point.z !== undefined))
+    ? size.label
+    : undefined;
+  const shared = { xAxisLabel, yAxisLabel, ...(zAxisLabel ? { zAxisLabel } : {}), legend };
+  const grouped = read.length > 1 && new Set(legend).size === legend.length;
+  const layers: NivoLayerInfo[] = grouped
+    ? [{
+        id: '0',
+        data: {
+          kind: 'scatter',
+          points: read.flatMap(entry => entry.points.map(point => ({ ...point, zGroup: entry.name }))),
+          // Every visible series, in the order the legend lists them, so a
+          // series left out for having no point keeps its place in the palette.
+          groups: { levels: legend },
+        },
+        ...shared,
+        // One run of nodes: each series' kept positions, counted from its own.
+        marks: { kind: 'nodes', drawn, offset: 0, kept: read.flatMap(entry => entry.kept.map(at => entry.offset + at)) },
+      }]
+    : read.map((entry, index) => ({
+        id: String(index),
+        name: entry.name,
+        data: { kind: 'scatter', points: entry.points },
+        ...shared,
+        marks: { kind: 'nodes', drawn, offset: entry.offset, kept: entry.kept },
+      }));
+
+  const allPoints = read.flatMap(entry => entry.points);
   for (const layer of layers) {
     if (xScale)
       layer.xAxisFormat = timeAxisFormat(xScale, allPoints.map(point => point.x));
@@ -871,6 +941,7 @@ export function toMaidrLayer(layer: NivoLayerInfo, selectors?: MaidrLayer['selec
   const axes: MaidrLayer['axes'] = {
     ...(x ? { x } : {}),
     ...(y ? { y } : {}),
+    ...(layer.zAxisLabel ? { z: { label: layer.zAxisLabel } } : {}),
   };
   const base = {
     id: layer.id,
@@ -900,7 +971,13 @@ export function toMaidrLayer(layer: NivoLayerInfo, selectors?: MaidrLayer['selec
       };
     }
     case 'scatter':
-      return { ...base, type: TraceType.SCATTER, axes, data: data.points };
+      return {
+        ...base,
+        type: TraceType.SCATTER,
+        axes,
+        ...(data.groups ? { scatterGroups: data.groups } : {}),
+        data: data.points,
+      };
     case 'pie':
       return {
         ...base,

@@ -126,7 +126,11 @@ export type NivoLayerData
     | { kind: 'stacked'; points: SegmentedPoint[][] }
     | { kind: 'dodged'; points: SegmentedPoint[][] }
     | { kind: 'line'; points: LinePoint[][]; stepDirection?: StepDirection }
-    | { kind: 'scatter'; points: ScatterPoint[] }
+    /**
+     * `groups` is set when the points are those of several series, each
+     * carrying its series as `zGroup`: the series' names, in legend order.
+     */
+    | { kind: 'scatter'; points: ScatterPoint[]; groups?: { levels: string[] } }
     | { kind: 'pie'; points: PiePoint[]; dial: Pick<MaidrLayer, 'startAngle' | 'direction'> }
     | { kind: 'heatmap'; points: HeatmapData }
     /** `whiskerQuantiles` is set unless the whiskers end at the extremes. */
@@ -145,6 +149,8 @@ export interface NivoLayerInfo {
   xAxisLabel?: string;
   /** Label of the axis drawn up the page (Nivo's left or right axis). */
   yAxisLabel?: string;
+  /** What a scatter plot's node sizes measure (the field `nodeSize.key` names). */
+  zAxisLabel?: string;
   /** How the across-the-page axis announces its values (a time scale's dates). */
   xAxisFormat?: AxisFormat;
   /** How the up-the-page axis announces its values (a time scale's dates). */

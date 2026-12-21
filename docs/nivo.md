@@ -76,7 +76,7 @@ Axis labels come from Nivo's axis `legend` fields: `axisBottom.legend` (or `axis
 | Dodged (grouped) bar chart | `'bar'` | `Bar` / `ResponsiveBar` | ✅ | Two or more keys with `groupMode="grouped"`. With `layout="horizontal"`, the series are read from the bottom of each band up. |
 | Line chart | `'line'` | `Line` / `ResponsiveLine` | ✅ | One layer with one row per series; Up and Down move between them. |
 | Step chart | `'line'` | `Line` / `ResponsiveLine` | ✅ | With `curve="step"`, `"stepAfter"` or `"stepBefore"`. |
-| Scatter plot | `'scatterplot'` | `ScatterPlot` / `ResponsiveScatterPlot` | ✅ | One layer per series. |
+| Scatter plot | `'scatterplot'` | `ScatterPlot` / `ResponsiveScatterPlot` | ✅ | One layer; with several series, each point names its series and MAIDR adds a view per series. A dynamic `nodeSize` is read as a third value. |
 | Pie / doughnut chart | `'pie'` | `Pie` / `ResponsivePie` | ✅ | A doughnut is the same chart with an `innerRadius`. No highlight with `sortByValue`. |
 | Heatmap | `'heatmap'` | `HeatMap` / `ResponsiveHeatMap` | ✅ | |
 | Box plot | `'boxplot'` | `BoxPlot` / `ResponsiveBoxPlot` | ✅ | Whiskers end at the 10th and 90th percentiles by default. See [Box plot](#box-plot). |
@@ -207,7 +207,11 @@ A line chart with a step `curve` is read as a step chart: `curve="step"` (step i
 
 ### Scatter Plot
 
-Each series becomes its own layer, named after its `id`. Use Page Up and Page Down to switch between series. A datum whose `x` or `y` is not a number, a numeric string or a date is left out, and the console says so when a whole series is.
+A chart of several series is one layer whose points each carry their series' `id` as their group (`zGroup`), with the series listed in legend order (`scatterGroups.levels`). MAIDR reads the whole cloud first, each series with a sound of its own, and offers one view per series after it: use Page Up and Page Down to move between them. A series listed in `initialHiddenIds` is not drawn and is left out. A chart of one series is a plain layer named after its `id`. Two series with the same `id` cannot be told apart by name, so such a chart keeps one layer per series.
+
+A datum whose `x` or `y` is not a number, a numeric string or a date is left out, and the console says so when a whole series is.
+
+For a bubble chart, give `nodeSize` as a spec keyed on a field of the datum: `nodeSize={{ key: 'data.volume', values: [0, 40], sizes: [6, 30] }}`. That field is read as each point's third value (`z`) and announced under the field's name, here `volume`. A datum without a number there has no third value. A fixed `nodeSize` is a style, and a `nodeSize` function returns a radius the measurement cannot be read back from, so neither adds one.
 
 On a time scale (`xScale={{ type: 'time', format: '%Y-%m-%d' }}`, or the same on `yScale`), string dates are parsed with the scale's `format`, in UTC unless `useUTC` is `false`, as Nivo parses them. The common d3-time-format directives are understood (`%Y %y %m %d %e %H %I %M %S %L %f %p %b %B %a %A %Q %s`). The axis then announces its values as dates.
 

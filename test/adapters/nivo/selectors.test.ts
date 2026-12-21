@@ -220,14 +220,15 @@ describe('resolveNivoSelectors', () => {
       ],
     };
 
-    it('tags each series\' nodes by position, skipping a node with no payload point', () => {
+    it('tags every series\' nodes by position, skipping a node with no payload point', () => {
       const layers = extractNivoLayers('scatterplot', PROPS);
       const container = containerWith('<svg><g><circle id="a0"></circle><circle id="a1"></circle><circle id="b0"></circle></g></svg>');
 
       const selectors = resolveNivoSelectors(container, layers, SCOPE) as string[];
 
-      expect(Array.from(document.querySelectorAll(selectors[0]), el => el.id)).toEqual(['a0']);
-      expect(Array.from(document.querySelectorAll(selectors[1]), el => el.id)).toEqual(['b0']);
+      // One layer for both series: its n-th match is its n-th point's node.
+      expect(selectors).toHaveLength(1);
+      expect(Array.from(document.querySelectorAll(selectors[0]), el => el.id)).toEqual(['a0', 'b0']);
     });
 
     it('does not count a legend\'s circle symbols as nodes', () => {
@@ -241,8 +242,7 @@ describe('resolveNivoSelectors', () => {
 
       const selectors = resolveNivoSelectors(container, layers, SCOPE) as string[];
 
-      expect(Array.from(document.querySelectorAll(selectors[0]), el => el.id)).toEqual(['a0']);
-      expect(Array.from(document.querySelectorAll(selectors[1]), el => el.id)).toEqual(['b0']);
+      expect(Array.from(document.querySelectorAll(selectors[0]), el => el.id)).toEqual(['a0', 'b0']);
       expect(warnSpy).not.toHaveBeenCalled();
     });
 
@@ -250,7 +250,7 @@ describe('resolveNivoSelectors', () => {
       const layers = extractNivoLayers('scatterplot', PROPS);
       const container = containerWith('<svg><g><circle></circle><circle></circle></g></svg>');
 
-      expect(resolveNivoSelectors(container, layers, SCOPE)).toEqual([undefined, undefined]);
+      expect(resolveNivoSelectors(container, layers, SCOPE)).toEqual([undefined]);
       resolveNivoSelectors(container, layers, SCOPE);
 
       expect(warnSpy).toHaveBeenCalledTimes(1);
