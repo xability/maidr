@@ -100,7 +100,7 @@ The `activateMaidrWhenSettled` helper in the Quick Start handles this: it waits 
 | Bar | `'bar'` | `'bar'` |
 | Line | `'line'` | `'line'` |
 | Multi-line | `'line'` (multiple datasets) | `'line'` |
-| Scatter | `'line'` + `lineOptions: { hideLine: 1 }` | `'scatter'` |
+| Scatter | `'line'` + `lineOptions: { hideLine: 1 }` (one or more datasets) | `'scatter'` |
 | Mixed axis (bar + line) | `'axis-mixed'` | `'axis-mixed'` |
 | Pie | `'pie'` | `'pie'` |
 | Donut | `'donut'` | `'donut'` |
@@ -133,6 +133,8 @@ The `chartType` names above are the **adapter's**, not Frappe's. Frappe draws se
 > **Area note:** `lineOptions.regionFill` is an instance field the adapter reads directly, so a chart passed as `chartType: 'line'` with the region filled is announced as an area chart anyway — you cannot mislabel one as the other. Pass `chartType: 'area'` when you hand the adapter a plain `{ data }` object, which has no instance to read. Several filled bands in one chart **overlap** in Frappe rather than stacking, so they stay independent series (`area`, never `stacked_area`). Keep `dotSize > 0`: the fill is one `<path>` for the whole series and cannot highlight individual points.
 
 > **Scatter / dot note:** Frappe Charts v1.6.2 has no native `scatter` type. Render either chart with a line chart whose connecting line is hidden (`lineOptions: { hideLine: 1, dotSize: 6 }`). Frappe places its marks at **evenly spaced label positions whatever the label holds**, so which of the two you have depends on the labels: numeric, evenly spaced labels are a scatter plot (`chartType: 'scatter'`), and category names are a Cleveland dot plot (`chartType: 'dot'`). Passing `'scatter'` with categorical labels is converted as a dot plot with a console warning, because `Number('Mon')` is `NaN` and a scatter layer built from those labels would have no x values at all.
+
+> **Multi-series scatter note:** several datasets of a `'scatter'` chart are read as **one** `point` layer whose points each carry their dataset's `name` as their category, in dataset order. From it MAIDR offers the whole cloud and a view per dataset (Page Up / Page Down), each dataset with its own instrument, and the highlight lands on the dot being announced in every view. Frappe draws one group of dots per dataset, in dataset order, and the adapter relies on that order to pair each point with its dot — so every dataset needs a `name` of its own and a number for every label. Where one has no name, shares a name, or is missing a value, only the first dataset is converted, with a console warning, as before. A single dataset is one plain layer.
 
 > **Date note:** Frappe has no time axis. It writes each label as text and spaces the labels evenly, so what is announced depends on what the label holds:
 >

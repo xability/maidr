@@ -24,6 +24,7 @@ import type {
 } from '@type/grammar';
 import type { FrappeChart, FrappeChartType, FrappeData, FrappeDataset, FrappePanel } from './types';
 import { Orientation, TraceType } from '@type/grammar';
+import { legendText, MAX_SCATTER_VIEWS } from '@util/scatterGroup';
 import { toSegmentedShares } from '../shared/normalize';
 import { isAngle, pieGeometry } from '../shared/pieGeometry';
 import { readTimesOfDay } from '../shared/timeOfDay';
@@ -637,21 +638,77 @@ function buildLineLayer(
   };
 }
 
+/**
+ * The legend a scatter's datasets are told apart by, when they are one cloud.
+ *
+ * Frappe draws every dataset of an axis chart against the same two axes and
+ * appends one `.dataset-{i}` group per dataset, in dataset order, each
+ * holding one dot per label. So the datasets' dots, taken together, are in
+ * dataset order and then label order, which is the order a layer holding all
+ * of them lists its points in.
+ *
+ * That order is the only thing pairing a point with its dot, so it has to be
+ * certain. A value that is not a finite number may be drawn as a dot at zero
+ * or not at all, which would shift every dot after it onto another point.
+ * And a point is named by its dataset: one with no name, a name that is a
+ * colour, or a name another dataset has cannot be told from the rest.
+ *
+ * @param data - The chart's labels and datasets
+ * @returns One name per dataset, in legend order, or `undefined` when the
+ *   datasets cannot be read as one cloud
+ */
+function scatterLegend(data: LabelledData): string[] | undefined {
+  if (data.datasets.length < 2 || data.datasets.length > MAX_SCATTER_VIEWS) {
+    return undefined;
+  }
+  const levels: string[] = [];
+  for (const dataset of data.datasets) {
+    const name = legendText(dataset.name);
+    const complete = data.labels.every((_, i) => Number.isFinite(dataset.values[i]));
+    if (name === undefined || levels.includes(name) || !complete) {
+      return undefined;
+    }
+    levels.push(name);
+  }
+  return levels;
+}
+
 function buildScatterLayer(
   data: LabelledData,
   containerId: string,
   options: FrappeChartAdapterOptions,
 ): MaidrLayer {
-  // Only the first dataset is converted, so scope the selector to its own
-  // `.dataset-0` group, as the bar and dot builders do. The broad line
-  // selector matches every group's circles, and `ScatterTrace` groups its
-  // elements by `cx`/`cy` rather than rejecting the count mismatch — so the
-  // surplus is absorbed silently and the outline lands on a mark belonging to
-  // a series the reader is never told about.
+  // Several datasets are one cloud split by a legend: one layer whose points
+  // name their dataset, from which MAIDR makes the whole cloud and a view per
+  // dataset. Frappe's legend has no title, so the layer gives it none.
+  const levels = scatterLegend(data);
+  if (levels !== undefined) {
+    return {
+      id: nextId('layer'),
+      type: TraceType.SCATTER,
+      // Every dataset's dots, in the order the points are listed.
+      selectors: lineSelector(containerId),
+      axes: buildAxes(options),
+      scatterGroups: { levels },
+      data: data.datasets.flatMap((dataset, d) => data.labels.map((label, i): ScatterPoint => ({
+        x: Number(label),
+        y: dataset.values[i],
+        zGroup: levels[d],
+      }))),
+    };
+  }
+
+  // Otherwise only the first dataset is converted, so scope the selector to
+  // its own `.dataset-0` group, as the bar and dot builders do. The broad
+  // line selector matches every group's circles, and a count that does not
+  // match the points leaves `ScatterTrace` grouping its elements by `cx`/`cy`
+  // — so the surplus is absorbed silently and the outline lands on a mark
+  // belonging to a series the reader is never told about.
   if (data.datasets.length > 1) {
     console.warn(
-      `[maidr/frappe] Scatter plot has ${data.datasets.length} datasets; only the `
-      + 'first is converted. Multi-series scatter plots are not yet supported.',
+      `[maidr/frappe] Scatter plot has ${data.datasets.length} datasets that cannot be `
+      + 'read as one cloud; only the first is converted. Give every dataset its own '
+      + '`name` and a number for every label to have them all read.',
     );
   }
 
