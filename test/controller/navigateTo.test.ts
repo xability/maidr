@@ -235,3 +235,61 @@ describe('Controller.navigateTo', () => {
     expect(position).toContain('2026-01-03');
   });
 });
+
+describe('a host changing the chart during scatter inspection', () => {
+  function inspect(): { config: Maidr; chart: Controller; announced: () => string } {
+    const config: Maidr = {
+      id: 'inspection',
+      subplots: [[{ layers: [{
+        id: 'points',
+        type: TraceType.SCATTER,
+        data: [{ x: 1, y: 2 }, { x: 1, y: 3 }, { x: 2, y: 4, label: 'Destination' }],
+      }] }]],
+    };
+    const plot = document.createElement('div');
+    document.body.append(plot);
+    const store = createMaidrStore();
+    controller = new Controller(config, plot, store);
+    controller.runCommand('MOVE_RIGHT' as Keys);
+    expect(controller.runCommand('ENTER_GRID_CELL' as Keys)).toBe('now');
+    expect(setScope).toHaveBeenLastCalledWith(Scope.GRID_CELL);
+    return { chart: controller, config, announced: () => store.getState().text.value ?? '' };
+  }
+
+  it('keeps a refused jump in the list and closes it on an accepted jump', () => {
+    const { chart, announced } = inspect();
+
+    expect(chart.navigateTo({ layerId: 'points', pointIndex: 10 })).toBe(false);
+    expect(announced()).toContain('Point 1 of 2');
+    expect(setScope).toHaveBeenLastCalledWith(Scope.GRID_CELL);
+
+    expect(chart.navigateTo({ layerId: 'points', pointIndex: 2 })).toBe(true);
+    expect(setScope).toHaveBeenLastCalledWith(Scope.TRACE);
+    expect(announced()).toContain('Destination');
+  });
+
+  it('stops a sweep before a live update replaces the list', () => {
+    const { config, chart } = inspect();
+    chart.runCommand('AUTOPLAY_FORWARD' as Keys);
+    expect(chart.getModes().autoplay).toBe(true);
+
+    chart.updateData(config);
+
+    expect(chart.getModes().autoplay).toBe(false);
+    expect(setScope).toHaveBeenLastCalledWith(Scope.TRACE);
+  });
+
+  it('does not carry autoplay into or out of a group', () => {
+    const { chart } = inspect();
+    chart.runCommand('AUTOPLAY_FORWARD' as Keys);
+    chart.runCommand('EXIT_GRID_CELL' as Keys);
+    expect(chart.getModes().autoplay).toBe(false);
+    chart.runCommand('AUTOPLAY_FORWARD' as Keys);
+    expect(chart.getModes().autoplay).toBe(true);
+
+    chart.runCommand('ENTER_GRID_CELL' as Keys);
+
+    expect(chart.getModes().autoplay).toBe(false);
+    expect(setScope).toHaveBeenLastCalledWith(Scope.GRID_CELL);
+  });
+});

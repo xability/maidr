@@ -68,6 +68,13 @@ export const text = {
   'text.tersePoints': 'Punkte: {points}',
   'text.noPointsInCell': 'Keine Punkte in dieser Zelle',
 
+  // Scatter rows, columns and grid cells.
+  'text.scatterPointCount': '{count} Punkte',
+  'text.inspectKey': 'Enter',
+  'text.inspectPoints': '{summary}. Drücken Sie {key}, um die Punkte einzeln zu erkunden.',
+  'text.scatterPointPosition': 'Punkt {index} von {size}',
+  'text.pointListKeys': '{point}. Mit den Pfeiltasten links und rechts wechseln Sie zwischen den Punkten. Escape führt zur Gruppe zurück.',
+
   // Reaching an edge of the data or of the lobby, in each verbosity.
   'text.noMoreData': 'Keine weiteren Daten',
   'text.noMoreDataVerbose': 'Keine weiteren Daten zum Anzeigen',

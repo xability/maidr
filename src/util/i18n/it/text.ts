@@ -55,6 +55,13 @@ export const text = {
   'text.tersePoints': 'punti: {points}',
   'text.noPointsInCell': 'Nessun punto in questa cella',
 
+  // Scatter rows, columns and grid cells.
+  'text.scatterPointCount': '{count} punti',
+  'text.inspectKey': 'Invio',
+  'text.inspectPoints': '{summary}. Premere {key} per esplorare i punti uno alla volta.',
+  'text.scatterPointPosition': 'Punto {index} di {size}',
+  'text.pointListKeys': '{point}. Le frecce sinistra e destra consentono di passare da un punto all’altro. Esc riporta al gruppo.',
+
   'text.noMoreData': 'Fine dei dati',
   'text.noMoreDataVerbose': 'Non ci sono altri dati da mostrare',
   'text.noMoreSubplots': 'Nessun altro sottografico',

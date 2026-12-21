@@ -824,6 +824,13 @@ export class AnnouncePositionCommand extends AnnounceCommand {
       return;
     }
 
+    // The list is a sequence of observations. Neither a point's pan
+    // nor the grid cell under the braille cursor identifies its position.
+    if (state.text.pointInGroup) {
+      this.answer(t('text.scatterPointPosition', state.text.pointInGroup));
+      return;
+    }
+
     // Grid mode: announce axis ranges without points
     if (state.text.gridPoints !== undefined && state.text.range && state.text.crossRange) {
       this.announceGridPosition(state);

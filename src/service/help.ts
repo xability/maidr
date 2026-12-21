@@ -62,6 +62,7 @@ const SECTION_ORDER: Readonly<Record<Exclude<HelpSectionId, 'other'>, readonly s
     'MOVE_UP',
     'MOVE_DOWN',
     'MOVE_TO_TRACE_CONTEXT',
+    'ENTER_GRID_CELL',
     'MOVE_TO_LEFT_EXTREME',
     'MOVE_TO_RIGHT_EXTREME',
     'MOVE_TO_TOP_EXTREME',

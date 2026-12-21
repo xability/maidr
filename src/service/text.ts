@@ -41,6 +41,10 @@ interface TextNavigationEvent {
 export class TextService implements Observer<PlotState>, Disposable {
   private readonly notification: NotificationService;
   private readonly formatter?: FormatterService;
+  private readonly inspectShortcut?: () => string | undefined;
+
+  /** Read small groups in full. Longer lists are available one point at a time. */
+  private static readonly INLINE_POINTS = 3;
 
   private mode: TextMode;
   private currentState: PlotState | null = null;
@@ -57,8 +61,14 @@ export class TextService implements Observer<PlotState>, Disposable {
    * Constructs a TextService instance with notification support.
    * @param notification - The notification service for user alerts
    * @param formatter - Optional formatter service for custom value formatting
+   * @param inspectShortcut - The reader's shortcut override, if any
    */
-  public constructor(notification: NotificationService, formatter?: FormatterService) {
+  public constructor(
+    notification: NotificationService,
+    formatter?: FormatterService,
+    inspectShortcut?: () => string | undefined,
+  ) {
+    this.inspectShortcut = inspectShortcut;
     this.notification = notification;
     this.formatter = formatter;
 
@@ -604,18 +614,66 @@ export class TextService implements Observer<PlotState>, Disposable {
       : t('text.labelIsValue', { label: aside.label, value: aside.value });
   }
 
+  /** The drill-down hint belongs in the same announcement as the summary. */
+  private withInspectHint(summary: string): string {
+    return t('text.inspectPoints', { summary, key: this.inspectShortcut?.() ?? t('text.inspectKey') });
+  }
+
+  /**
+   * At a shared coordinate the varying values are already sorted. Give the
+   * extent without reading every value and then every z. Category names have
+   * no numeric extent, so leave those for the individual readings.
+   */
+  private scatterOverview(state: TextState, verbose: boolean): string | null {
+    const count = state.scatterCount;
+    if (count === undefined || count <= TextService.INLINE_POINTS || Array.isArray(state.main.value)) {
+      return null;
+    }
+    const anchor = this.formatSingleValue(state.main.value, state.mainAxis ?? 'x');
+    const parts = [
+      verbose ? t('text.labelIsValue', { label: state.main.label, value: anchor }) : anchor,
+      t('text.scatterPointCount', { count }),
+    ];
+    const cross = state.cross;
+    if (cross && Array.isArray(cross.value)) {
+      const first = cross.value[0];
+      const last = cross.value[cross.value.length - 1];
+      if (typeof first === 'number' && typeof last === 'number' && Number.isFinite(first) && Number.isFinite(last)) {
+        const axis = state.crossAxis ?? 'y';
+        const min = this.formatSingleValue(first, axis);
+        const max = this.formatSingleValue(last, axis);
+        if (first === last) {
+          parts.push(verbose ? t('text.labelIsValue', { label: cross.label, value: min }) : min);
+        } else {
+          parts.push(verbose
+            ? t('text.labelIsRange', { label: cross.label, min, max })
+            : t('text.rangeThrough', { min, max }));
+        }
+      }
+    }
+    const summary = parts.join(Constant.COMMA_SPACE);
+    return verbose ? this.withInspectHint(summary) : summary;
+  }
+
   /**
    * Formats trace text in verbose mode with full descriptions.
    * @param state - The text state to format
    * @returns Verbose formatted text with complete coordinate information
    */
   private formatVerboseTraceText(state: TextState): string {
-    // Grid cell format: "{xLabel} is {xMin} through {xMax}, {yLabel} is {yMin} through {yMax}, points are: ..."
     if (state.gridPoints !== undefined && state.range && state.crossRange) {
-      return this.formatVerboseGridText(state);
+      return this.formatGridText(state, true);
+    }
+
+    const overview = this.scatterOverview(state, true);
+    if (overview !== null) {
+      return overview;
     }
 
     const verbose = new Array<string>();
+    if (state.pointInGroup) {
+      verbose.push(t('text.scatterPointPosition', state.pointInGroup));
+    }
 
     // Grid cell point navigation: add the "Cell [row,col]" clause
     if (state.gridPosition && state.gridPoints === undefined) {
@@ -791,6 +849,9 @@ export class TextService implements Observer<PlotState>, Disposable {
       }
     }
 
+    if (state.pointInGroup?.index === 1 && state.pointInGroup.size > 1) {
+      return t('text.pointListKeys', { point: verbose.join(Constant.COMMA_SPACE) });
+    }
     return verbose.join(Constant.COMMA_SPACE);
   }
 
@@ -800,9 +861,13 @@ export class TextService implements Observer<PlotState>, Disposable {
    * @returns Terse formatted text with compact coordinate representation
    */
   private formatTerseTraceText(state: TextState): string {
-    // Grid cell format: "{xMin} through {xMax}, {yMin} through {yMax}, points: ..."
     if (state.gridPoints !== undefined && state.range && state.crossRange) {
-      return this.formatTerseGridText(state);
+      return this.formatGridText(state, false);
+    }
+
+    const overview = this.scatterOverview(state, false);
+    if (overview !== null) {
+      return overview;
     }
 
     // Each clause is pushed whole and the list joined once, so a clause the
@@ -811,8 +876,11 @@ export class TextService implements Observer<PlotState>, Disposable {
     // magnitudes -- leaves no empty field and no trailing comma behind.
     const clauses = new Array<string>();
 
-    // Grid cell point navigation: add "Cell [row,col]" prefix
-    if (state.gridPosition && state.gridPoints === undefined) {
+    // The ordinal distinguishes even two identical observations. The
+    // cell does not change while moving through its points.
+    if (state.pointInGroup) {
+      clauses.push(t('text.indexOfSize', state.pointInGroup));
+    } else if (state.gridPosition && state.gridPoints === undefined) {
       clauses.push(t('text.gridCell', { row: state.gridPosition.row, col: state.gridPosition.col }));
     }
 
@@ -923,93 +991,43 @@ export class TextService implements Observer<PlotState>, Disposable {
   }
 
   /**
-   * Formats grid cell text in verbose mode.
-   * Output: "Cell [row,col], {xLabel} is {xMin} through {xMax}, {yLabel} is {yMin} through {yMax}, points are: (x1, y1), ..."
+   * Read the location and formatted ranges in both modes. A dense cell
+   * gives its count before the ranges and leaves the points for Enter.
    */
-  private formatVerboseGridText(state: TextState): string {
-    const mainAxisType = state.mainAxis ?? 'x';
-    const crossAxisType = state.crossAxis ?? 'y';
+  private formatGridText(state: TextState, verbose: boolean): string {
+    const points = state.gridPoints!;
+    const dense = points.length > TextService.INLINE_POINTS;
+    const mainAxis = state.mainAxis ?? 'x';
+    const crossAxis = state.crossAxis ?? 'y';
     const parts: string[] = [];
-
-    // Cell position
     if (state.gridPosition) {
-      parts.push(t('text.gridCell', {
-        row: state.gridPosition.row,
-        col: state.gridPosition.col,
-      }));
+      parts.push(t('text.gridCell', state.gridPosition));
+    }
+    if (dense) {
+      parts.push(t('text.scatterPointCount', { count: points.length }));
     }
 
-    // X range
-    parts.push(t('text.labelIsRange', {
-      label: state.main.label,
-      min: this.formatSingleValue(state.range!.min, mainAxisType),
-      max: this.formatSingleValue(state.range!.max, mainAxisType),
-    }));
+    const range = (label: string, bounds: { min: number; max: number }, axis: AxisType): string => {
+      const min = this.formatSingleValue(bounds.min, axis);
+      const max = this.formatSingleValue(bounds.max, axis);
+      return verbose ? t('text.labelIsRange', { label, min, max }) : t('text.rangeThrough', { min, max });
+    };
+    parts.push(range(state.main.label, state.range!, mainAxis));
+    parts.push(range(state.cross?.label ?? '', state.crossRange!, crossAxis));
 
-    // Y range
-    parts.push(t('text.labelIsRange', {
-      label: state.cross?.label ?? '',
-      min: this.formatSingleValue(state.crossRange!.min, crossAxisType),
-      max: this.formatSingleValue(state.crossRange!.max, crossAxisType),
-    }));
-
-    // Points. English agrees the verb with the count, so the caller picks the
-    // key rather than a plural engine picking a form.
-    const points = state.gridPoints!;
+    if (dense) {
+      const summary = parts.join(Constant.COMMA_SPACE);
+      return verbose ? this.withInspectHint(summary) : summary;
+    }
     if (points.length === 0) {
       parts.push(t('text.noPoints'));
     } else {
-      const pointStrs = points.map(
-        p => `(${this.formatSingleValue(p.x, mainAxisType)}${listSeparator()}${this.formatSingleValue(p.y, crossAxisType)})`,
+      const coordinates = points.map(
+        p => `(${this.formatSingleValue(p.x, mainAxis)}${listSeparator()}${this.formatSingleValue(p.y, crossAxis)})`,
       ).join(listSeparator());
-      parts.push(points.length === 1
-        ? t('text.pointIsOne', { points: pointStrs })
-        : t('text.pointsAreMany', { points: pointStrs }));
+      const key = points.length === 1 ? 'text.pointIsOne' : 'text.pointsAreMany';
+      parts.push(t(verbose ? key : 'text.tersePoints', { points: coordinates }));
     }
-
-    return parts.join(Constant.COMMA_SPACE);
-  }
-
-  /**
-   * Formats grid cell text in terse mode.
-   * Output: "Cell [row,col], {xMin} through {xMax}, {yMin} through {yMax}, points: (x1, y1), ..."
-   */
-  private formatTerseGridText(state: TextState): string {
-    const mainAxisType = state.mainAxis ?? 'x';
-    const crossAxisType = state.crossAxis ?? 'y';
-    const parts: string[] = [];
-
-    // Cell position
-    if (state.gridPosition) {
-      parts.push(t('text.gridCell', {
-        row: state.gridPosition.row,
-        col: state.gridPosition.col,
-      }));
-    }
-
-    // X range
-    parts.push(t('text.rangeThrough', {
-      min: this.formatSingleValue(state.range!.min, mainAxisType),
-      max: this.formatSingleValue(state.range!.max, mainAxisType),
-    }));
-
-    // Y range
-    parts.push(t('text.rangeThrough', {
-      min: this.formatSingleValue(state.crossRange!.min, crossAxisType),
-      max: this.formatSingleValue(state.crossRange!.max, crossAxisType),
-    }));
-
-    // Points
-    const points = state.gridPoints!;
-    if (points.length === 0) {
-      parts.push(t('text.noPoints'));
-    } else {
-      const pointStrs = points.map(
-        p => `(${this.formatSingleValue(p.x, mainAxisType)}${listSeparator()}${this.formatSingleValue(p.y, crossAxisType)})`,
-      );
-      parts.push(t('text.tersePoints', { points: pointStrs.join(listSeparator()) }));
-    }
-
     return parts.join(Constant.COMMA_SPACE);
   }
 

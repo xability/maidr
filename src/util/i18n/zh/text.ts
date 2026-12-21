@@ -63,6 +63,13 @@ export const text = {
   'text.tersePoints': '点：{points}',
   'text.noPointsInCell': '此单元格中没有点',
 
+  // Scatter rows, columns and grid cells.
+  'text.scatterPointCount': '{count} 个点',
+  'text.inspectKey': 'Enter',
+  'text.inspectPoints': '{summary}。按 {key} 逐个查看数据点。',
+  'text.scatterPointPosition': '第 {index} 个点，共 {size} 个',
+  'text.pointListKeys': '{point}。用左右方向键在点之间移动。按 Escape 返回原来的组。',
+
   // Edges of the data and of the lobby.
   'text.noMoreData': '没有更多数据',
   'text.noMoreDataVerbose': '没有更多可显示的数据',

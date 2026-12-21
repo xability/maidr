@@ -62,6 +62,13 @@ export const text = {
   'text.tersePoints': 'बिंदु: {points}',
   'text.noPointsInCell': 'इस सेल में कोई बिंदु नहीं',
 
+  // Scatter rows, columns and grid cells.
+  'text.scatterPointCount': '{count} बिंदु',
+  'text.inspectKey': 'Enter',
+  'text.inspectPoints': '{summary}। एक-एक बिंदु देखने के लिए {key} दबाएँ।',
+  'text.scatterPointPosition': '{size} में से बिंदु {index}',
+  'text.pointListKeys': '{point}। बाएँ और दाएँ तीर से एक बिंदु से दूसरे पर जाएँ। समूह में लौटने के लिए Escape दबाएँ।',
+
   // Edges of the data and of the lobby.
   'text.noMoreData': 'और डेटा नहीं',
   'text.noMoreDataVerbose': 'दिखाने के लिए और डेटा नहीं',

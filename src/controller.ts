@@ -52,7 +52,7 @@ import { SettingsViewModel } from '@state/viewModel/settingsViewModel';
 import { TactileConnectionViewModel } from '@state/viewModel/tactileConnectionViewModel';
 import { TextViewModel } from '@state/viewModel/textViewModel';
 import { Scope } from '@type/event';
-import { canEnterGridCell } from '@type/navigation';
+import { canInspectPoints } from '@type/navigation';
 import { DEFAULT_SETTINGS } from '@type/settings';
 import { t } from '@util/i18n';
 import { createLobbyObserver, createNavigateObserver } from '@util/navigateObserver';
@@ -229,7 +229,11 @@ export class Controller implements Disposable {
     this.notificationService = new NotificationService();
     this.formatterService = new FormatterService(maidr);
     this.frameFocusService = new FrameFocusService(plot);
-    this.textService = new TextService(this.notificationService, this.formatterService);
+    this.textService = new TextService(
+      this.notificationService,
+      this.formatterService,
+      () => this.keybinding?.inspectShortcut,
+    );
     this.displayService = new DisplayService(this.context, plot, this.textService);
     this.settingsService = new SettingsService(
       new LocalStorageService(),
@@ -622,7 +626,10 @@ export class Controller implements Disposable {
     if (this.candlestickDeltaService.isActive) {
       this.candlestickDeltaService.deactivate({ silent: true });
     }
-    this.context.exitGridCell();
+    if (this.context.scope === Scope.GRID_CELL) {
+      this.autoplayService.stop();
+      this.context.active.runSilently(() => this.context.exitGridCell());
+    }
     this.rotorNavigationService.resetToDataMode();
     return this.context.navigateTo(target);
   }
@@ -677,7 +684,7 @@ export class Controller implements Disposable {
 
   /**
    * Whether a command the reader's scope binds would do nothing at all where
-   * they are, and say nothing: Enter outside grid navigation, or Escape on a
+   * they are, and say nothing: Enter without a scatter group, or Escape on a
    * figure of one panel, which has no overview to return to. Answered as
    * unavailable rather than run, so a caller is not told it happened.
    *
@@ -687,7 +694,7 @@ export class Controller implements Disposable {
   private doesNothingHere(command: string): boolean {
     switch (command) {
       case 'ENTER_GRID_CELL':
-        return !canEnterGridCell(this.context.active);
+        return !canInspectPoints(this.context.active);
       case 'MOVE_TO_SUBPLOT_CONTEXT':
         return !this.context.isMultiPanel;
       default:
@@ -809,6 +816,11 @@ export class Controller implements Disposable {
     if (this.candlestickDeltaService.isActive) {
       this.candlestickDeltaService.deactivate({ silent: true });
       this.notificationService.notify(t('notification.deltaClosedByUpdate'));
+    }
+
+    // A sweep belongs to the old list. It must not advance the rebuilt chart.
+    if (this.context.scope === Scope.GRID_CELL) {
+      this.autoplayService.stop();
     }
 
     // A rotor mode is an index on the service but a flag on the trace, and the

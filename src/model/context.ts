@@ -6,7 +6,7 @@ import type { LayerSummary, PlotState, PointerGuidanceState, SubplotSummary } fr
 import type { MessageKey } from '@util/i18n';
 import type { Figure, Subplot, Trace } from './plot';
 import { Emitter, Scope } from '@type/event';
-import { isGridNavigable, isPointCloudAddressable } from '@type/navigation';
+import { canInspectPoints, isGridNavigable, isPointCloudAddressable } from '@type/navigation';
 import { Constant } from '@util/constant';
 import { t } from '@util/i18n';
 import { groupCountKey } from '@util/instruction';
@@ -201,11 +201,13 @@ export class Context implements Disposable {
     this.plotContext.clear();
 
     if (snapshot !== null && snapshot.shape === this.describeShape(figure)) {
-      // Same shape: restore positions and stack depth. The keyboard scope is
-      // intentionally left untouched so active modes (e.g. braille) survive
-      // the update.
       this.restoreNavigation(figure, snapshot, options);
       this._instructionContext = this.resolveInstructionContext(figure);
+      // The point list belongs to the old trace. Leaving its keymap on
+      // the replacement would trap the reader: even Escape needs the list.
+      if (this.scope === Scope.GRID_CELL) {
+        this.toggleScope(this.gridCellReturnScope);
+      }
     } else {
       // Shape changed (or old model was unreadable): rebuild from scratch,
       // exactly like construction, and realign the keyboard scope.
@@ -1001,8 +1003,7 @@ export class Context implements Disposable {
   }
 
   /**
-   * Enters grid cell mode to navigate points within the current cell.
-   * Only works when the active trace supports grid navigation and is in grid mode.
+   * Opens a scatter row, column or grid cell for individual point navigation.
    *
    * The scope it is entered from -- the chart's, or braille's when the reader
    * reads the grid from the braille field -- is kept for
@@ -1011,7 +1012,7 @@ export class Context implements Disposable {
    */
   public enterGridCell(): boolean {
     const activeTrace = this.active;
-    if (isGridNavigable(activeTrace) && activeTrace.supportsGridMode()) {
+    if (canInspectPoints(activeTrace)) {
       const from = this.scope;
       if (activeTrace.enterGridCell()) {
         this.gridCellReturnScope = from;

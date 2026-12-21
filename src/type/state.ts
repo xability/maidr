@@ -611,6 +611,10 @@ export interface TextState {
    * Points in the current grid cell, listed as coordinate pairs.
    */
   gridPoints?: { x: number; y: number }[];
+  /** Number of observations sharing this scatter row or column. */
+  scatterCount?: number;
+  /** One-based position in a row, column or cell opened with Enter. */
+  pointInGroup?: { index: number; size: number };
   /**
    * Current grid cell position (1-indexed for display).
    */
