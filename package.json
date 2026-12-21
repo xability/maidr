@@ -1,7 +1,7 @@
 {
   "name": "maidr",
   "type": "module",
-  "version": "5.1.0",
+  "version": "5.2.0",
   "description": "Multimodal Access and Interactive Data Representation — non-visual access to data visualizations via sonification, text descriptions, and braille.",
   "license": "MIT",
   "homepage": "https://maidr.ai",

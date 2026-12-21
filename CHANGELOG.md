@@ -1,3 +1,11 @@
+# [5.2.0](https://github.com/xability/maidr/compare/v5.1.0...v5.2.0) (2026-12-21)
+
+
+### Features
+
+* **scatter:** explore individual points in rows, columns and grid cells ([#1937](https://github.com/xability/maidr/issues/1937)) ([4728829](https://github.com/xability/maidr/commit/4728829e0a4af77e0b38e3189642e5e6efe33c10))
+* **scatter:** hear numeric depth and compare categories by instrument ([#1938](https://github.com/xability/maidr/issues/1938)) ([3faf3d6](https://github.com/xability/maidr/commit/3faf3d6fd2067e5819cbecaf2827fde13494a283))
+
 # [5.1.0](https://github.com/xability/maidr/compare/v5.0.0...v5.1.0) (2026-12-14)
 
 
