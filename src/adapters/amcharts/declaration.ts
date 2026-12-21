@@ -60,6 +60,7 @@ import {
   warnUnresolvedRef,
 } from '@adapters/shared/traceDeclaration';
 import { Orientation, TraceType } from '@type/grammar';
+import { legendText } from '@util/scatterGroup';
 import {
   classifySeriesKind,
   extractChoroplethPoints,
@@ -1343,20 +1344,80 @@ export function extractVolcanoPoints(declared: AmDeclaredLayer): VolcanoPoint[] 
  * accepted and not read here — a chart whose points carry an identity declares
  * `volcano` or `manhattan`, which is where the grammar carries one.
  *
+ * What it does carry is the two things an amCharts scatter draws beyond a
+ * position. A cloud merged from several series is the usual scatter with a
+ * legend, so each point names the series it came from in `zGroup`
+ * ({@link scatterLevels}). And a series bound to a `valueField` — the bubble
+ * recipe, whose heat rules size each bullet from it — hands every item a
+ * measured `value`, which travels as `z`. Neither is read back from the
+ * drawing: a bullet's colour and radius are amCharts' rendering of these two,
+ * and an unbound series has neither.
+ *
  * @param declared - The declared layer and the siblings merged into it.
  * @returns One point per readable mark, in chart order.
  */
 export function extractScatterPoints(declared: AmDeclaredLayer): ScatterPoint[] {
+  const levels = scatterLevels(declared);
   const points: ScatterPoint[] = [];
-  for (const series of [declared.series, ...declared.arms]) {
+  for (const [index, series] of [declared.series, ...declared.arms].entries()) {
+    const sized = typeof series.get('valueField') === 'string';
     for (const item of series.dataItems) {
-      const point = readCloudPoint(item);
-      if (point !== null) {
-        points.push(point);
+      const point: ScatterPoint | null = readCloudPoint(item);
+      if (point === null) {
+        continue;
       }
+      const z = sized && item.get('value') != null ? toNumber(item.get('value')) : null;
+      if (z != null && Number.isFinite(z)) {
+        point.z = z;
+      }
+      if (levels !== null) {
+        point.zGroup = levels[index];
+      }
+      points.push(point);
     }
   }
   return points;
+}
+
+/**
+ * The categories of a scatter merged from several series: their names, in
+ * the order the series were added, which is the order the legend lists them.
+ *
+ * Only a merged cloud has categories — one series is one colour, a constant
+ * that says nothing about any point. And only names can be categories: a
+ * series without one, two series sharing one, or a name that is only a colour
+ * leaves the cloud a plain scatter, since nothing else tells the series apart
+ * that is not a paint.
+ *
+ * @param declared - The declared scatter and the siblings merged into it.
+ * @returns One name per series, or `null` when the cloud has no categories.
+ */
+export function scatterLevels(declared: AmDeclaredLayer): string[] | null {
+  const names = [declared.series, ...declared.arms].map(series => legendText(series.get('name')));
+  if (names.length < 2 || names.includes(undefined) || new Set(names).size !== names.length) {
+    return null;
+  }
+  return names as string[];
+}
+
+/**
+ * What a scatter's third quantity is called: the column its series size
+ * their bullets from.
+ *
+ * amCharts draws no axis for a `valueField` and gives it no title, so the
+ * column's own name — what the author called the measurement in their data —
+ * is the only name the chart has for it. Series bound to different columns
+ * are measuring different things under one `z`, and are given no name rather
+ * than the first one's.
+ *
+ * @param declared - The declared scatter and the siblings merged into it.
+ * @returns The column name, or `undefined` when no one name is true.
+ */
+export function scatterSizeField(declared: AmDeclaredLayer): string | undefined {
+  const fields = new Set([declared.series, ...declared.arms]
+    .map(series => series.get('valueField'))
+    .filter((field): field is string => typeof field === 'string' && field.trim() !== ''));
+  return fields.size === 1 ? [...fields][0] : undefined;
 }
 
 /**
