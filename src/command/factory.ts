@@ -443,9 +443,9 @@ export class CommandFactory {
 
       // Grid cell navigation
       case 'ENTER_GRID_CELL':
-        return new EnterGridCellCommand(this.context, this.notificationService, this.audioService);
+        return new EnterGridCellCommand(this.context, this.notificationService, this.audioService, this.autoplayService);
       case 'EXIT_GRID_CELL':
-        return new ExitGridCellCommand(this.context);
+        return new ExitGridCellCommand(this.context, this.autoplayService);
       case 'GRID_CELL_MOVE_LEFT':
         return new GridCellMoveLeftCommand(this.context);
       case 'GRID_CELL_MOVE_RIGHT':

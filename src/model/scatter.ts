@@ -344,17 +344,17 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    */
   private gridCounts: { values: number[][]; max: number } | null = null;
 
-  // Grid cell point navigation state
-  private isInGridCellMode: boolean;
-  private cellPointIndex: number;
-  private cellXPoints: ScatterXPoint[]; // Grouped cell points by X (like xPoints)
-  private cellSvgGroups: SVGElement[][]; // SVG elements grouped by X
   /**
-   * `data` indices grouped by X, parallel to `cellXPoints`. The index twin of
-   * `cellSvgGroups`, built unconditionally so a canvas chart can resolve a
-   * cell-mode highlight it has no elements for.
+   * Enter opens the selected row, column or grid cell as a list. Keep the
+   * original data indices so even points with identical coordinates have
+   * their own name, z value, SVG mark and canvas highlight. An empty list
+   * means the reader is still on the group.
    */
-  private cellIndexGroups: number[][];
+  private pointList: readonly number[] = [];
+  private cellPointIndex = 0;
+  /** Stereo slots of the distinct x values in the open grid cell only. */
+  private readonly cellPan = new Map<number, number>();
+  private filtering = false;
 
   // Point navigation state (POINT_MODE)
   // - flatPoints: every individual datapoint, in original data order
@@ -565,11 +565,6 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     this.isInGridMode = false;
     this.gridRow = 0;
     this.gridCol = 0;
-    this.isInGridCellMode = false;
-    this.cellPointIndex = 0;
-    this.cellXPoints = [];
-    this.cellSvgGroups = [];
-    this.cellIndexGroups = [];
     const gridConfig = this.resolveGridConfig(layer);
     if (gridConfig) {
       const xSteps = this.computeGridSteps(gridConfig.xMin, gridConfig.xMax, gridConfig.xTickStep);
@@ -733,8 +728,8 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     // Emptying the cells is the one thing that changes their counts, so the
     // braille matrix counted from them goes with them.
     this.gridCounts = null;
-    this.cellSvgGroups.length = 0;
-    this.cellIndexGroups.length = 0;
+    this.pointList = [];
+    this.cellPan.clear();
 
     // Point and intersection navigation cache their own references to the
     // chart's live geometry; leaving them behind retains a detached DOM tree
@@ -893,7 +888,33 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     );
   }
 
+  /**
+   * A row or column keeps its chart-wide pan. Within a grid cell, spread
+   * the x positions across the stereo field as before. Two observations
+   * at the same x must sound at the same position, even on separate steps.
+   */
+  private listPanning(): AudioState['panning'] {
+    const x = this.flatPoints[this.pointList[this.cellPointIndex]].xIndex;
+    if (!this.isInGridMode) {
+      return { x, y: 0, rows: 1, cols: this.xValues.length };
+    }
+    return { x: this.cellPan.get(x) ?? 0, y: 0, rows: 1, cols: this.cellPan.size };
+  }
+
   protected get audio(): AudioState {
+    if (this.isInCellMode()) {
+      const point = this.flatPoints[this.pointList[this.cellPointIndex]];
+      // Match the chord the reader just heard: a row sounds x, a column
+      // or grid cell sounds y.
+      return {
+        freq: !this.isInGridMode && this.mode === NavMode.ROW
+          ? { raw: point.x, min: this.minX, max: this.maxX }
+          : { raw: point.y, min: this.minY, max: this.maxY },
+        panning: this.listPanning(),
+        zIntensity: this.zIntensityFor([point.z])?.[0],
+      };
+    }
+
     if (this.isInIntersectionMode) {
       // Focus a single point in the current stack. COL mode: y values at the
       // current x — frequency conveys y (mapped to yMin/yMax). ROW mode: x
@@ -964,25 +985,6 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     }
 
     if (this.isInGridMode && this.gridCells) {
-      // Grid cell point navigation mode - play Y values at current X
-      if (this.isInGridCellMode && this.cellXPoints.length > 0) {
-        const currentPoint = this.cellXPoints[this.cellPointIndex];
-        return {
-          freq: {
-            raw: currentPoint.y,
-            min: this.minY,
-            max: this.maxY,
-          },
-          panning: {
-            y: 0,
-            x: this.cellPointIndex,
-            rows: 1,
-            cols: this.cellXPoints.length,
-          },
-          zIntensity: this.zIntensityFor(currentPoint.z),
-        };
-      }
-
       // Grid cell overview mode - play all Y values in cell
       const cell = this.gridCells[this.gridRow][this.gridCol];
       return {
@@ -1160,6 +1162,22 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   }
 
   protected get text(): TextState {
+    if (this.isInCellMode()) {
+      const point = this.flatPoints[this.pointList[this.cellPointIndex]];
+      const x = { label: this.xAxis, value: named(point.x, point.xLabel) };
+      const y = { label: this.yAxis, value: named(point.y, point.yLabel) };
+      const row = !this.isInGridMode && this.mode === NavMode.ROW;
+      return this.named({
+        main: row ? y : x,
+        cross: row ? x : y,
+        mainAxis: row ? 'y' : 'x',
+        crossAxis: row ? 'x' : 'y',
+        z: this.textZ([point.z]),
+        pointInGroup: { index: this.cellPointIndex + 1, size: this.pointList.length },
+        gridPosition: this.isInGridMode ? { row: this.gridRow + 1, col: this.gridCol + 1 } : undefined,
+      }, [point.label]);
+    }
+
     if (this.isInIntersectionMode) {
       // One (x, y) pair, with main/cross labels swapped to match the base
       // mode the user came from. COL: x is the shared anchor, y is the
@@ -1219,20 +1237,6 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     if (this.isInGridMode && this.gridCells) {
       const cell = this.gridCells[this.gridRow][this.gridCol];
 
-      // Grid cell point navigation mode - use COL mode format (X value + array of Y values)
-      if (this.isInGridCellMode && this.cellXPoints.length > 0) {
-        const currentPoint = this.cellXPoints[this.cellPointIndex];
-        return this.named({
-          main: { label: this.xAxis, value: named(currentPoint.x, currentPoint.label) },
-          cross: {
-            label: this.yAxis,
-            value: namedAll(currentPoint.y, currentPoint.yLabels),
-          },
-          z: this.textZ(currentPoint.z),
-          gridPosition: { row: this.gridRow + 1, col: this.gridCol + 1 },
-        }, currentPoint.names);
-      }
-
       // Grid cell navigation mode (cell overview) - z omitted to keep summary compact
       return {
         main: { label: this.xAxis, value: '' },
@@ -1249,6 +1253,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       return this.named({
         main: { label: this.xAxis, value: named(current.x, current.label) },
         cross: { label: this.yAxis, value: namedAll(current.y, current.yLabels) },
+        scatterCount: this.filtering ? undefined : current.y.length,
         z: this.textZ(current.z),
       }, current.names);
     } else {
@@ -1256,6 +1261,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       return this.named({
         main: { label: this.yAxis, value: named(current.y, current.label) },
         cross: { label: this.xAxis, value: namedAll(current.x, current.xLabels) },
+        scatterCount: this.filtering ? undefined : current.x.length,
         z: this.textZ(current.z),
         // A row is read y first. Unmarked, `main` is formatted with the x
         // axis's format and `cross` with the y axis's, which gave each value
@@ -1606,12 +1612,12 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
         cols: this.xValues.length,
       };
     }
-    if (this.isInGridCellMode) {
+    if (this.isInCellMode()) {
       // Autoplay divides its duration budget by these, so a cell traversal
       // must be paced over the cell's points, not the grid's cells.
       return {
         rows: 1,
-        cols: Math.max(1, this.cellXPoints.length),
+        cols: Math.max(1, this.pointList.length),
       };
     }
     if (this.isInGridMode) {
@@ -1649,8 +1655,9 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       };
     }
 
-    if (this.isInPointMode) {
-      const point = this.flatPoints[this.pointModeIndex];
+    if (this.isInPointMode || this.isInCellMode()) {
+      const index = this.isInPointMode ? this.pointModeIndex : this.pointList[this.cellPointIndex];
+      const point = this.flatPoints[index];
       if (!point.svg) {
         return this.outOfBoundsState;
       }
@@ -1662,18 +1669,6 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
 
     if (this.isInGridMode && this.gridCells) {
       const cell = this.gridCells[this.gridRow][this.gridCol];
-
-      // Grid cell point navigation - highlight all points at current X
-      if (this.isInGridCellMode && this.cellSvgGroups.length > 0) {
-        const elements = this.cellSvgGroups[this.cellPointIndex];
-        if (!elements || elements.length === 0) {
-          return this.outOfBoundsState;
-        }
-        return {
-          empty: false,
-          elements,
-        };
-      }
 
       // Grid cell overview - highlight all points in cell
       if (cell.svgElements.length === 0) {
@@ -1723,6 +1718,10 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    * @returns Indices into `layer.data`, in no particular order.
    */
   public get highlightedPointIndices(): readonly number[] {
+    if (this.isInCellMode()) {
+      return [this.pointList[this.cellPointIndex]];
+    }
+
     if (this.isInIntersectionMode) {
       // A single point in the current stack, selected the same way the SVG
       // branch selects its element.
@@ -1746,9 +1745,6 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     }
 
     if (this.isInGridMode && this.gridCells) {
-      if (this.isInGridCellMode && this.cellIndexGroups.length > 0) {
-        return this.cellIndexGroups[this.cellPointIndex] ?? [];
-      }
       return this.gridCells[this.gridRow]?.[this.gridCol]?.indices ?? [];
     }
 
@@ -1803,20 +1799,12 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    * from before the mode was entered.
    */
   protected override get outOfBoundsState(): TraceEmptyState {
-    // Inside a cell the cursor is cellPointIndex, so the bounds chime has to
-    // pan there — the grid branch below would place it at the cell's position
-    // in the grid instead, on the wrong side of the plot.
-    if (this.isInGridCellMode && this.cellXPoints.length > 0) {
+    if (this.isInCellMode()) {
       return {
         empty: true,
         type: 'trace',
         traceType: this.type,
-        audio: {
-          y: 0,
-          x: this.cellPointIndex,
-          rows: 1,
-          cols: Math.max(1, this.cellXPoints.length),
-        },
+        audio: this.listPanning(),
       };
     }
 
@@ -1947,11 +1935,10 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       return true;
     }
 
-    // Cell mode sits inside grid mode, so it has to be tested first: the grid
-    // branch below moves the cell *selection*, which is not what the user is
-    // navigating once they have pressed Enter into a cell.
-    if (this.isInGridCellMode) {
-      return this.moveOnceInGridCellMode(direction);
+    // Enter gives the list its own cursor. Autoplay must stay inside the
+    // selected group until Escape, just like the manual arrow keys.
+    if (this.isInCellMode()) {
+      return this.moveOnceInList(direction);
     }
 
     // Handle grid mode navigation (used by autoplay and direct calls)
@@ -2034,7 +2021,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    * @param direction - The movement direction
    * @returns True if movement was successful, false at a boundary
    */
-  private moveOnceInGridCellMode(direction: MovableDirection): boolean {
+  private moveOnceInList(direction: MovableDirection): boolean {
     switch (direction) {
       case 'FORWARD':
         return this.moveCellPointRight();
@@ -2051,7 +2038,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   /**
    * Handles movement in grid mode, mapping directions to grid cell selection.
    * Only reached when the user is browsing the grid itself; once they have
-   * pressed Enter into a cell, {@link moveOnceInGridCellMode} takes over.
+   * pressed Enter into a cell, {@link moveOnceInList} takes over.
    * @param direction - The movement direction
    * @returns True if movement was successful, false if at boundary
    */
@@ -2081,8 +2068,8 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     // within the mode: jumping the row/col cursor underneath it would
     // re-announce the unchanged point and leave the reader somewhere else,
     // unannounced, the moment they left the mode.
-    if (this.isInGridCellMode) {
-      return this.moveToExtremeInGridCell(direction);
+    if (this.isInCellMode()) {
+      return this.moveToExtremeInList(direction);
     }
     if (this.isInGridMode && this.gridCells) {
       return this.moveToExtremeInGrid(direction);
@@ -2138,17 +2125,17 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   }
 
   /**
-   * The extreme within an entered cell, which is walked one way, by x.
+   * The first or last observation in the current group.
    *
    * @param direction - The direction of the jump
    * @returns True when the cell cursor moved to its first or last point
    */
-  private moveToExtremeInGridCell(direction: MovableDirection): boolean {
-    if (this.cellXPoints.length === 0 || direction === 'UPWARD' || direction === 'DOWNWARD') {
+  private moveToExtremeInList(direction: MovableDirection): boolean {
+    if (this.pointList.length === 0 || direction === 'UPWARD' || direction === 'DOWNWARD') {
       this.notifyOutOfBounds();
       return false;
     }
-    this.cellPointIndex = direction === 'FORWARD' ? this.cellXPoints.length - 1 : 0;
+    this.cellPointIndex = direction === 'FORWARD' ? this.pointList.length - 1 : 0;
     this.notifyStateUpdate();
     return true;
   }
@@ -2486,11 +2473,11 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
 
     // Check grid cell boundaries. Autoplay gates on this before every step,
     // so it has to describe the cell's point list rather than the grid the
-    // cell sits in. Horizontal-only, matching moveOnceInGridCellMode.
-    if (this.isInGridCellMode) {
+    // cell sits in. Horizontal-only, matching moveOnceInList.
+    if (this.isInCellMode()) {
       switch (target) {
         case 'FORWARD':
-          return this.cellPointIndex < this.cellXPoints.length - 1;
+          return this.cellPointIndex < this.pointList.length - 1;
         case 'BACKWARD':
           return this.cellPointIndex > 0;
         default:
@@ -2687,148 +2674,114 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     return true;
   }
 
-  // ── Grid cell point navigation ──────────────────────────────────────────
+  // ── Inspecting a row, column or grid cell ─────────────────────────────
 
-  /**
-   * Checks if currently in grid cell mode (navigating points within a cell).
-   */
+  /** A volcano's filter is active even before it lands on its first point. */
+  public override setRotorFilterUnit(key: string | null): void {
+    this.filtering = key !== null;
+  }
+
+  /** Whether Enter can open the current row or column without a grid. */
+  public canInspectStack(): boolean {
+    return !this.filtering && !this.isInGridMode && !this.isInPointMode && !this.isInIntersectionMode
+      && !this.isInCellMode() && this.getIntersectionStackValues().length > 1;
+  }
+
+  /** The grid cell keyboard scope also handles a row or column opened with Enter. */
   public isInCellMode(): boolean {
-    return this.isInGridCellMode;
+    return this.pointList.length > 0;
   }
 
   /**
-   * Enters grid cell mode to navigate points within the current cell.
-   * Groups cell points by X coordinate (like COL mode) for navigation.
-   * @returns true if entered successfully, false if no points in cell
+   * Reveal one observation at a time without moving the parent cursor.
+   * Rows and columns are already ordered along their varying axis. Sort a
+   * copy of a cell's indices so its overview keeps the original data order.
    */
   public enterGridCell(): boolean {
-    if (!this.gridCells || !this.isInGridMode)
-      return false;
-    const cell = this.gridCells[this.gridRow][this.gridCol];
-    if (cell.points.length === 0) {
-      this.notifyOutOfBounds();
+    if (this.isInCellMode()) {
       return false;
     }
-
-    // Build cellXPoints by grouping cell points by X (sorted by X, then Y)
-    const pointsWithSvg = cell.points.map((p, i) => ({
-      point: p,
-      svg: cell.svgElements[i],
-      index: cell.indices[i],
-    }));
-    const sorted = [...pointsWithSvg].sort((a, b) => a.point.x - b.point.x || a.point.y - b.point.y);
-
-    this.cellXPoints = [];
-    this.cellSvgGroups = [];
-    this.cellIndexGroups = [];
-    let currentX: ScatterXPoint | null = null;
-    let currentSvgGroup: SVGElement[] = [];
-    let currentIndexGroup: number[] = [];
-
-    for (const { point, svg, index } of sorted) {
-      if (!currentX || currentX.x !== point.x) {
-        if (currentX) {
-          this.cellXPoints.push(currentX);
-          this.cellSvgGroups.push(currentSvgGroup);
-          this.cellIndexGroups.push(currentIndexGroup);
-        }
-        currentX = {
-          x: point.x,
-          y: [],
-          z: [],
-          label: nameOf(point.xLabel),
-          yLabels: [],
-          names: [],
-        };
-        currentSvgGroup = [];
-        currentIndexGroup = [];
+    if (this.isInGridMode && this.gridCells) {
+      const cell = this.gridCells[this.gridRow][this.gridCol];
+      if (cell.indices.length === 0) {
+        this.notifyOutOfBounds();
+        return false;
       }
-      currentX.y.push(point.y);
-      currentX.yLabels.push(nameOf(point.yLabel));
-      currentX.names.push(nameOf(point.label));
-      currentX.z.push(typeof point.z === 'number' ? point.z : Number.NaN);
-      if (svg)
-        currentSvgGroup.push(svg);
-      // Unconditional, unlike the SVG push above: a canvas cell still knows
-      // which points it holds.
-      currentIndexGroup.push(index);
-    }
-    if (currentX) {
-      this.cellXPoints.push(currentX);
-      this.cellSvgGroups.push(currentSvgGroup);
-      this.cellIndexGroups.push(currentIndexGroup);
+      this.pointList = [...cell.indices].sort((a, b) =>
+        this.flatPoints[a].x - this.flatPoints[b].x || this.flatPoints[a].y - this.flatPoints[b].y,
+      );
+      for (const index of this.pointList) {
+        const x = this.flatPoints[index].xIndex;
+        if (!this.cellPan.has(x)) {
+          this.cellPan.set(x, this.cellPan.size);
+        }
+      }
+    } else if (this.canInspectStack()) {
+      this.pointList = this.mode === NavMode.COL
+        ? this.xPointIndices[this.col]
+        : this.yPointIndices[this.row];
+    } else {
+      return false;
     }
 
-    this.isInGridCellMode = true;
+    // Enter already reads point one. Autoplay and Space must start there.
+    this.isInitialEntry = false;
     this.cellPointIndex = 0;
     this.notifyStateUpdate();
     return true;
   }
 
-  /**
-   * Exits grid cell mode and returns to grid navigation.
-   */
+  /** Leave the list and read the unchanged row, column or cell again. */
   public exitGridCell(): void {
-    this.isInGridCellMode = false;
+    this.pointList = [];
+    this.cellPan.clear();
     this.cellPointIndex = 0;
     this.notifyStateUpdate();
   }
 
-  /**
-   * Moves to the previous point within the current grid cell.
-   * @returns true if moved, false if at boundary
-   */
   public moveCellPointLeft(): boolean {
-    if (!this.gridCells || !this.isInGridCellMode)
-      return false;
-    if (this.cellPointIndex <= 0) {
-      this.notifyOutOfBounds();
-      return false;
-    }
-    this.cellPointIndex--;
-    this.notifyStateUpdate();
-    return true;
+    return this.stepInList(-1);
   }
 
-  /**
-   * Moves to the next X-grouped point within the current grid cell.
-   * @returns true if moved, false if at boundary
-   */
   public moveCellPointRight(): boolean {
-    if (!this.gridCells || !this.isInGridCellMode)
+    return this.stepInList(1);
+  }
+
+  private stepInList(delta: -1 | 1): boolean {
+    if (!this.isInCellMode()) {
       return false;
-    if (this.cellPointIndex >= this.cellXPoints.length - 1) {
+    }
+    if (!this.isMovable(delta === 1 ? 'FORWARD' : 'BACKWARD')) {
       this.notifyOutOfBounds();
       return false;
     }
-    this.cellPointIndex++;
+    this.cellPointIndex += delta;
     this.notifyStateUpdate();
     return true;
   }
 
-  /**
-   * Gets the current point index within the cell (0-indexed).
-   */
   public getCellPointIndex(): number {
     return this.cellPointIndex;
   }
 
-  /**
-   * Gets the total number of X-grouped points in the current grid cell.
-   */
   public getCellPointCount(): number {
-    if (!this.isInGridCellMode)
-      return 0;
-    return this.cellXPoints.length;
+    return this.pointList.length;
   }
 
-  /**
-   * Gets the current X-grouped point within the grid cell.
-   */
+  /** Keep the original column-shaped accessor, now with just the selected mark. */
   public getCurrentCellPoint(): ScatterXPoint | null {
-    if (!this.isInGridCellMode || this.cellXPoints.length === 0)
+    if (!this.isInCellMode()) {
       return null;
-    return this.cellXPoints[this.cellPointIndex] ?? null;
+    }
+    const point = this.flatPoints[this.pointList[this.cellPointIndex]];
+    return {
+      x: point.x,
+      y: [point.y],
+      z: [point.z],
+      label: point.xLabel,
+      yLabels: [point.yLabel],
+      names: [point.label],
+    };
   }
 
   // ── Intersection navigation (INTERSECTION_MODE) ───────────────────────
@@ -3598,18 +3551,18 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     const wasInPointMode = this.isInPointMode;
     const wasInIntersectionMode = this.isInIntersectionMode;
     const wasInGridMode = this.isInGridMode;
-    const wasInGridCellMode = this.isInGridCellMode;
+    const pointList = this.pointList;
     this.isInPointMode = false;
     this.isInIntersectionMode = false;
     this.isInGridMode = false;
-    this.isInGridCellMode = false;
+    this.pointList = [];
     try {
       return super.getStateAt(row, col);
     } finally {
       this.isInPointMode = wasInPointMode;
       this.isInIntersectionMode = wasInIntersectionMode;
       this.isInGridMode = wasInGridMode;
-      this.isInGridCellMode = wasInGridCellMode;
+      this.pointList = pointList;
     }
   }
 
@@ -3626,7 +3579,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     // row/col from a hover would swap the stack — or NavMode — out from under
     // the user while the state getters keep reading the mode's own index, so a
     // mouse twitch would re-announce an unchanged point against changed data.
-    if (this.isInPointMode || this.isInIntersectionMode) {
+    if (this.isInPointMode || this.isInIntersectionMode || this.isInCellMode()) {
       return;
     }
     this.mode = NavMode.COL;

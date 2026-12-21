@@ -176,7 +176,7 @@ const BRAILLE_KEYMAP = {
   // The grid the rotor offers is read in braille too, so Enter opens the cell
   // under the reader here as it does in TRACE. Escape leaves the cell for the
   // scope it was opened from (see `Context.enterGridCell`), which is braille.
-  ENTER_GRID_CELL: key(`${Platform.enter}`, 'keybinding.enterGridCell', { showInHelp: false }),
+  ENTER_GRID_CELL: key(`${Platform.enter}`, 'keybinding.enterGridCell'),
 } as const;
 
 /**
@@ -470,8 +470,8 @@ const TRACE_KEYMAP = {
   ROTOR_NEXT_NAV: key(`${Platform.alt}+shift+up`, 'keybinding.nextNavigationMode', { helpKey: `${Platform.alt} + shift + up` }),
   ROTOR_PREV_NAV: key(`${Platform.alt}+shift+down`, 'keybinding.previousNavigationMode', { helpKey: `${Platform.alt} + shift + down` }),
 
-  // Grid cell navigation (enter grid cell when in GRID_MODE)
-  ENTER_GRID_CELL: key(`${Platform.enter}`, 'keybinding.enterGridCell', { showInHelp: false }),
+  // Inspect a scatter row, column or grid cell.
+  ENTER_GRID_CELL: key(`${Platform.enter}`, 'keybinding.enterGridCell'),
 } as const;
 
 /**
@@ -546,10 +546,18 @@ const COMMAND_PALETTE_KEYMAP = {
 } as const;
 
 /**
- * Keymap configuration for grid cell point navigation.
+ * Keymap for individual points in a scatter row, column or grid cell.
  */
 const GRID_CELL_KEYMAP = {
-  // Navigation within grid cell points
+  STOP_AUTOPLAY: key(`${Platform.ctrl}, left, right`, 'keybinding.stopAutoplay', { helpKey: `${Platform.ctrl}` }),
+  TOGGLE_TEXT: TRACE_KEYMAP.TOGGLE_TEXT,
+  TOGGLE_AUDIO: TRACE_KEYMAP.TOGGLE_AUDIO,
+  ANNOUNCE_POINT: TRACE_KEYMAP.ANNOUNCE_POINT,
+  ANNOUNCE_POSITION: TRACE_KEYMAP.ANNOUNCE_POSITION,
+  MOVE_TO_LEFT_EXTREME: TRACE_KEYMAP.MOVE_TO_LEFT_EXTREME,
+  MOVE_TO_RIGHT_EXTREME: TRACE_KEYMAP.MOVE_TO_RIGHT_EXTREME,
+
+  // Navigation within the current group
   GRID_CELL_MOVE_LEFT: key('left', 'keybinding.navigateLeftInCell', { showInHelp: false }),
   GRID_CELL_MOVE_RIGHT: key('right', 'keybinding.navigateRightInCell', { showInHelp: false }),
   EXIT_GRID_CELL: key('esc', 'keybinding.exitGridCell', { showInHelp: false }),
@@ -559,7 +567,6 @@ const GRID_CELL_KEYMAP = {
   // and up/down are not bound above either.
   AUTOPLAY_FORWARD: key(`${Platform.ctrl}+shift+right`, 'keybinding.autoplayForward', { helpKey: `${Platform.ctrl} + shift + right` }),
   AUTOPLAY_BACKWARD: key(`${Platform.ctrl}+shift+left`, 'keybinding.autoplayBackward', { helpKey: `${Platform.ctrl} + shift + left` }),
-  STOP_AUTOPLAY: key(`${Platform.ctrl}, left, right`, 'keybinding.stopAutoplay', { helpKey: `${Platform.ctrl}` }),
   SPEED_UP_AUTOPLAY: key(`.`, 'keybinding.speedUpAutoplay', { helpKey: '. (period)' }),
   SPEED_DOWN_AUTOPLAY: key(`,`, 'keybinding.speedDownAutoplay', { helpKey: ', (comma)' }),
   RESET_AUTOPLAY_SPEED: key(`/`, 'keybinding.resetAutoplaySpeed', { helpKey: '/ (slash)' }),
@@ -812,6 +819,12 @@ export class KeybindingService implements Observer<Settings> {
 
   /** The overrides the current bindings were made with, for change detection. */
   private overrides: KeybindingOverrides = {};
+
+  /** A hint must name the reader's current shortcut, even after rebinding. */
+  public get inspectShortcut(): string | undefined {
+    const combo = this.overrides.ENTER_GRID_CELL;
+    return combo ? formatCombo(combo) : undefined;
+  }
 
   /** The scope in force, so a rebind can put it back after unbinding. */
   private scope: Scope | null = null;

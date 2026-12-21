@@ -44,6 +44,8 @@ focus in the braille text area.
 | Open the object list (every node, tile or region of a chart without axes) | O | O |
 | Move to Next Layer                        | Page Up                     | Page Up (Fn + Up)           |
 | Move to Previous Layer                    | Page Down                   | Page Down (Fn + Down)       |
+| Explore Points in a Scatter Plot Row, Column or Grid Cell | Enter             | Return                      |
+| Return to that row, column or cell         | Escape                      | Escape                      |
 | Next Navigation Mode (Rotor)              | Alt + Shift + Up            | Option + Shift + Up         |
 | Previous Navigation Mode (Rotor)          | Alt + Shift + Down          | Option + Shift + Down       |
 
@@ -223,11 +225,47 @@ a Mac) step through the other ways a chart can be read, and each is announced as
 you reach it. Which ones a chart offers depends on its type: where a chart's
 points carry values to compare, *lower value* and *higher value* navigation jump
 to the next point below or above the current value (a diagram such as a
-flowchart, whose nodes carry none, goes straight to its own), *grid* navigation walks a scatter plot cell by cell, starting in the cell of the point you are on (press **Enter** to
-step into a cell, the Left and Right arrows to move through its points, and
-**Escape** to leave it; in braille mode Enter steps in the same way, and Escape
-brings you back to the braille field), and some chart types add their own, such
-as the points where two lines cross.
+flowchart, whose nodes carry none, goes straight to its own). Some charts
+also offer ways to find points of interest, such as where two lines cross.
+
+### Exploring a scatter plot
+
+**Left and Right** walk columns of points sharing an x value. **Up and Down**
+walk rows sharing a y value. The first arrow along the other axis switches to
+the row or column through the middle point of the group you are on.
+
+A group of up to three points reads in full. For four or more, you hear
+the count and the range along the varying numeric axis. In grid navigation
+you hear the count and the cell's axis ranges. Verbose mode also names the
+key that opens the group.
+
+1. Press **Enter** (Return on a Mac) on a row or column with several points,
+   or on any populated grid cell. You hear the first point immediately.
+2. Use **Right** for the next point and **Left** for the previous one.
+   Columns run from low to high y, rows from low to high x, and cells by
+   increasing x then y. Two points at the same coordinates keep their input
+   order. Each has its own number, name and third value when supplied.
+3. **Space** replays the point and **P** gives its place in the group.
+   **Control + Left or Right** goes to the first or last point. Add Shift
+   to play through the group. On a Mac use Command in place of Control.
+4. Press **Escape** to hear the same group again and resume browsing from
+   there. If you opened a cell from the braille field, focus returns there.
+
+For example, if four observations share x = 10 and two of them share y = 5,
+open the column and listen for their separate positions and names. Escape
+then Right takes you to the next x value.
+
+The rotor offers other ways to browse the same data.
+
+- **Grid navigation**, when the chart supplies a grid, starts in the cell
+  containing your point. Use the arrows to compare neighbouring cells.
+- **Point navigation** visits the entire plot. Left and Right follow reading
+  order, from the highest row down and left to right within each row.
+  Down moves through each column from top to bottom and continues to the
+  next column on the right. Up reverses that order.
+- **Intersecting point navigation**, when points share an x or y, lets you
+  step through the current row or column with Left and Right. Use the rotor
+  again to switch modes.
 
 ### Hearing and Reading
 

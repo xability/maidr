@@ -16,7 +16,8 @@ export interface GridNavigable {
   moveGridRight: () => boolean;
   getGridDimensions: () => { rows: number; cols: number } | null;
   getGridPosition: () => { row: number; col: number } | null;
-  // Grid cell point navigation
+  // The same detail scope also opens a scatter row or column.
+  canInspectStack?: () => boolean;
   isInCellMode: () => boolean;
   enterGridCell: () => boolean;
   exitGridCell: () => void;
@@ -37,15 +38,12 @@ export function isGridNavigable(plot: unknown): plot is GridNavigable {
 }
 
 /**
- * Whether Enter has a grid cell to open: the plot has a grid and the reader
- * is navigating it by cells. A scatter whose axes declare a grid has one in
- * ordinary navigation too, where the reader stands on a point, not in a cell.
- *
- * @param plot - The active plot
- * @returns True when Enter would open the cell under the reader
+ * Enter opens an active grid cell (even an empty one needs an answer)
+ * or a row or column with more than one observation.
  */
-export function canEnterGridCell(plot: unknown): boolean {
-  return isGridNavigable(plot) && plot.supportsGridMode() && plot.isGridModeActive();
+export function canInspectPoints(plot: unknown): plot is GridNavigable {
+  return isGridNavigable(plot)
+    && ((plot.supportsGridMode() && plot.isGridModeActive()) || plot.canInspectStack?.() === true);
 }
 
 /**
@@ -79,7 +77,7 @@ export function isPointNavigable(plot: unknown): plot is PointNavigable {
  * rather than a position on a row/column grid.
  *
  * A scatter-family trace navigates five different index spaces (x-bucket,
- * y-bucket, flat point, grid cell, in-cell x-group), so no single row/column
+ * y-bucket, flat point, grid cell, individual point in a group), so no single row/column
  * pair can name what it has selected. It publishes the selection as indices
  * into its layer's `data` array instead — the one currency the producing
  * adapter already shares with the model, since the adapter built that array.

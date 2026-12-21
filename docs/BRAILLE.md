@@ -138,7 +138,7 @@ In single-line braille displays, the user can navigate vertically with the up an
 
 In both, the grid's rows are listed highest band first, as the chart draws them, so the on-screen braille field reads like the chart and the up arrow moves the cursor up a line.
 
-With braille on, **Enter** steps into the cell under the cursor as it does with braille off: the Left and Right arrows move through its points, and **Escape** leaves the cell and returns you to the braille field, on the same cell. Outside grid navigation, and on every other chart, Enter in the braille field answers as any key braille mode does not use, with the invalid-key warning and its tone.
+With braille on, **Enter** opens the cell under the cursor. The braille grid keeps the cursor on that cell while Left and Right step through individual observations, including points at the same coordinates. Press **P** to hear the point's number in the cell or **Space** to replay it. **Escape** returns to the braille field on the same cell. The same keys inspect a scatter row or column with several points. Where there is no group or grid cell to open, Enter in the braille field gives the unassigned-key warning.
 
 ### Segmented Bar Plots
 

@@ -63,6 +63,13 @@ export const text = {
   'text.tersePoints': 'ポイント: {points}',
   'text.noPointsInCell': 'このセルにポイントはありません',
 
+  // Scatter rows, columns and grid cells.
+  'text.scatterPointCount': 'ポイント{count}個',
+  'text.inspectKey': 'Enter',
+  'text.inspectPoints': '{summary}。ポイントを一つずつ確認するには {key} キーを押してください。',
+  'text.scatterPointPosition': 'ポイント{size}個中{index}番目',
+  'text.pointListKeys': '{point}。左右の矢印キーでポイント間を移動します。Escape キーで元のグループに戻ります。',
+
   // Edges of the data and of the lobby.
   'text.noMoreData': 'データの端です',
   'text.noMoreDataVerbose': 'これ以上表示するデータはありません',

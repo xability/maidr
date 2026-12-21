@@ -64,6 +64,13 @@ export const text = {
   'text.tersePoints': '점 {points}',
   'text.noPointsInCell': '이 칸에는 점이 없습니다',
 
+  // Scatter rows, columns and grid cells.
+  'text.scatterPointCount': '점 {count}개',
+  'text.inspectKey': '엔터',
+  'text.inspectPoints': '{summary}. 점을 하나씩 살펴보려면 {key} 키를 누르세요.',
+  'text.scatterPointPosition': '점 {size}개 중 {index}번째',
+  'text.pointListKeys': '{point}. 왼쪽과 오른쪽 화살표로 점 사이를 이동합니다. Escape 키를 누르면 원래 묶음으로 돌아갑니다.',
+
   // Edges of the data and of the lobby.
   'text.noMoreData': '데이터 끝',
   'text.noMoreDataVerbose': '표시할 데이터가 더 없습니다',
