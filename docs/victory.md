@@ -65,7 +65,7 @@ Unlike config-driven adapters, you do not pass `data`/`chartType` props to `<Mai
 | `VictoryBar` | Bar chart | ✅ | |
 | `VictoryLine` | Line chart | ✅ | |
 | `VictoryLine` | Step chart | ✅ | With `interpolation="step"`, `"stepBefore"` or `"stepAfter"`. |
-| `VictoryScatter` | Scatter plot | ✅ | |
+| `VictoryScatter` | Scatter plot | ✅ | Several in one chart, drawn one after another, are one layer whose points name their series. `bubbleProperty` is read as a third value. |
 | `VictoryStack` | Stacked bar chart | ✅ | Each child `<VictoryBar name="...">` becomes one series. |
 | `VictoryGroup` | Dodged bar chart | ✅ | A group of `<VictoryBar>` children. Wrapping anything else, the group is read through: each child becomes the layer it would be on its own. |
 | `VictoryHistogram` | Histogram | ✅ | The bins are the ones Victory draws, read from its own binning of the raw values. |
@@ -140,6 +140,42 @@ A chart whose positions are `Date`s (a time series on `scale={{ x: 'time' }}`) i
     />
   </VictoryChart>
 </MaidrVictory>
+```
+
+#### Several series
+
+Several `<VictoryScatter>` components in one `<VictoryChart>`, declared one after another, are read as one layer. Each point carries its series' name as its group (`zGroup`), and the names are listed in the order the components are declared (`scatterGroups.levels`). MAIDR reads the whole cloud first, each series with a sound of its own, and offers one view per series after it: Page Up and Page Down move between them.
+
+A series is named by its `name` prop, or `Series 1`, `Series 2` and so on without one. When the chart has a `<VictoryLegend>` whose `data` lists exactly its scatters, entry for entry, the legend's names are used instead and its `title` names the groups.
+
+```tsx
+<MaidrVictory id="scatter-groups" title="Temperature by Depth">
+  <VictoryChart domainPadding={24}>
+    <VictoryAxis label="Depth (m)" />
+    <VictoryAxis dependentAxis label="Temperature (°C)" />
+    <VictoryLegend title="Team" data={[{ name: 'Bay' }, { name: 'Cape' }]} />
+    <VictoryScatter name="Bay" data={[{ x: 1, y: 16 }, { x: 3, y: 14 }]} />
+    <VictoryScatter name="Cape" data={[{ x: 2, y: 13 }, { x: 4, y: 12 }]} />
+  </VictoryChart>
+</MaidrVictory>
+```
+
+The scatters stay one layer each, switched with Page Up and Page Down, where one layer could not hold them: with another data component declared between them (highlighting pairs marks with points in the order Victory draws them), with two of them under one name, with one on an axis of dates and one not, or with bubbles sized by different fields. A single `<VictoryScatter>` is a plain layer with no groups.
+
+#### Bubble chart
+
+`bubbleProperty` names the datum field the markers are sized by. It is read as each point's third value (`z`) and announced under the field's name. A datum without a number there has no third value. A fixed `size` is a style, and a `size` function returns a radius the measurement cannot be read back from, so neither adds one.
+
+```tsx
+<VictoryScatter
+  bubbleProperty="amount"
+  maxBubbleSize={20}
+  minBubbleSize={4}
+  data={[
+    { x: 1, y: 2.3, amount: 30 },
+    { x: 2, y: 3.1, amount: 12 },
+  ]}
+/>
 ```
 
 ### Stacked Bar Chart
