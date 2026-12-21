@@ -1,6 +1,7 @@
 /**
  * Read Plotly's inline formatting as text, without parsing user data as HTML.
- * Keep comparisons such as "p < 0.05" intact.
+ * Keep comparisons such as "p < 0.05" intact. Entity decoding can restore
+ * literal angle brackets. Use the result only as display text, never as HTML.
  *
  * @param value - A point label or hover value
  * @returns Plain text, empty when the value gives no label

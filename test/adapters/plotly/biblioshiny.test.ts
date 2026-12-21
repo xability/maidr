@@ -78,6 +78,12 @@ describe('Biblioshiny frequency rankings', () => {
     expect(result.map(layer => layer.type)).toEqual([TraceType.LINE, TraceType.SCATTER, TraceType.SCATTER]);
   });
 
+  it('falls back to separate layers when a value label disagrees with its dot', () => {
+    const result = layers([STEMS, DOTS, { ...LABELS, text: [8, 7] }, LOGO]);
+
+    expect(result.map(layer => layer.type)).toEqual([TraceType.LINE, TraceType.SCATTER, TraceType.SCATTER]);
+  });
+
   it('keeps country names on bars of single and multiple country publications', () => {
     const bars: PlotlyTrace = { type: 'bar', orientation: 'h', name: 'SCP', x: [8, 3], y: [2, 1] };
     const countries = { ...TERM, title: 'Country', ticktext: ['Italy', 'Korea'] };
@@ -177,6 +183,35 @@ describe('Topic and author bubbles', () => {
       { x: 0.1, y: 1, z: 45, label: 'AI & ML Contribute: 0.3' },
       { x: 0.2, y: 2, z: 19, label: 'p < 0.05' },
     ]);
+  });
+});
+
+describe('Ordinary scatter labels', () => {
+  it('keeps point names distinct from category slots in a markers+text scatter', () => {
+    const points = {
+      type: 'scatter',
+      mode: 'markers+text',
+      x: ['B', 'A', 'B'],
+      y: [3, 5, 8],
+      text: ['First', 'Second', 'Third'],
+    };
+
+    const [scatter] = layers([points], { type: 'linear' }, { type: 'category', _categories: ['A', 'B'] });
+
+    expect(scatter.type).toBe(TraceType.SCATTER);
+    expect(scatter.data).toEqual([
+      { x: 1, xLabel: 'B', y: 3, label: 'First' },
+      { x: 0, xLabel: 'A', y: 5, label: 'Second' },
+      { x: 1, xLabel: 'B', y: 8, label: 'Third' },
+    ]);
+  });
+
+  it('preserves numeric-looking labels on a mixed factor axis', () => {
+    const points = { type: 'scatter', mode: 'markers', x: [4, 6], y: [2, 1] };
+
+    const [scatter] = layers([points], { ...TERM, ticktext: ['1', 'A'] });
+
+    expect(scatter.data).toEqual([{ x: 4, y: 2, yLabel: 'A' }, { x: 6, y: 1, yLabel: '1' }]);
   });
 });
 

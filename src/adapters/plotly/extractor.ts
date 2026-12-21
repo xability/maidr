@@ -64,7 +64,7 @@ import { Orientation, PieDirection, TraceType } from '../../type/grammar';
 import { readTimesOfDay } from '../shared/timeOfDay';
 import { readDeclarationSlot, resolveFieldRef, warnUnresolvedRef, warnWrongConstruct } from '../shared/traceDeclaration';
 import { publicationCounts, readMapLayers } from './geo';
-import { markerSegments } from './markerSegments';
+import { isEmptyScatter, markerSegments } from './markerSegments';
 import { applyBubbleCounts, densityLabels, factorTicks, scatterLabel, scatterPosition } from './scatterLabels';
 import {
   barGroupSelector,
@@ -1083,10 +1083,8 @@ function buildSubplotLayers(
     const trace = group.traces[i];
     // ggplotly emits one invisible (null, null) trace for a logo. Counting
     // it as a second line creates a series with no points to navigate.
-    if (trace.type === 'scatter' && trace.showlegend === false && trace.x?.length === 1
-      && trace.y?.length === 1 && trace.x[0] == null && trace.y[0] == null) {
+    if (trace.showlegend === false && trace.x?.length === 1 && trace.y?.length === 1 && isEmptyScatter(trace))
       continue;
-    }
     // Resolved once per trace: mapping an unsupported type warns, and doing it
     // again below would log the same line twice.
     const entry: TraceEntry = {

@@ -6,6 +6,18 @@ import { generatePlotlySelectors, lineSelectors } from './selectors';
 import { plainPlotlyText } from './text';
 
 /**
+ * ggplotly can emit an empty scatter for the logo's annotation_custom().
+ * Matching stems ignores traces with no coordinates, while the general
+ * reader skips only a single hidden-legend (null, null) point.
+ *
+ * @param trace - The trace to check
+ * @returns Whether the scatter contains no coordinate on either axis
+ */
+export function isEmptyScatter(trace: PlotlyTrace): boolean {
+  return trace.type === 'scatter' && !trace.x?.some(x => x != null) && !trace.y?.some(y => y != null);
+}
+
+/**
  * The stems of a Biblioshiny frequency chart and the year ranges of Trend
  * Topics are both one ggplotly line of pairs separated by nulls. Match
  * every pair to a separate named marker before combining the traces. The
@@ -32,8 +44,7 @@ export function markerSegments(
   if (!ticks)
     return null;
 
-  // ggplotly can emit a placeholder for the logo's annotation_custom().
-  const drawn = traces.filter(t => !(t.type === 'scatter' && !t.x?.some(x => x != null) && !t.y?.some(y => y != null)));
+  const drawn = traces.filter(trace => !isEmptyScatter(trace));
   if (drawn.some(t => t.type !== 'scatter' || t.showlegend !== false || t.error_x?.visible || t.error_y?.visible))
     return null;
   const line = drawn.find(t => t.mode === 'lines');
