@@ -34,6 +34,7 @@ import { Context } from '@model/context';
 import { Figure } from '@model/plot';
 import { Orientation, TraceType } from '@type/grammar';
 import { createNavigateObserver } from '@util/navigateObserver';
+import { scatterViewCount } from '@util/scatterGroup';
 import { resolveSubplotLayout } from '@util/subplotLayout';
 
 /**
@@ -833,15 +834,146 @@ describe('convertPowerBIDataView', () => {
       expect(conversion.points.get('0')).toEqual([row(0), row(1)]);
     });
 
-    it('builds one named layer per legend value', () => {
+    it('reads a legend as one layer, each point carrying its legend value as its category', () => {
       const conversion = convert(scatterByLegend(), { chartType: 'scatter' });
-      const layers = conversion.maidr.subplots[0][0].layers;
-      expect(layers.map(l => [l.id, l.name])).toEqual([['0', 'Retail'], ['1', 'Wholesale']]);
-      expect(layers[0].data).toEqual([{ x: 1, y: 10, label: 'a' }, { x: 2, y: 20, label: 'b' }]);
-      expect(layers[1].data).toEqual([{ x: 3, y: 30, label: 'c' }, { x: 4, y: 40, label: 'd' }]);
+      const layer = onlyLayer(conversion);
+      expect(layer.id).toBe('0');
+      // No name: MAIDR names the whole cloud and each series' view itself.
+      expect(layer.name).toBeUndefined();
+      expect(layer.scatterGroups).toEqual({ label: 'Segment', levels: ['Retail', 'Wholesale'] });
+      expect(layer.axes).toEqual({ x: { label: 'Profit' }, y: { label: 'Units' } });
+      expect(layer.data).toEqual([
+        { x: 1, y: 10, label: 'a', zGroup: 'Retail' },
+        { x: 2, y: 20, label: 'b', zGroup: 'Retail' },
+        { x: 3, y: 30, label: 'c', zGroup: 'Wholesale' },
+        { x: 4, y: 40, label: 'd', zGroup: 'Wholesale' },
+      ]);
       expect(conversion.maidr.subplots[0][0].legend).toEqual(['Retail', 'Wholesale']);
-      expect(conversion.points.get('0')).toEqual([cat(0, 0), cat(1, 0)]);
-      expect(conversion.points.get('1')).toEqual([cat(2, 2), cat(3, 2)]);
+      // One index over the merged points: each still names its own series' column.
+      expect([...conversion.points.keys()]).toEqual(['0']);
+      expect(conversion.points.get('0')).toEqual([cat(0, 0), cat(1, 0), cat(2, 2), cat(3, 2)]);
+      expect(scatterViewCount(layer)).toBe(2);
+    });
+
+    it('leaves a legend value with no point out of the levels', () => {
+      const conversion = convert(
+        categorical(['a', 'b'], valueColumns([
+          { source: measure('Profit', { x: true }, 'Retail'), values: [1, null] },
+          { source: measure('Units', { y: true }, 'Retail'), values: [10, null] },
+          { source: measure('Profit', { x: true }, 'Online'), values: [null, null] },
+          { source: measure('Units', { y: true }, 'Online'), values: [null, null] },
+          { source: measure('Profit', { x: true }, 'Wholesale'), values: [null, 3] },
+          { source: measure('Units', { y: true }, 'Wholesale'), values: [null, 30] },
+        ], SEGMENT), STORE),
+        { chartType: 'scatter' },
+      );
+      expect(onlyLayer(conversion).scatterGroups).toEqual({ label: 'Segment', levels: ['Retail', 'Wholesale'] });
+      expect(conversion.points.get('0')).toEqual([cat(0, 0), cat(1, 4)]);
+    });
+
+    it('gives a scatter with no legend, or one legend value, no category', () => {
+      expect(onlyLayer(convert(scatter(), { chartType: 'scatter' })).scatterGroups).toBeUndefined();
+
+      const one = convert(
+        categorical(['a'], valueColumns([
+          { source: measure('Profit', { x: true }, 'Retail'), values: [1] },
+          { source: measure('Units', { y: true }, 'Retail'), values: [10] },
+        ], SEGMENT), STORE),
+        { chartType: 'scatter' },
+      );
+      const layer = onlyLayer(one);
+      expect(layer.name).toBe('Retail');
+      expect(layer.scatterGroups).toBeUndefined();
+      expect(layer.data).toEqual([{ x: 1, y: 10, label: 'a' }]);
+    });
+
+    it('keeps a layer per legend value when one is only a colour, which MAIDR reads as no name', () => {
+      const conversion = convert(
+        categorical(['a', 'b'], valueColumns([
+          { source: measure('Profit', { x: true }, 'Retail'), values: [1, null] },
+          { source: measure('Units', { y: true }, 'Retail'), values: [10, null] },
+          { source: measure('Profit', { x: true }, '#ff0000'), values: [null, 3] },
+          { source: measure('Units', { y: true }, '#ff0000'), values: [null, 30] },
+        ], SEGMENT), STORE),
+        { chartType: 'scatter' },
+      );
+      const layers = conversion.maidr.subplots[0][0].layers;
+      expect(layers.map(l => [l.id, l.name, l.scatterGroups])).toEqual([['0', 'Retail', undefined], ['1', '#ff0000', undefined]]);
+      expect(conversion.points.get('1')).toEqual([cat(1, 2)]);
+    });
+
+    it('keeps a layer per legend value when they read different measures', () => {
+      const conversion = convert(
+        categorical(['a', 'b'], valueColumns([
+          { source: measure('Profit', { x: true }, 'Retail'), values: [1, null] },
+          { source: measure('Units', { y: true }, 'Retail'), values: [10, null] },
+          { source: measure('Profit', { x: true }, 'Wholesale'), values: [null, 3] },
+          { source: measure('Pallets', { y: true }, 'Wholesale'), values: [null, 30] },
+        ], SEGMENT), STORE),
+        { chartType: 'scatter' },
+      );
+      const layers = conversion.maidr.subplots[0][0].layers;
+      expect(layers.map(l => [l.id, l.name, l.axes?.y, l.scatterGroups])).toEqual([
+        ['0', 'Retail', { label: 'Units' }, undefined],
+        ['1', 'Wholesale', { label: 'Pallets' }, undefined],
+      ]);
+      expect(conversion.maidr.subplots[0][0].legend).toEqual(['Retail', 'Wholesale']);
+      expect(conversion.points.get('0')).toEqual([cat(0, 0)]);
+      expect(conversion.points.get('1')).toEqual([cat(1, 2)]);
+    });
+
+    it('reads a measure bound to the size role as each point\'s z, named on the z axis', () => {
+      const conversion = convert(
+        categorical(['a', 'b', 'c'], valueColumns([
+          { source: measure('Profit', { x: true }), values: [1, 2, 3] },
+          { source: measure('Units', { y: true }), values: [10, 20, 30] },
+          { source: measure('Floor area', { size: true }), values: [50, null, 70] },
+        ]), STORE),
+        { chartType: 'scatter' },
+      );
+      const layer = onlyLayer(conversion);
+      expect(layer.axes).toEqual({ x: { label: 'Profit' }, y: { label: 'Units' }, z: { label: 'Floor area' } });
+      // A blank size is no measurement: the point keeps its place and has no z.
+      expect(layer.data).toEqual([
+        { x: 1, y: 10, z: 50, label: 'a' },
+        { x: 2, y: 20, label: 'b' },
+        { x: 3, y: 30, z: 70, label: 'c' },
+      ]);
+      expect(layer.scatterGroups).toBeUndefined();
+    });
+
+    it('reads size and legend together, and finds the size by a renamed role', () => {
+      const conversion = convert(
+        categorical(['a', 'b'], valueColumns([
+          { source: measure('Profit', { x: true }, 'Retail'), values: [1, null] },
+          { source: measure('Units', { y: true }, 'Retail'), values: [10, null] },
+          { source: measure('Floor area', { bubble: true }, 'Retail'), values: [50, null] },
+          { source: measure('Profit', { x: true }, 'Wholesale'), values: [null, 3] },
+          { source: measure('Units', { y: true }, 'Wholesale'), values: [null, 30] },
+          { source: measure('Floor area', { bubble: true }, 'Wholesale'), values: [null, 70] },
+        ], SEGMENT), STORE),
+        { chartType: 'scatter', roles: { size: 'bubble' } },
+      );
+      const layer = onlyLayer(conversion);
+      expect(layer.axes?.z).toEqual({ label: 'Floor area' });
+      expect(layer.scatterGroups).toEqual({ label: 'Segment', levels: ['Retail', 'Wholesale'] });
+      expect(layer.data).toEqual([
+        { x: 1, y: 10, z: 50, label: 'a', zGroup: 'Retail' },
+        { x: 3, y: 30, z: 70, label: 'b', zGroup: 'Wholesale' },
+      ]);
+    });
+
+    it('never takes a leftover measure for a size', () => {
+      const conversion = convert(
+        categorical(['a'], valueColumns([
+          { source: measure('Profit', { x: true }), values: [1] },
+          { source: measure('Units', { y: true }), values: [10] },
+          { source: measure('Margin', { tooltips: true }), values: [0.2] },
+        ]), STORE),
+        { chartType: 'scatter' },
+      );
+      expect(onlyLayer(conversion).axes?.z).toBeUndefined();
+      expect(onlyLayer(conversion).data).toEqual([{ x: 1, y: 10, label: 'a' }]);
     });
 
     it('needs two measures', () => {
@@ -1171,28 +1303,45 @@ describe('the ref index agrees with what MAIDR announces', () => {
       .toEqual(['b', 'd']);
   });
 
-  it('scatter with a legend: each layer resolves against its own points', () => {
+  it('scatter with a legend: every view reports indices into the one merged layer', () => {
     const dataView = scatterByLegend();
     const conversion = convert(dataView, { chartType: 'scatter' });
     const { context, steps } = mount(conversion);
-    context.moveOnce('FORWARD');
-    context.moveOnce('FORWARD');
-    context.stepTrace('UPWARD');
-    context.moveOnce('FORWARD');
+    // The whole cloud, then each series' view in turn. A view opens where the
+    // reader was, so each is swept back and forth to reach all of it.
+    const views: Step[][] = [];
+    for (let view = 0; view < 3; view++) {
+      const from = steps.length;
+      if (view > 0) {
+        context.stepTrace('UPWARD');
+      }
+      for (const direction of ['BACKWARD', 'FORWARD'] as const) {
+        for (let i = 0; i < 4; i++) {
+          context.moveOnce(direction);
+        }
+      }
+      views.push(steps.slice(from));
+    }
 
-    const byLayer = new Map<string, Step[]>();
-    steps.forEach(step => byLayer.set(step.info.layerId, [...(byLayer.get(step.info.layerId) ?? []), step]));
-    expect([...byLayer.keys()].sort()).toEqual(['0', '1']);
+    // The views are one layer to a visual: the same id, the same points.
+    expect(new Set(steps.map(step => step.info.layerId))).toEqual(new Set(['0']));
 
     const profit = (ref: PowerBIDataPointRef): PowerBIPrimitiveValue =>
       ref.kind === 'categorical' ? dataView.categorical?.values?.[ref.valueColumnIndex ?? -1].values[ref.categoryIndex ?? -1] : null;
-    for (const { text, refs } of steps.filter(s => s.text.main.label === 'Profit')) {
+    const moves = steps.filter(s => s.text.main.label === 'Profit');
+    expect(moves.length).toBeGreaterThanOrEqual(6);
+    for (const { text, refs } of moves) {
       expect(refs).toHaveLength(1);
       expect(profit(refs[0])).toBe(text.main.value);
     }
-    // Every Wholesale step names a Wholesale column.
-    for (const { refs } of byLayer.get('1') ?? []) {
-      refs.forEach(ref => expect(ref.kind === 'categorical' && ref.valueColumnIndex).toBe(2));
-    }
+    const columns = (view: Step[]): number[] => [...new Set(view.flatMap(step =>
+      step.refs.map(ref => ref.kind === 'categorical' ? ref.valueColumnIndex ?? -1 : -1)))].sort();
+    expect(columns(views[0])).toEqual([0, 2]);
+    // A series' view names only that series' columns.
+    expect(columns(views[1])).toEqual([0]);
+    expect(columns(views[2])).toEqual([2]);
+    const indices = (view: Step[]): number[] => [...new Set(view.flatMap(step => step.info.pointIndices ?? []))].sort();
+    expect(indices(views[1])).toEqual([0, 1]);
+    expect(indices(views[2])).toEqual([2, 3]);
   });
 });

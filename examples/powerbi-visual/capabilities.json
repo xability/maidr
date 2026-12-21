@@ -4,12 +4,13 @@
     { "name": "series", "displayName": "Legend", "kind": "Grouping" },
     { "name": "measure", "displayName": "Values", "kind": "Measure" },
     { "name": "x", "displayName": "X Axis (scatter)", "kind": "Measure" },
-    { "name": "y", "displayName": "Y Axis (scatter)", "kind": "Measure" }
+    { "name": "y", "displayName": "Y Axis (scatter)", "kind": "Measure" },
+    { "name": "size", "displayName": "Size (scatter)", "kind": "Measure" }
   ],
   "dataViewMappings": [
     {
       "conditions": [
-        { "category": { "max": 1 }, "series": { "max": 1 }, "x": { "max": 1 }, "y": { "max": 1 } }
+        { "category": { "max": 1 }, "series": { "max": 1 }, "x": { "max": 1 }, "y": { "max": 1 }, "size": { "max": 1 } }
       ],
       "categorical": {
         "categories": {
@@ -22,7 +23,8 @@
             "select": [
               { "for": { "in": "measure" } },
               { "for": { "in": "x" } },
-              { "for": { "in": "y" } }
+              { "for": { "in": "y" } },
+              { "for": { "in": "size" } }
             ],
             "dataReductionAlgorithm": { "top": { "count": 60 } }
           }

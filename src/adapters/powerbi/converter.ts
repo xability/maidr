@@ -57,6 +57,7 @@ const DEFAULT_ROLES: Required<PowerBIRoleNames> = {
   measure: 'measure',
   x: 'x',
   y: 'y',
+  size: 'size',
 };
 
 /**
@@ -787,20 +788,70 @@ function buildPie(frame: Frame, lines: readonly Line[], options: PowerBIAdapterO
   };
 }
 
+/** One series of a scatter: its points, and where each came from. */
+interface Cloud {
+  readonly name: string | null;
+  readonly x: FrameColumn;
+  readonly y: FrameColumn;
+  readonly size: FrameColumn | undefined;
+  readonly data: ScatterPoint[];
+  readonly refs: (PowerBIDataPointRef | null)[];
+}
+
 /**
- * Build one scatter layer per series.
+ * A legend value that is a rendered colour rather than a name. MAIDR reads a
+ * scatter's categories from legend text and takes these for paint.
+ */
+const RENDERED_COLOR = /^(?:#[0-9a-f]{3,4}|#[0-9a-f]{6}|#[0-9a-f]{8}|(?:rgba?|hsla?)\(.*\))$/i;
+
+/**
+ * Whether the series of a scatter can share one layer, each point carrying
+ * its series as its category.
+ *
+ * Only when the names tell the series apart and every series reads the same
+ * fields: a layer has one label per axis, and one scale for `z`. A legend
+ * field's values are distinct, but two can read alike once they are text
+ * (`1` and `'1'`), and nothing makes a visual bind the same measures in
+ * every group. Those views keep a layer per series.
+ */
+function cloudsAreCategories(clouds: readonly Cloud[]): boolean {
+  const names = clouds.map(cloud => cloud.name?.trim() ?? '');
+  const fields = (cloud: Cloud): string =>
+    JSON.stringify([cloud.x.source.displayName, cloud.y.source.displayName, cloud.size?.source.displayName ?? null]);
+  return clouds.length > 1
+    && new Set(names).size === names.length
+    && names.every(name => name !== '' && !RENDERED_COLOR.test(name))
+    && new Set(clouds.map(fields)).size === 1;
+}
+
+/**
+ * Build a scatter's layer, or one per series when they cannot share one.
  *
  * The x and y measures are found by role, falling back to the first two
  * measure columns. A point missing either coordinate is dropped: there is no
  * position to place it at. The category, when bound, is what the point *is*
  * (Power BI's Details well) and becomes its `label`.
+ *
+ * A measure bound to the size role is each point's `z`, a third measured
+ * quantity. It is found by role only: any other measure left over is as
+ * likely a tooltip as a size. A point with no size keeps its place and has
+ * no `z`.
+ *
+ * With a series (legend) field, the series are one layer: each point's
+ * `zGroup` is its series, and MAIDR offers the whole cloud and a view per
+ * series from it. The points are laid out series by series, and
+ * {@link PowerBIConversion.points} follows the same order, so an index names
+ * the same data point whichever view reports it. Series that cannot be told
+ * apart by name, or that read different fields, stay a layer each
+ * ({@link cloudsAreCategories}).
  */
 function buildScatter(frame: Frame, options: PowerBIAdapterOptions, roles: Required<PowerBIRoleNames>): BuiltLayer[] {
-  const built: BuiltLayer[] = [];
+  const clouds: Cloud[] = [];
   for (const series of frame.series) {
     const xColumn = series.columns.find(c => hasRole(c.source, roles.x));
     const yColumn = series.columns.find(c => hasRole(c.source, roles.y));
-    const rest = series.columns.filter(c => c !== xColumn && c !== yColumn);
+    const size = series.columns.find(c => c !== xColumn && c !== yColumn && hasRole(c.source, roles.size));
+    const rest = series.columns.filter(c => c !== xColumn && c !== yColumn && c !== size);
     const x = xColumn ?? rest.shift();
     const y = yColumn ?? rest.shift();
     if (x === undefined || y === undefined) {
@@ -817,27 +868,50 @@ function buildScatter(frame: Frame, options: PowerBIAdapterOptions, roles: Requi
         continue;
       }
       const point: ScatterPoint = { x: px, y: py };
+      const pz = size === undefined ? null : toFiniteNumber(size.values[i]);
+      if (pz !== null) {
+        point.z = pz;
+      }
       if (frame.category !== null) {
         point.label = String(frame.keys[i]);
       }
       data.push(point);
       refs.push(x.refs[i] ?? y.refs[i]);
     }
-    if (data.length === 0) {
-      continue;
+    if (data.length > 0) {
+      clouds.push({ name: series.name, x, y, size, data, refs });
     }
-    const layer: MaidrLayer = {
-      id: String(built.length),
-      type: TraceType.SCATTER,
-      axes: buildAxes(x.source.displayName, y.source.displayName, undefined, options),
-      data,
-    };
-    if (series.name !== null) {
-      layer.name = series.name;
-    }
-    built.push({ layer, points: refs });
   }
-  return built;
+
+  const axesOf = (cloud: Cloud): MaidrLayer['axes'] =>
+    buildAxes(cloud.x.source.displayName, cloud.y.source.displayName, cloud.size?.source.displayName, options);
+
+  if (cloudsAreCategories(clouds)) {
+    const levels = clouds.map(cloud => cloud.name?.trim() ?? '');
+    const label = frame.seriesField?.displayName;
+    const layer: MaidrLayer = {
+      id: '0',
+      type: TraceType.SCATTER,
+      axes: axesOf(clouds[0]),
+      // The series in the order the legend draws them, named by its field.
+      scatterGroups: { ...(label ? { label } : {}), levels },
+      data: clouds.flatMap((cloud, at) => cloud.data.map(point => ({ ...point, zGroup: levels[at] }))),
+    };
+    return [{ layer, points: clouds.flatMap(cloud => cloud.refs), legend: levels }];
+  }
+
+  return clouds.map((cloud, at) => {
+    const layer: MaidrLayer = {
+      id: String(at),
+      type: TraceType.SCATTER,
+      axes: axesOf(cloud),
+      data: cloud.data,
+    };
+    if (cloud.name !== null) {
+      layer.name = cloud.name;
+    }
+    return { layer, points: cloud.refs };
+  });
 }
 
 let figureCounter = 0;
