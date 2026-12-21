@@ -525,6 +525,54 @@ export function numberAxisFor(children: ReactNode, horizontal: boolean): boolean
   return found && (type ?? (horizontal ? 'number' : 'category')) === 'number';
 }
 
+/**
+ * The third quantity a bubble chart sizes its symbols by: the `dataKey` of
+ * its `<ZAxis>`, and the `name` the axis gives it.
+ *
+ * `<ZAxis dataKey="population" range={[40, 400]} name="Population" />` is the
+ * only place a Recharts scatter says what its symbol sizes measure, and it
+ * lives in the chart subtree.
+ *
+ * Only an axis whose `range` spans two different sizes is read. Recharts
+ * gives a `<ZAxis>` the range `[64, 64]` unless told otherwise, which draws
+ * every symbol the same size: a key on such an axis feeds the tooltip and
+ * sizes nothing, and a constant size is a style rather than a measurement.
+ *
+ * Depth-first for the same reason the other walks are, and the first
+ * `<ZAxis>` decides, as the first axis does for them.
+ *
+ * @param children - The chart subtree this component was given
+ * @returns The key and its name, or `undefined` when no axis sizes the symbols
+ */
+export function zAxisFor(children: ReactNode): { zKey: string; zLabel?: string } | undefined {
+  let found: { zKey: string; zLabel?: string } | undefined;
+  let seen = false;
+
+  const walk = (nodes: ReactNode): void => {
+    Children.forEach(nodes, (child) => {
+      if (seen || !isValidElement(child))
+        return;
+      const props = child.props as { dataKey?: unknown; range?: unknown; name?: unknown; children?: ReactNode };
+      if (displayNameOf(child.type) === 'ZAxis') {
+        seen = true;
+        const { dataKey, range, name } = props;
+        const sized = Array.isArray(range) && range.length === 2 && range[0] !== range[1];
+        if (typeof dataKey === 'string' && sized) {
+          found = {
+            zKey: dataKey,
+            ...(typeof name === 'string' && name.trim() !== '' ? { zLabel: name } : {}),
+          };
+        }
+        return;
+      }
+      walk(props.children);
+    });
+  };
+
+  walk(children);
+  return found;
+}
+
 /** A Recharts axis's `tickFormatter`: given a tick's value and its place, it returns what the axis prints. */
 export type RechartsTickFormatter = (value: unknown, index: number) => unknown;
 

@@ -60,7 +60,7 @@ import type {
   WaterfallKind,
   WaterfallPoint,
 } from '@type/grammar';
-import type { RechartsAdapterConfig, RechartsChartType, RechartsLayerConfig, RechartsRidgelineArea, RechartsSubplotConfig, RidgelineCurveConfig } from './types';
+import type { RechartsAdapterConfig, RechartsChartType, RechartsLayerConfig, RechartsRidgelineArea, RechartsSubplotConfig, RidgelineCurveConfig, ScatterSeriesConfig } from './types';
 import { toCategoryShares } from '@adapters/shared/normalize';
 import { clockFromCounterclockwiseOf3, pieGeometry } from '@adapters/shared/pieGeometry';
 import { cssEscape } from '@adapters/shared/selectorUtil';
@@ -236,6 +236,7 @@ function buildPanelSubplot(
     ridgelineConfig: config.ridgelineConfig,
     hexbinConfig: config.hexbinConfig,
     boxenConfig: config.boxenConfig,
+    scatterConfig: config.scatterConfig,
     selectorOverride: panel.selectorOverride,
   };
 
@@ -751,7 +752,7 @@ function buildSimpleLayers(config: RechartsAdapterConfig, panelScope?: string): 
   const maidrType = toLayerTraceType(chartType, hasMultipleSeries);
 
   // Simple single-series or multiple separate layers
-  return yKeys.map((yKey, index) => {
+  const perSeries = yKeys.map((yKey, index) => {
     const seriesIndex = hasMultipleSeries ? index : undefined;
     const selector = selectorOverride ?? getRechartsSelector(chartType, seriesIndex, config.id, panelScope);
     const layerData = convertData(chartType, data, xKey, yKey, config);
@@ -791,8 +792,15 @@ function buildSimpleLayers(config: RechartsAdapterConfig, panelScope?: string): 
       data: turned
         ? [...oriented].reverse()
         : (turnedLine ? reversedLineSeries(oriented as LinePoint[][]) : oriented),
+      ...(chartType === 'scatter'
+        ? scatterExtras(layerData as ScatterPoint[], barAxes(xLabel, yLabel, false), config.scatterConfig)
+        : {}),
     } as MaidrLayer;
   });
+  // A scatter of several series is one cloud whose points name their series.
+  return chartType === 'scatter'
+    ? joinScatterSeries(perSeries, yKeys.map((yKey, index) => fillKeys?.[index] ?? yKey), config, panelScope)
+    : perSeries;
 }
 
 /**
@@ -2091,6 +2099,11 @@ function buildComposedLayers(config: RechartsAdapterConfig, panelScope?: string)
       data: turned
         ? [...oriented].reverse()
         : (turnedLine ? reversedLineSeries(oriented as LinePoint[][]) : oriented),
+      // A composed chart's scatter layers stay one layer each: they are drawn
+      // among bars and lines, and each is named by its own `name`.
+      ...(chartType === 'scatter'
+        ? scatterExtras(layerData as ScatterPoint[], barAxes(xLabel, yLabel, false), config.scatterConfig)
+        : {}),
     } as MaidrLayer;
   });
 }
@@ -2141,7 +2154,7 @@ function convertData(
     case 'percentile_band':
       return convertToPercentileBandPoints(data, xKey, yKey, config.percentileBandConfig);
     case 'scatter':
-      return convertToScatterPoints(data, xKey, yKey);
+      return convertToScatterPoints(data, xKey, yKey, config.scatterConfig);
     // Both are scatters read through a threshold, and differ only in what the
     // x axis means — effect size against genomic position.
     case 'volcano':
@@ -2261,11 +2274,113 @@ function convertToScatterPoints(
   data: Record<string, unknown>[],
   xKey: string,
   yKey: string,
+  scatterConfig?: ScatterSeriesConfig,
 ): ScatterPoint[] {
-  return data.map(item => ({
-    x: toNumber(item[xKey]),
-    y: toNumber(item[yKey]),
-  }));
+  const { zKey, groupKey } = scatterConfig ?? {};
+  return data.map((item) => {
+    // A measurement that is missing or not a number leaves the key out: the
+    // point is still read, without a third value. Zero would be a reading.
+    const z = zKey === undefined ? undefined : item[zKey];
+    const group = groupKey === undefined ? undefined : toText(item[groupKey]);
+    return {
+      x: toNumber(item[xKey]),
+      y: toNumber(item[yKey]),
+      ...(typeof z === 'number' && Number.isFinite(z) ? { z } : {}),
+      ...(group === undefined || group.trim() === '' ? {} : { zGroup: group }),
+    };
+  });
+}
+
+/**
+ * What a scatter layer carries beyond its points: the name of the third
+ * quantity they measure, and the legend its groups are listed in.
+ *
+ * Both are emitted only where a point has one. `zKey` naming a field no row
+ * holds a number under draws nothing to announce, and neither does a
+ * `groupKey` no row answers.
+ *
+ * @param points - The layer's points, as {@link convertToScatterPoints} gave them
+ * @param axes - The layer's x and y axes
+ * @param scatterConfig - The chart's scatter config, if any
+ * @param levels - The groups in legend order, when the caller knows it;
+ *                 otherwise the order the rows first name them in
+ * @returns `axes` with the z axis added, and `scatterGroups`, each when it applies
+ */
+function scatterExtras(
+  points: ScatterPoint[],
+  axes: MaidrLayer['axes'],
+  scatterConfig: ScatterSeriesConfig | undefined,
+  levels?: string[],
+): Pick<MaidrLayer, 'axes' | 'scatterGroups'> {
+  const zLabel = scatterConfig?.zLabel ?? scatterConfig?.zKey;
+  const measured = zLabel !== undefined && points.some(point => point.z !== undefined);
+  const named = levels ?? [...new Set(points.flatMap(point => (point.zGroup === undefined ? [] : [point.zGroup])))];
+  return {
+    axes: measured ? { ...axes, z: { label: zLabel } } : axes,
+    ...(named.length > 0
+      ? {
+          scatterGroups: {
+            ...(scatterConfig?.groupLabel ? { label: scatterConfig.groupLabel } : {}),
+            levels: named,
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * Whether a value is one a `<Scatter>` draws a symbol at: a finite number,
+ * or a string that reads as one.
+ */
+function isPlotted(value: unknown): boolean {
+  return (typeof value === 'number' && Number.isFinite(value))
+    || (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)));
+}
+
+/**
+ * Joins the layers of a scatter chart of several series into one cloud: every
+ * series' points, each carrying its series' name as its group, so the reader
+ * gets the whole chart first and a view per series after it.
+ *
+ * Recharts draws each `<Scatter>` as a group of its own, the groups in the
+ * order the elements are declared and each one's symbols in row order. The
+ * points are listed the same way, series by series in the order of `yKeys`,
+ * so the selector that names every symbol of the chart names the n-th
+ * point's as its n-th match. That holds only where every series draws every
+ * row, so a chart with a value missing under any series is read and not
+ * outlined, as every scatter of several series was before they were joined.
+ *
+ * Two series under one name would be read as one group, so such a chart
+ * keeps its layers.
+ *
+ * @param layers - One layer per series, in the order of `yKeys`
+ * @param names - Each series' legend name
+ * @param config - The chart's (or one panel's) config
+ * @param panelScope - The panel's scope, in subplot mode
+ * @returns The one layer, or `layers` unchanged where they cannot be joined
+ */
+function joinScatterSeries(
+  layers: MaidrLayer[],
+  names: string[],
+  config: RechartsAdapterConfig,
+  panelScope: string | undefined,
+): MaidrLayer[] {
+  if (layers.length < 2 || new Set(names).size !== names.length || names.some(name => name.trim() === ''))
+    return layers;
+  const { data = [], yKeys = [], selectorOverride, scatterConfig } = config;
+  const points = layers.flatMap((layer, series) =>
+    (layer.data as ScatterPoint[]).map(point => ({ ...point, zGroup: names[series] })));
+  const everyRowDrawn = data.every(row => yKeys.every(yKey => isPlotted(row?.[yKey])));
+  const selector = everyRowDrawn
+    ? selectorOverride ?? getRechartsSelector('scatter', undefined, config.id, panelScope)
+    : undefined;
+  const { name: _name, selectors: _selectors, scatterGroups: _groups, ...first } = layers[0];
+  return [{
+    ...first,
+    ...(selector ? { selectors: selector } : {}),
+    ...scatterExtras(points, first.axes, scatterConfig, names),
+    data: points,
+  }];
 }
 
 /**

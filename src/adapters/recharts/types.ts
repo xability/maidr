@@ -227,6 +227,38 @@ export interface FlowLinkConfig {
 }
 
 /**
+ * What a scatter chart shows beyond x and y: a measured third quantity, and
+ * the group each point belongs to. Optional when `chartType` is `'scatter'`.
+ *
+ * Both are read from the rows, never from what is drawn: a symbol's area or
+ * colour does not give back the number or the name that produced it.
+ */
+export interface ScatterSeriesConfig {
+  /**
+   * Key holding each point's third value, the `<ZAxis dataKey>` of a bubble
+   * chart. A row with no number under it is read without one.
+   *
+   * `<MaidrRecharts>` reads it off a `<ZAxis>` whose `range` sizes the
+   * symbols; with the hook, name it here.
+   */
+  zKey?: string;
+  /** What the third value measures, the `<ZAxis name>`. Defaults to `zKey`. */
+  zLabel?: string;
+  /**
+   * Key holding the name of the group a row belongs to, for a chart drawn as
+   * one `<Scatter>` per group over rows of its own. Each point carries it,
+   * and MAIDR reads the whole cloud and then one view per group.
+   *
+   * List the rows group by group, in the order the `<Scatter>` elements are
+   * declared: highlighting pairs symbols with points by index. A chart of
+   * several `yKeys` names its series by those instead, and this is not read.
+   */
+  groupKey?: string;
+  /** What the groups are, as a legend's title would say: "Team", "Species". */
+  groupLabel?: string;
+}
+
+/**
  * Configuration for volcano and Manhattan plots.
  * Optional when `chartType` is `'volcano'` or `'manhattan'`.
  *
@@ -1484,6 +1516,12 @@ export interface RechartsAdapterConfig {
    * Used when `chartType` is `'volcano'` or `'manhattan'`.
    */
   volcanoConfig?: VolcanoPointConfig;
+
+  /**
+   * The third value and the groups of a scatter chart.
+   * Used when `chartType` is `'scatter'`.
+   */
+  scatterConfig?: ScatterSeriesConfig;
 
   /**
    * Interval configuration.
