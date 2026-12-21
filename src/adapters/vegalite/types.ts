@@ -249,6 +249,11 @@ export interface VegaLiteEncoding {
    */
   shape?: VegaLiteChannelDef;
   /**
+   * A point's area. Bound to a quantitative field it draws a bubble chart,
+   * and the field's value is the third measurement each point is read with.
+   */
+  size?: VegaLiteChannelDef;
+  /**
    * Grouping without a visual channel: it splits one mark into several
    * without colouring or otherwise marking them apart. Vega-Lite's ranged
    * dot plot uses it to draw one connector per category.
