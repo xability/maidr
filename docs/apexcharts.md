@@ -135,8 +135,8 @@ const binding = bindApexCharts(chart, { title: 'Monthly Coffee Sales' });
 | Stacked Bar | `type: 'bar'` + `chart.stacked: true`; with several `series[i].group` values, one layer per group | `stacked_bar` | [apexcharts-stacked.html](examples/apexcharts-stacked.html) |
 | 100% Stacked Bar | `type: 'bar'` + `chart.stacked: true` + `chart.stackType: '100%'` | `stacked_normalized_bar` | [apexcharts-normalized.html](examples/apexcharts-normalized.html) |
 | Mixed (Column + Line) | a `type` on each series, e.g. `'column'` and `'line'` | one layer per group, in one subplot | [apexcharts-mixed.html](examples/apexcharts-mixed.html) |
-| Scatter | `type: 'scatter'` | `point`, one layer per series | [apexcharts-scatter.html](examples/apexcharts-scatter.html) |
-| Bubble | `type: 'bubble'` | `point`, one layer per series (the size is not announced) | [apexcharts-bubble.html](examples/apexcharts-bubble.html) |
+| Scatter | `type: 'scatter'` | `point`, one layer with a view per series | [apexcharts-scatter.html](examples/apexcharts-scatter.html) |
+| Bubble | `type: 'bubble'` | `point`, one layer with a view per series; the size is the third value | [apexcharts-bubble.html](examples/apexcharts-bubble.html) |
 | Pie / Donut | `type: 'pie'` or `type: 'donut'` | `pie` | [apexcharts-pie.html](examples/apexcharts-pie.html), [apexcharts-donut.html](examples/apexcharts-donut.html) |
 | Heatmap | `type: 'heatmap'` | `heat` | [apexcharts-heatmap.html](examples/apexcharts-heatmap.html) |
 | Candlestick | `type: 'candlestick'` | `candlestick` | [apexcharts-candlestick.html](examples/apexcharts-candlestick.html) |
@@ -510,7 +510,9 @@ maidrApexCharts.bindApexCharts(chart);
 
 #### Scatter Plot
 
-Each scatter series becomes its own point layer; Page Up / Page Down moves between them.
+The series of a scatter chart are read as one point layer: each point carries its series' name as its category, and the layer lists the names in legend order. MAIDR reads the whole cloud first, each series on an instrument of its own, and Page Up / Page Down move to a view of one series at a time. A chart with one series has no categories and is one plain layer named after it.
+
+Series stay a layer each where they cannot be told apart or are not one cloud: two series with the same name, series drawn against different y axes, and a `scatter` series beside `bubble` ones. A series hidden through the legend is left out, and the layer is rebuilt when it is shown again.
 
 ```js
 const chart = new ApexCharts(document.querySelector('#chart'), {
@@ -528,6 +530,8 @@ maidrApexCharts.bindApexCharts(chart);
 ```
 
 #### Bubble Chart
+
+A bubble's third value is read as a measured quantity (`z`) and announced with the point, under the title the chart's tooltip gives it: `tooltip.z.title`, which is `Size` unless the chart sets another, or the `axes.z` passed to the adapter. It is read from the data, not from the radius drawn. Several bubble series are one layer with a view per series, as a scatter's are.
 
 ```js
 const chart = new ApexCharts(document.querySelector('#chart'), {
@@ -824,7 +828,6 @@ maidrApexCharts.bindApexCharts(chart, {
 - **Mixed point formats in one chart are dropped by ApexCharts.** A chart whose series mix the array and object point forms has one of them left out by ApexCharts itself; MAIDR reads what was drawn.
 - **Unsupported types** — anything not in the [table](#supported-chart-types), a `rangeArea` no fan chart names included — are skipped with a console warning.
 - **Charts drawn on a canvas are read but not highlighted.** ApexCharts' optional canvas renderer (`chart.renderer: 'canvas'`, or `'auto'` above its threshold) draws no SVG element per point, so there is nothing for MAIDR to outline.
-- **A bubble's size is not announced.** A bubble chart is read as a scatter plot of its x and y values.
 
 ## Keyboard Controls
 

@@ -40,6 +40,7 @@ import type {
 import type { PercentileBandPlan, ResolvedBandEdges } from '../shared/percentileBandOption';
 import type { ApexChartsAdapterOptions, ApexChartsInstance } from './types';
 import { Orientation, TraceType } from '../../type/grammar';
+import { legendText } from '../../util/scatterGroup';
 import {
   percentileBandPoints,
   readPercentileBandOptions,
@@ -582,8 +583,11 @@ function cartesianLayers(ctx: Context): MaidrLayer[] {
         break;
       case 'scatter':
       case 'bubble':
+        // Series of one kind on one y axis are one cloud coloured by series,
+        // so they are planned together; `scatterLayers` keeps them apart
+        // again where they cannot be read as one.
         if (!outliers?.series.includes(i)) {
-          add(`scatter:${i}`, 'scatter', i);
+          add(`scatter:${type}:${chart.w.globals.seriesYAxisReverseMap?.[i] ?? 0}`, 'scatter', i);
         }
         break;
       case 'candlestick':
@@ -787,7 +791,7 @@ function bucketLayers(ctx: Context, bucket: Bucket, outliers?: Map<number, BoxOu
     case 'area':
       return compact([areaLayer(ctx, bucket.indices)]);
     case 'scatter':
-      return compact([scatterLayer(ctx, first)]);
+      return scatterLayers(ctx, bucket.indices);
     case 'candlestick':
       return compact([candlestickLayer(ctx, first)]);
     case 'box':
@@ -1117,17 +1121,32 @@ function areaLayer(ctx: Context, indices: number[]): MaidrLayer | null {
 }
 
 /**
- * Builds a scatter layer for one scatter or bubble series.
+ * One point of a scatter or bubble series, with the data index ApexCharts
+ * stamps on its marker.
+ */
+interface ScatterRow {
+  /** The point's index in the series, the marker's `j`. */
+  j: number;
+  point: ScatterPoint;
+}
+
+/**
+ * The points of one scatter or bubble series that ApexCharts drew.
+ *
+ * A bubble's third value is kept as `z`: it is the measurement the chart
+ * sized the bubble from, read from the data and never from the radius drawn.
+ * A bubble with none, or one that is not a number, simply carries no third
+ * quantity.
  *
  * @param ctx - The conversion context
  * @param i   - The series' index
- * @returns The layer, or null when the series has no points
+ * @returns The points, in data order
  */
-function scatterLayer(ctx: Context, i: number): MaidrLayer | null {
+function scatterRows(ctx: Context, i: number): ScatterRow[] {
   const { chart } = ctx;
-  const selector = markerSelector(ctx.root, i);
-  const drawn = drawnIndices(ctx, selector);
-  const data: ScatterPoint[] = [];
+  const drawn = drawnIndices(ctx, markerSelector(ctx.root, i));
+  const sizes = seriesType(chart, i) === 'bubble' ? chart.w.globals.seriesZ?.[i] : undefined;
+  const rows: ScatterRow[] = [];
   seriesValues(chart, i).forEach((raw, j) => {
     const y = toNumber(raw);
     // A point ApexCharts drew no marker for is not in the chart: a null, or
@@ -1140,21 +1159,157 @@ function scatterLayer(ctx: Context, i: number): MaidrLayer | null {
       return;
     }
     const x = xOrSlot(chart, i, j);
+    const z = toNumber(sizes?.[j]);
     // A category axis gives a name; the point keeps its slot as the number
     // and the name alongside it.
-    data.push(typeof x === 'number' ? { x, y } : { x: j, y, xLabel: x });
+    rows.push({
+      j,
+      point: {
+        ...(typeof x === 'number' ? { x, y } : { x: j, y, xLabel: x }),
+        ...(z !== null ? { z } : {}),
+      },
+    });
   });
+  return rows;
+}
+
+/**
+ * The axes of a scatter or bubble layer: the two the chart draws, and a `z`
+ * naming the bubbles' size where the points carry one.
+ *
+ * ApexCharts has no z axis to title. What it calls the third value is the
+ * title its tooltip prints before it, `tooltip.z.title`, which is `Size: `
+ * unless the chart says otherwise; the caller's own `axes.z` wins over it.
+ *
+ * @param ctx     - The conversion context
+ * @param indices - The layer's series
+ * @param data    - The layer's points
+ * @returns The axes
+ */
+function scatterAxes(ctx: Context, indices: number[], data: ScatterPoint[]): MaidrLayer['axes'] {
+  const sized = data.some(point => typeof point.z === 'number');
+  const said = textOf(ctx.chart.w.config.tooltip?.z?.title)?.replace(/\s*:\s*$/, '').trim();
+  const z = ctx.labels.z ?? (said === '' ? undefined : said);
+  return {
+    x: positionalXAxis(ctx, [data]),
+    y: axis(yLabelOf(ctx, indices)),
+    ...(sized && z !== undefined ? { z: axis(z) } : {}),
+  };
+}
+
+/**
+ * Builds a scatter layer for one scatter or bubble series.
+ *
+ * @param ctx - The conversion context
+ * @param i   - The series' index
+ * @returns The layer, or null when the series has no points
+ */
+function scatterLayer(ctx: Context, i: number): MaidrLayer | null {
+  const data = scatterRows(ctx, i).map(row => row.point);
   if (data.length === 0) {
     return null;
   }
   return {
     id: nextLayerId(ctx),
     type: TraceType.SCATTER,
-    name: seriesName(chart, i),
-    axes: { x: positionalXAxis(ctx, [data]), y: axis(yLabelOf(ctx, [i])) },
-    selectors: selector,
+    name: seriesName(ctx.chart, i),
+    axes: scatterAxes(ctx, [i], data),
+    selectors: markerSelector(ctx.root, i),
     data,
   };
+}
+
+/**
+ * Builds the layers of the scatter or bubble series drawn against one y axis.
+ *
+ * Several of them are the usual scatter with a legend: one set of
+ * observations, a series per category. MAIDR reads that as one layer whose
+ * points name their category in `zGroup` -- the legend's text, never the
+ * colour it stands for -- and gives the reader the whole cloud first and
+ * then a view of each category. A layer per series never let the whole be
+ * heard at all.
+ *
+ * They stay a layer per series where one layer could not be trusted: where
+ * two series share a name or a name is only a colour, so the categories could
+ * not be told apart, and where the markers drawn are not the points read (see
+ * {@link groupedScatterRows}).
+ *
+ * @param ctx     - The conversion context
+ * @param indices - The series, in config order
+ * @returns The layers
+ */
+function scatterLayers(ctx: Context, indices: number[]): MaidrLayer[] {
+  const { chart } = ctx;
+  const rows = new Map(indices.map(i => [i, scatterRows(ctx, i)]));
+  // A series with no drawn point has no legend category to offer.
+  const drawn = indices.filter(i => (rows.get(i) ?? []).length > 0);
+  const names = drawn.map(i => legendText(seriesName(chart, i)));
+  const distinct = new Set(names).size === names.length && !names.includes(undefined);
+  const ordered = drawn.length > 1 && distinct ? groupedScatterRows(ctx, drawn, rows) : null;
+  if (ordered === null) {
+    return compact(indices.map(i => scatterLayer(ctx, i)));
+  }
+
+  const data = ordered.map(({ i, point }) => ({ ...point, zGroup: seriesName(chart, i) }));
+  return [{
+    id: nextLayerId(ctx),
+    type: TraceType.SCATTER,
+    axes: scatterAxes(ctx, drawn, data),
+    selectors: drawn.map(i => markerSelector(ctx.root, i)).join(', '),
+    // The legend's own order, which is series order. ApexCharts' legend has
+    // no title, so the categories are not given a name of their own.
+    scatterGroups: { levels: drawn.map(i => seriesName(chart, i)) },
+    data,
+  }];
+}
+
+/**
+ * The points of several series in the order their markers are drawn, or null
+ * when the markers cannot be paired with the points.
+ *
+ * `ScatterTrace` pairs the n-th element its one selector matches with the
+ * n-th point, and a selector spanning several series matches in document
+ * order -- which, as `selectors.ts` records, ApexCharts does not promise is
+ * series order. So once the chart is drawn each marker is asked which series
+ * and which point it is, by the `data:realIndex` of its group and its own
+ * `j`, and the points are listed as the markers come. A marker that answers
+ * to no point read, or a point with no marker, means the two lists differ,
+ * and pairing them would outline the wrong marker; the caller then keeps a
+ * layer per series, each paired within its own group.
+ *
+ * A chart that is not drawn yet has no markers to ask and is read in series
+ * order, the order ApexCharts 7 draws scatter and bubble series in.
+ *
+ * @param ctx     - The conversion context
+ * @param indices - The series to read as one layer
+ * @param rows    - Each series' points
+ * @returns The points with their series, in marker order, or null
+ */
+function groupedScatterRows(
+  ctx: Context,
+  indices: number[],
+  rows: Map<number, ScatterRow[]>,
+): { i: number; point: ScatterPoint }[] | null {
+  const inSeriesOrder = indices.flatMap(i => (rows.get(i) ?? []).map(({ point }) => ({ i, point })));
+  if (!ctx.wrap) {
+    return inSeriesOrder;
+  }
+  const points = new Map(indices.flatMap(i =>
+    (rows.get(i) ?? []).map(({ j, point }): [string, ScatterPoint] => [`${i}:${j}`, point])));
+  const selector = indices.map(i => markerSelector(ctx.root, i)).join(', ');
+  const ordered: { i: number; point: ScatterPoint }[] = [];
+  for (const marker of ctx.chart.el.querySelectorAll(selector)) {
+    const i = toNumber(marker.closest('g.apexcharts-series')?.getAttribute('data:realIndex'));
+    const key = `${i}:${marker.getAttribute('j')}`;
+    const point = points.get(key);
+    if (i === null || point === undefined) {
+      return null;
+    }
+    // Each point pairs with one marker; a second marker for it is not a point.
+    points.delete(key);
+    ordered.push({ i, point });
+  }
+  return points.size === 0 ? ordered : null;
 }
 
 /**

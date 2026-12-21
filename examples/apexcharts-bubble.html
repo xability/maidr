@@ -23,7 +23,8 @@
       <p>
         Life expectancy against income for five countries, with
         population as the bubble size. MAIDR reads the bubbles as a
-        scatter plot; the size is drawn but not announced.
+        scatter plot and announces the population with each point, under
+        the name the tooltip gives it.
       </p>
       <p id="error" hidden>
         Failed to load ApexCharts from CDN. Please check your internet
@@ -48,6 +49,9 @@
           chart: { type: 'bubble', height: 420, accessibility: { enabled: false }, toolbar: { show: false } },
           title: { text: 'Income and Life Expectancy' },
           dataLabels: { enabled: false },
+          // The tooltip's name for the third value is the one MAIDR announces
+          // it under; without it ApexCharts, and so MAIDR, says "Size".
+          tooltip: { z: { title: 'Population (millions):' } },
           series: [
             {
               name: 'Countries',
