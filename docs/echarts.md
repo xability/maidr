@@ -217,7 +217,8 @@ Not covered:
 | `bar` ×N without a `stack` | `dodged_bar` | |
 | `line` | `line` | |
 | `line` + `step` | `line` + `stepDirection` | `'start'` → `vh`, `'end'`/`'middle'` → `hv` |
-| `scatter` | `point` | A `symbolSize` reading a third column becomes `ScatterPoint.z`, which is audible |
+| `scatter` | `point` | A `symbolSize` reading a third column becomes `ScatterPoint.z`, which is audible, and is named by its dataset column (`axes.z`) |
+| `scatter` ×N, each named | `point` | One layer; each point carries its series name as its category (`zGroup`), and MAIDR offers the whole cloud and a view per series |
 | `pictorialBar` | `bar` | A bar drawn with a symbol instead of a rectangle; read as the bar it is |
 
 ### Experimental chart types
@@ -235,6 +236,10 @@ These may change without a deprecation period; see [Trace type stability](SCHEMA
 ### Notes on these chart types
 
 A precision-recall curve has no ECharts series of its own: redrawn in ECharts it is a `line` over two `value` axes, so the axis names are what say so, as in the Vega-Lite reading of the same chart. The x axis named exactly `recall` and the y axis `precision`, case aside, neither categorical nor dated, and every point a number from 0 to 1 on both make each such line a `pr_curve` layer — announced with its average precision and best F1 — with the line's own points and highlight; a stepped curve announces no step convention. ECharts has no slot on a series for a threshold or a prevalence, so neither is said. Anything less, including rates written as percentages, stays a line.
+
+Several `scatter` series are usually one cloud split by a legend, so they are read as **one** `point` layer whose points each carry their series' name as their category, with the legend in the order the series were declared. From it MAIDR offers the whole cloud and a view per series (Page Up / Page Down), each series with its own instrument. The layer has one selector, and the n-th mark it matches has to be the n-th point, so the points are listed in the order ECharts *paints* the series (`zlevel`, then `z`, then declaration), on a canvas as in an SVG. A magnitude the symbols are sized or coloured by stays each point's `z` beside its category, and where it comes from a `dataset` its column name is announced with it; a column ECharts named itself (`value`) names nothing. A series switched off in the legend is not drawn and is not in the cloud. A line, bar or any other series on the same chart keeps its own layer.
+
+The scatter series stay one layer each where the legend does not make them one cloud: a series with no `name` (or `id`, or dataset column) of its author's, a name that is a colour, two series left with the same name, series on different axes (`xAxisIndex` / `yAxisIndex`), or series sized by differently named columns. A single scatter series is one plain layer named by the series.
 
 **Every series type the adapter has measured now has a reading.** A type
 outside that set is still refused *by name* rather than mapped onto whichever
@@ -634,7 +639,7 @@ silently.
 |---|---|---|
 | `bar` | one selector per bar | `AbstractBarPlot`'s array branch |
 | `stacked`, `dodged` | a row of selectors per series | `SegmentedTrace.mapGridToSvgElements` |
-| `scatter` | **one** selector naming the whole series | `ScatterTrace`, which casts `layer.selectors` to `string` |
+| `scatter` | **one** selector naming the whole series, or every series of a cloud in the order they are painted | `ScatterTrace`, which casts `layer.selectors` to `string` |
 | `line`, `area` | one selector per series | `LineTrace.mapToSvgElements` |
 | `heat` | a row of selectors per grid row, bottom-first | `Heatmap`, which indexes by its own row |
 | `candlestick` | `{ body: [...] }`, one per candle | `Candlestick.mapToSvgElements` |

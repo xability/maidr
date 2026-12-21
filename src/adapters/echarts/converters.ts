@@ -19,6 +19,7 @@ import type {
   EChartsSeriesModel,
 } from './types';
 import { Orientation, TraceType } from '@type/grammar';
+import { legendText, MAX_SCATTER_VIEWS } from '@util/scatterGroup';
 import {
   percentileBandPoints,
   readPercentileBandOptions,
@@ -535,8 +536,9 @@ function text(value: unknown): string {
  *
  * Bar series are gathered rather than emitted one by one: two of them are a
  * dodged* chart and two sharing a `stack` are a *stacked* one, and both are
- * a single layer whose points carry their series name. Lines and scatters
- * stay one layer each, which is what they are.
+ * a single layer whose points carry their series name. Scatter series that
+ * differ in name alone are gathered too ({@link scatterCloud}). Lines stay
+ * one layer each, which is what they are.
  */
 function buildLayers(
   series: EChartsSeriesModel[],
@@ -605,6 +607,15 @@ function buildLayers(
   const polylines = markPerSeries(container, lines.length);
   const fans = planFans(plans, read, series, axes);
   const absorbed = new Set(fans.flatMap(fan => fan.absorbed));
+  // Scatter series that are one cloud split by a legend are one layer, put
+  // where the first of them was declared; see `scatterCloud`.
+  const cloud = scatterCloud(
+    others.filter(seriesModel => seriesModel.subType === 'scatter'
+      && !absorbed.has(seriesModel) && !fans.some(fan => fan.median === seriesModel)),
+    axes,
+    marked,
+    wholeSeriesOf,
+  );
   for (const seriesModel of others) {
     const fan = fans.find(one => one.median === seriesModel);
     if (fan) {
@@ -612,6 +623,12 @@ function buildLayers(
       continue;
     }
     if (absorbed.has(seriesModel)) {
+      continue;
+    }
+    if (cloud?.members.includes(seriesModel)) {
+      if (cloud.members[0] === seriesModel) {
+        layers.push(cloud.layer);
+      }
       continue;
     }
     const layer = otherLayer(
@@ -1410,22 +1427,136 @@ function stepDirectionOf(step: string): 'vh' | 'hv' {
   return step === 'start' ? 'vh' : 'hv';
 }
 
+/**
+ * The column a scatter's symbols are sized or coloured by, when it has one.
+ *
+ * A `symbolSize` or a `visualMap` reading a third column shows up as an extra
+ * dimension, measured -- `['x', 'y', 'value']`. That is the point's
+ * magnitude, which `ScatterPoint.z` carries and `zIntensityFor()` makes
+ * audible (#826). Only when it is the **one** column the coordinates leave
+ * over: a series fed from a dataset carries every column of it (see
+ * `dimension.ts`), and with two left over there is nothing to say which one
+ * sized the symbols.
+ *
+ * @param data - The series' data list
+ * @returns The column, or `undefined`
+ */
+function sizedColumn(data: EChartsList): string | undefined {
+  const x = dimensionOf(data, 'x', 0);
+  const y = dimensionOf(data, 'y', 1);
+  const spare = data.dimensions.filter(dimension => dimension !== x && dimension !== y);
+  return spare.length === 1 ? spare[0] : undefined;
+}
+
+/**
+ * What the sized column is called, when its author named it.
+ *
+ * A dataset's column carries the name its author gave it -- `population` --
+ * which is what the magnitude is. A column ECharts named itself (`value`, or
+ * one with a NUL in it) says nothing, and the magnitude is then announced
+ * without a name rather than under one made up here.
+ *
+ * @param column - The sized column, when the series has one
+ * @returns Its name, or `undefined`
+ */
+function sizedName(column: string | undefined): string | undefined {
+  return column === undefined || column.includes('\0') || ECHARTS_COLUMNS.has(column)
+    ? undefined
+    : column;
+}
+
+/**
+ * The one layer several scatter series make together, when they are one
+ * cloud split by a legend.
+ *
+ * "Colour = series" is the usual ECharts scatter: the series share the grid
+ * and differ in name alone. Read as a layer each, the reader never hears the
+ * whole cloud. As one layer whose points carry their series' name in
+ * `zGroup`, MAIDR offers the whole cloud and a view per series.
+ *
+ * The points are listed in the order the series' marks are **painted**, not
+ * the order the series were declared in: the layer has one selector, and the
+ * n-th mark it matches has to be the n-th point. The legend keeps the
+ * declared order, which is the order ECharts lists it in.
+ *
+ * The series stay a layer each, as before, when they are more than a legend:
+ *
+ * - a series with no name of its author's, a name that is a colour, or the
+ *   name of another series: the legend does not tell those points apart;
+ * - series on different axes, whose points share no coordinate space;
+ * - series sized by differently named columns, which one `z` axis cannot
+ *   name;
+ * - more series than MAIDR makes views for.
+ *
+ * A series switched off in the legend is not in the model's series at all,
+ * so the cloud holds the ones that are drawn.
+ *
+ * @param scatters    - The chart's scatter series, in declaration order
+ * @param axes        - The chart's orientation and axis names
+ * @param marked      - Every series that draws a mark per datum, in paint order
+ * @param wholeSeries - The selector naming all of one series' marks
+ * @returns The layer and the series it stands for, or `undefined`
+ */
+function scatterCloud(
+  scatters: EChartsSeriesModel[],
+  axes: Axes,
+  marked: EChartsSeriesModel[],
+  wholeSeries: (seriesModel: EChartsSeriesModel) => string | undefined,
+): { layer: MaidrLayer; members: EChartsSeriesModel[] } | undefined {
+  if (scatters.length < 2 || scatters.length > MAX_SCATTER_VIEWS) {
+    return undefined;
+  }
+  const axisOf = (seriesModel: EChartsSeriesModel, key: string): unknown => seriesModel.get(key) ?? 0;
+  const sized = sizedName(sizedColumn(scatters[0].getData()));
+  const levels: string[] = [];
+  for (const seriesModel of scatters) {
+    const name = legendText(authoredName(seriesModel));
+    if (
+      name === undefined || levels.includes(name)
+      || axisOf(seriesModel, 'xAxisIndex') !== axisOf(scatters[0], 'xAxisIndex')
+      || axisOf(seriesModel, 'yAxisIndex') !== axisOf(scatters[0], 'yAxisIndex')
+      || sizedName(sizedColumn(seriesModel.getData())) !== sized
+    ) {
+      return undefined;
+    }
+    levels.push(name);
+  }
+
+  const painted = [...scatters].sort((a, b) => marked.indexOf(a) - marked.indexOf(b));
+  const parts = painted.map(seriesModel => scatterLayer(seriesModel, axes, wholeSeries(seriesModel)));
+  const selectors = parts.map(part => part.selectors);
+  const points = parts.flatMap((part, index) => {
+    const zGroup = levels[scatters.indexOf(painted[index])];
+    return (part.data as ScatterPoint[]).map(point => ({ ...point, zGroup }));
+  });
+
+  return {
+    members: scatters,
+    layer: {
+      id: nextId('layer'),
+      type: TraceType.SCATTER,
+      // The marks are stamped in paint order, so the series' selectors, taken
+      // together, match them in the order the points are listed. Without a
+      // selector for every series there is no outline, as for one series.
+      ...(selectors.every((one): one is string => typeof one === 'string')
+        ? { selectors: selectors.join(', ') }
+        : {}),
+      // The value axis is every series', so no one series names it.
+      axes: { ...axisConfig(axes), ...(parts[0].axes?.z ? { z: parts[0].axes.z } : {}) },
+      // An ECharts legend has no title, so the legend is named by MAIDR.
+      scatterGroups: { levels },
+      data: points,
+    },
+  };
+}
+
 function scatterLayer(
   seriesModel: EChartsSeriesModel,
   axes: Axes,
   selectors: string | undefined,
 ): MaidrLayer {
   const data = seriesModel.getData();
-  // A `symbolSize` reading a third column shows up as an extra dimension,
-  // measured -- `['x', 'y', 'value']`. That is the point's magnitude, which
-  // `ScatterPoint.z` carries and `zIntensityFor()` makes audible (#826).
-  // Only when it is the **one** column the coordinates leave over: a series
-  // fed from a dataset carries every column of it (see `dimension.ts`), and
-  // with two left over there is nothing to say which one sized the symbols.
-  const x = dimensionOf(data, 'x', 0);
-  const y = dimensionOf(data, 'y', 1);
-  const spare = data.dimensions.filter(dimension => dimension !== x && dimension !== y);
-  const sized = spare.length === 1 ? spare[0] : undefined;
+  const sized = sizedColumn(data);
 
   const points: ScatterPoint[] = [];
   for (let index = 0; index < data.count(); index++) {
@@ -1443,13 +1574,16 @@ function scatterLayer(
   }
 
   const name = authoredName(seriesModel);
+  // Named only when a magnitude was carried: a `z` axis on a chart with no
+  // third variable would announce a label for something that is not there.
+  const magnitude = points.some(point => point.z !== undefined) ? sizedName(sized) : undefined;
 
   return {
     id: nextId('layer'),
     type: TraceType.SCATTER,
     ...(name ? { name } : {}),
     ...(selectors ? { selectors } : {}),
-    axes: axisConfig(axes, name),
+    axes: { ...axisConfig(axes, name), ...(magnitude ? { z: { label: magnitude } } : {}) },
     data: points,
   };
 }
