@@ -40,6 +40,7 @@ const LLM_REQUEST_TIMEOUT_MS = 120000;
  */
 export class ChatService {
   private readonly display: DisplayService;
+  private readonly chartRoots: () => Element[];
   private readonly textService: TextService;
   private readonly models: Record<Llm, LlmModel>;
 
@@ -62,9 +63,11 @@ export class ChatService {
    * @param {DisplayService} display - The display service for managing UI focus
    * @param {TextService} textService - The text service for retrieving coordinate text
    * @param {Maidr} maidr - The MAIDR data structure
+   * @param {Function} chartRoots - Returns the elements the chart is drawn in, its own first
    */
-  public constructor(display: DisplayService, textService: TextService, maidr: Maidr) {
+  public constructor(display: DisplayService, textService: TextService, maidr: Maidr, chartRoots: () => Element[]) {
     this.display = display;
+    this.chartRoots = chartRoots;
     this.textService = textService;
     this.pendingRequests = new Set();
     this.data = maidr;
@@ -125,13 +128,13 @@ export class ChatService {
    * Call it at the moment the user triggers a question and hand the result to
    * every provider answering it, so they share one rasterisation and none of
    * them sees a plot the user has since navigated away from. The plot is
-   * serialised synchronously inside this call; only the decode and JPEG
+   * copied synchronously inside this call; only the decode and JPEG
    * encoding that follow are asynchronous, and they work from that copy.
    * @returns {ChatSnapshot} The frozen context for one question
    */
   public captureSnapshot(): ChatSnapshot {
     return {
-      image: Svg.toBase64(this.display.plot),
+      image: Svg.toBase64(...this.chartRoots()),
       positionText: this.textService.getVerboseText() ?? '',
       json: this.getDataJson(),
     };
@@ -748,7 +751,7 @@ class Gemini extends AbstractLlmModel<GeminiResponse> {
             { text: blocks.join('\n\n') },
             // Omit the image part entirely when conversion produced nothing.
             ...(index === last && raw
-              // Svg.toBase64 rasterizes the SVG to JPEG via canvas.
+              // Svg.toBase64 always draws a JPEG.
               ? [{ inlineData: { data: raw, mimeType: 'image/jpeg' } }]
               : []),
           ],

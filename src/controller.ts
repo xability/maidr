@@ -360,6 +360,7 @@ export class Controller implements Disposable {
       this.displayService,
       this.textService,
       maidr,
+      () => chartRoots(this.displayService.plot),
     );
 
     this.textViewModel = new TextViewModel(
