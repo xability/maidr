@@ -65,7 +65,8 @@ describe('readGraphviz', () => {
     const graph = readGraphviz(svg);
 
     expect(graph.nodes.map(node => [node.name, node.label])).toEqual([
-      ['a->b', 'left right'],
+      // A record: its cells are apart in the drawing.
+      ['a->b', 'left, right'],
       ['c:d', 'c:d'],
       // Drawn inside a link, which carries a <title> of its own.
       ['e', 'e'],
