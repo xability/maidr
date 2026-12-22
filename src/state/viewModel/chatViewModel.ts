@@ -5,7 +5,7 @@ import type { Suggestion } from '@type/chat';
 import type { ChatTurn, Llm, Message, SelectedModel } from '@type/llm';
 import type { AppStore, RootState } from '../store';
 import { createSlice } from '@reduxjs/toolkit';
-import { MODEL_VERSIONS } from '@service/modelVersions';
+import { getValidVersion, MODEL_VERSIONS } from '@service/modelVersions';
 import { t } from '@util/i18n';
 import { getModelDisplayName } from '@util/llm';
 import { AbstractViewModel } from './viewModel';
@@ -275,8 +275,8 @@ export class ChatViewModel extends AbstractViewModel<ChatState> {
     const enabledModels = Object.entries(llmModels)
       .filter(([_, cfg]) => cfg.enabled && cfg.apiKey.trim().length > 0)
       .map(([modelKey, cfg]) => {
-        const labelMap = MODEL_VERSIONS[modelKey as keyof typeof MODEL_VERSIONS]?.labels;
-        const versionLabel = labelMap?.[cfg.version as keyof typeof labelMap] || cfg.version;
+        const version = getValidVersion(modelKey as Llm, cfg.version);
+        const versionLabel = MODEL_VERSIONS[modelKey as Llm].labels[version] ?? version;
         const displayName = getModelDisplayName(modelKey);
         return `${displayName} (${versionLabel})`;
       });
@@ -286,7 +286,7 @@ export class ChatViewModel extends AbstractViewModel<ChatState> {
       .map(([modelKey, cfg]) => ({
         modelKey: modelKey as Llm,
         name: getModelDisplayName(modelKey),
-        version: cfg.version,
+        version: getValidVersion(modelKey as Llm, cfg.version),
       }));
 
     return { enabledModels, modelSelections };
@@ -498,7 +498,7 @@ export class ChatViewModel extends AbstractViewModel<ChatState> {
           customInstruction: llmSettings.customInstruction,
           expertise,
           apiKey: config.apiKey,
-          version: config.version,
+          version: getValidVersion(model, config.version),
           snapshot,
           history: histories.get(model),
         });

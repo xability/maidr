@@ -3,6 +3,7 @@ import type { AudioService } from '@service/audio';
 import type { ChatService } from '@service/chat';
 import type { ChatState } from '@state/viewModel/chatViewModel';
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
+import { MODEL_VERSIONS } from '@service/modelVersions';
 import { createMaidrStore } from '@state/store';
 import chatReducer, { chatActions, ChatViewModel } from '@state/viewModel/chatViewModel';
 
@@ -153,7 +154,7 @@ describe('chat snapshot', () => {
     model: ChatViewModel;
     store: ReturnType<typeof createMaidrStore>;
     calls: string[];
-    requests: { snapshot?: unknown; history?: unknown }[];
+    requests: { snapshot?: unknown; history?: unknown; version?: string }[];
   } {
     const store = createMaidrStore();
     const { llm } = store.getState().settings;
@@ -171,14 +172,14 @@ describe('chat snapshot', () => {
     });
 
     const calls: string[] = [];
-    const requests: { snapshot?: unknown; history?: unknown }[] = [];
+    const requests: { snapshot?: unknown; history?: unknown; version?: string }[] = [];
     const snapshot = { image, positionText: 'verbose point', json: '{}' };
     const service = {
       captureSnapshot: () => {
         calls.push('capture');
         return snapshot;
       },
-      sendMessage: async (_model: string, request: { snapshot?: unknown; history?: unknown }) => {
+      sendMessage: async (_model: string, request: { snapshot?: unknown; history?: unknown; version?: string }) => {
         calls.push('send');
         requests.push(request);
         return respond(requests.length);
@@ -199,6 +200,20 @@ describe('chat snapshot', () => {
 
     expect(calls).toEqual(['capture', 'send']);
     expect(requests[0].snapshot).toEqual(expect.objectContaining({ positionText: 'verbose point' }));
+  });
+
+  test('asks the catalog\'s default model until the reader picks one', async () => {
+    const { model, store, requests } = setup(Promise.resolve(''));
+    const { default: version, labels } = MODEL_VERSIONS.OPENAI;
+    expect(store.getState().settings.llm.models.OPENAI.version).toBe('');
+
+    await model.sendMessage('What is here?');
+    model.updateWelcomeMessage();
+
+    expect(requests[0].version).toBe(version);
+    const welcome = store.getState().chat.messages.find(m => m.isWelcomeMessage);
+    expect(welcome?.text).toContain(labels[version]);
+    expect(welcome?.modelSelections?.[0].version).toBe(version);
   });
 
   test('puts the image the AI is given on the user message in the transcript', async () => {

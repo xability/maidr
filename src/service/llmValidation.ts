@@ -18,8 +18,8 @@ const GEMINI_MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/mode
 
 // The OpenAI models endpoint lists every model the key can access, including
 // audio, image, and embedding models that cannot serve the chat flow. The
-// filters live in modelFilters.json so the weekly catalog drift check
-// (scripts/check-model-catalog.mjs) applies the exact same rules.
+// filters live in modelFilters.json so the daily catalog update
+// (scripts/update-model-catalog.mjs) applies the exact same rules.
 const OPENAI_CHAT_MODEL_PATTERN = new RegExp(modelFilters.openai.chatModelPattern);
 const OPENAI_NON_CHAT_SUBSTRINGS: readonly string[] = modelFilters.openai.nonChatSubstrings;
 const GEMINI_EXCLUDED_SUBSTRINGS: readonly string[] = modelFilters.gemini.excludedSubstrings;

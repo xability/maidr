@@ -12,7 +12,7 @@
  * What is checked is the *service*, not every symbol that happens to live in
  * `src/service/`: `modelVersions` is a catalog of constants and a pure lookup,
  * with no behaviour to route through a view model. Where that file belongs is
- * a separate question from this one — `scripts/check-model-catalog.mjs` and
+ * a separate question from this one — `scripts/update-model-catalog.mjs` and
  * `.github/workflows/model-catalog-check.yml` both name it by path.
  */
 
