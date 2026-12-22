@@ -579,8 +579,8 @@ export class RotorNavigationService {
    * Most filter units navigate along one axis only (e.g. candles left/right),
    * so up/down are announced as unavailable-in-this-mode — phrasing distinct
    * from a real positional boundary, mirroring intersection mode — without
-   * touching the model. A unit marked `vertical` (a heatmap's clusters) moves
-   * on both axes.
+   * touching the model. A unit that declares `vertical` answers them too, and
+   * brings its own words for having nowhere further to go.
    *
    * All messages route through notification.notify so the text announcement
    * re-mounts (it is keyed by a revision counter) and screen readers
@@ -595,19 +595,22 @@ export class RotorNavigationService {
     unit: RotorFilterUnit,
     direction: 'up' | 'down' | 'left' | 'right',
   ): string | null {
-    const isVertical = direction === 'up' || direction === 'down';
-    if (isVertical && unit.vertical !== true) {
+    const vertical = direction === 'up' || direction === 'down';
+    if (vertical && unit.vertical === undefined) {
       return this.announceRotorMessage(this.getFilterVerticalUnavailableMessage(unit));
     }
-    const side = direction === 'up' ? 'above' : direction === 'down' ? 'below' : direction;
 
     const activeTrace = this.context.active;
     if (!(activeTrace instanceof AbstractTrace)) {
-      return this.announceRotorMessage(this.getMessage(unit.noun, side));
+      return this.announceRotorMessage(this.getMessage(unit.noun, direction));
     }
     const moved = activeTrace.moveToRotorFilter(unit.key, direction);
+    if (!moved && vertical && unit.vertical !== undefined) {
+      const message = unit.vertical[direction];
+      return this.announceRotorMessage(this.buildMessage(message, message));
+    }
     if (!moved) {
-      return this.announceRotorMessage(this.getMessage(unit.noun, side));
+      return this.announceRotorMessage(this.getMessage(unit.noun, direction));
     }
     return null;
   }

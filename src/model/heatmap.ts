@@ -306,11 +306,15 @@ export class Heatmap extends AbstractTrace {
     if (!divides(this.xClusters, cols) && !divides(this.yClusters, rows)) {
       return inherited;
     }
+    const noun = t('model.rotorNounCluster');
     return [...inherited, {
       key: CLUSTER_UNIT,
-      label: t('model.rotorUnitClusters'),
-      noun: t('model.rotorNounCluster'),
-      vertical: true,
+      label: t('model.rotorUnitHeatmapClusters'),
+      noun,
+      vertical: {
+        up: t('rotor.noneFoundVerticalTerse', { noun, direction: t('rotor.directionAbove') }),
+        down: t('rotor.noneFoundVerticalTerse', { noun, direction: t('rotor.directionBelow') }),
+      },
     }];
   }
 

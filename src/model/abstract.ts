@@ -154,14 +154,15 @@ export interface CompareModeInfo {
  *   rotor asks it to move (see {@link AbstractTrace.moveToRotorFilter}).
  * - `label`: the rotor unit name announced when cycling with Alt+Shift+Up/Down.
  * - `noun`: the phrase used in "No {noun} found ..." boundary messages.
- * - `vertical`: whether Up and Down move within the unit too. Left out for a
- *   unit that walks one axis, where the rotor says they are unavailable.
+ * - `vertical`: given by a unit that also answers Up and Down, as what to say
+ *   when there is nothing further that way. Without it the rotor announces the
+ *   two keys as unavailable and never sends them to the trace.
  */
 export interface RotorFilterUnit {
   key: string;
   label: string;
   noun: string;
-  vertical?: boolean;
+  vertical?: { up: string; down: string };
 }
 
 export interface NearestPoint {
@@ -1459,11 +1460,11 @@ export abstract class AbstractTrace extends AbstractPlot<TraceState> implements 
    * Moves within an active rotor filter unit along the filtered axis.
    *
    * Called by {@link RotorNavigationService} when the current rotor mode is
-   * one of this trace's {@link getRotorFilterUnits}. Most filter units
-   * navigate a single axis, so `up`/`down` are dispatched here only for a unit
-   * marked {@link RotorFilterUnit.vertical} — for any other the service
-   * announces them as unavailable without calling the model (matching
-   * intersection mode). Implementations should move to the nearest point
+   * one of this trace's {@link getRotorFilterUnits}. Most units navigate a
+   * single axis, so `up`/`down` are dispatched only for a unit that declares
+   * {@link RotorFilterUnit.vertical}; for any other the service announces them
+   * as unavailable without calling the model (matching intersection mode).
+   * Implementations should move to the nearest point
    * matching the unit identified by `key` and notify observers, returning
    * true; when no such point exists they should call {@link notifyRotorBounds}
    * and return false.
@@ -1477,7 +1478,7 @@ export abstract class AbstractTrace extends AbstractPlot<TraceState> implements 
    */
   public moveToRotorFilter(
     _key: string,
-    _direction: 'up' | 'down' | 'left' | 'right',
+    _direction: 'left' | 'right' | 'up' | 'down',
   ): boolean {
     this.notifyRotorBounds();
     return false;
