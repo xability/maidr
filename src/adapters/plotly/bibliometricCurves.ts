@@ -63,8 +63,12 @@ export function quadrantBubbles(traces: PlotlyTrace[], layers: MaidrLayer[]): Ma
  * its own line. A partial match leaves the original panel alone.
  */
 export function bibliometricCurves(traces: PlotlyTrace[], x?: string, y?: string): (PlotlyTrace | undefined)[] | undefined {
+  // Biblioshiny disables hover on RPYS peaks so the line tooltips remain
+  // reachable. The two series still carry the full reference descriptions.
+  const spectroscopy = x === 'Year' && y === 'Cited References';
   if (!['Documents Written', 'Year', 'Source log(Rank)'].includes(x ?? '')
-    || traces.some(t => t.type !== 'scatter' || t.hoverinfo !== 'text' || t.meta != null)) {
+    || traces.some((t, i) => t.type !== 'scatter' || t.meta != null
+      || (t.hoverinfo !== 'text' && !(spectroscopy && i >= 2 && t.hoverinfo === 'skip')))) {
     return undefined;
   }
   const [a, b, c] = traces;
@@ -77,7 +81,7 @@ export function bibliometricCurves(traces: PlotlyTrace[], x?: string, y?: string
     && a.text.every(t => /^Documents written: \d+ N\. of Authors: \d+ % of Authors: [\d.]+$/.test(plainPlotlyText(t)))) {
     return [{ ...a, name: 'Observed' }, { ...b, name: 'Theoretical' }, { ...c, name: 'Fitted' }];
   }
-  if (x === 'Year' && y === 'Cited References' && a?.mode === 'lines' && b?.mode === 'lines'
+  if (spectroscopy && a?.mode === 'lines' && b?.mode === 'lines'
     && b.name === 'firebrick' && sameAxis(a, b) && Array.isArray(a.text)
     && a.text.length === a.x?.length && a.text.every((t, i) =>
     plainPlotlyText(t).startsWith(`Year: ${a.x?.[i]} - Total Citations: ${a.y?.[i]} Top 3 References:`))) {

@@ -190,7 +190,7 @@ describe('Topic and author bubbles', () => {
       text: [' <b>AI &amp; ML</b>\n Contribute: 0.3', '<i>p < 0.05</i>'],
     };
 
-    const [bubbles] = layers([points], { ...TERM, ticktext: ['1.00', '2.00'] });
+    const [bubbles] = layers([points], { ...TERM, title: 'Dim 2', ticktext: ['1.00', '2.00'] }, { title: 'Dim 1' });
 
     expect(bubbles.data).toEqual([
       { x: 0.1, y: 1, z: 45, label: 'AI & ML Contribute: 0.3' },
@@ -200,6 +200,23 @@ describe('Topic and author bubbles', () => {
 });
 
 describe('Ordinary scatter labels', () => {
+  it('leaves hover text out of the readings of plain numeric markers', () => {
+    const points: PlotlyTrace = {
+      type: 'scatter',
+      mode: 'markers',
+      uid: 'sales',
+      x: [1, 2],
+      y: [4, 9],
+      marker: { size: [8, 12] },
+    };
+    const read = (trace: PlotlyTrace): MaidrLayer[] => layers([trace], { title: 'Sales' }, { title: 'Quarter' });
+    const original = read(points);
+    expect(original[0].data).toEqual([{ x: 1, y: 4, z: 8 }, { x: 2, y: 9, z: 12 }]);
+    expect(read({ ...points, text: ['Q1', 'Q2'] })).toEqual(original);
+    expect(read({ ...points, hoverinfo: 'text', showlegend: false, text: ['Q1', 'Q2'] })).toEqual(original);
+    expect(read({ ...points, hovertext: ['Sales 4', 'Sales 9'], hoverinfo: 'skip' })).toEqual(original);
+  });
+
   it('keeps an ordinary numeric series intact and reads the formatted chart title as text', () => {
     const div = new JSDOM('<div></div>').window.document.querySelector('div') as PlotlyGraphDiv;
     div._fullData = [{ type: 'scatter', mode: 'markers', x: [1, 2], y: [4, 9] }];
@@ -439,9 +456,9 @@ describe('Biblioshiny guide lines and fitted values', () => {
     expect(run('solid').data).not.toHaveProperty('0.0.z', 'Observed');
   });
 
-  it('reads the citation and deviation series while keeping the peak markers', () => {
+  it.each(['text', 'skip'])('reads citation and deviation series with peak hover set to %s', (hoverinfo) => {
     const citations = { ...base, x: [2000, 2001], text: ['Year: 2000 - Total Citations: 80 Top 3 References: A', 'Year: 2001 - Total Citations: 20 Top 3 References: B'] };
-    const [series, peaks] = layers([citations, { ...citations, y: [5, -5], name: 'firebrick' }, { ...base, mode: 'markers' }], { title: 'Cited References' }, { title: 'Year' });
+    const [series, peaks] = layers([citations, { ...citations, y: [5, -5], name: 'firebrick' }, { ...base, mode: 'markers', hoverinfo }], { title: 'Cited References' }, { title: 'Year' });
     expect(series.data).toHaveProperty('0.0.z', 'Citations');
     expect(series.data).toHaveProperty('1.1.z', 'Deviation from median');
     expect(peaks.type).toBe(TraceType.SCATTER);

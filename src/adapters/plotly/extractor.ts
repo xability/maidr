@@ -66,7 +66,7 @@ import { readDeclarationSlot, resolveFieldRef, warnUnresolvedRef, warnWrongConst
 import { bibliometricCurves, quadrantBubbles } from './bibliometricCurves';
 import { publicationCounts, readMapLayers } from './geo';
 import { isEmptyScatter, markerSegments } from './markerSegments';
-import { applyBubbleCounts, degreeNodeNames, densityLabels, factorTicks, scatterLabel, scatterPosition } from './scatterLabels';
+import { applyBubbleCounts, bibliometricMap, degreeNodeNames, densityLabels, factorTicks, scatterLabel, scatterPosition } from './scatterLabels';
 import {
   barGroupSelector,
   barPointSelector,
@@ -2069,6 +2069,10 @@ function readScatterPoints(
 
   const readX = scatterPosition(getAxis(layout ?? {}, trace.xaxis ?? 'x'));
   const readY = scatterPosition(getAxis(layout ?? {}, trace.yaxis ?? 'y'));
+  // Biblioshiny keeps map labels in tooltips even when markers overlap.
+  // Do not read arbitrary hover text as the name of a numeric point.
+  const named = trace.type === 'scattergeo' || trace.mode?.includes('text')
+    || (layout && bibliometricMap(resolveAxisLabel(layout, trace.xaxis ?? 'x'), resolveAxisLabel(layout, trace.yaxis ?? 'y')));
   const measured = measure === undefined ? undefined : markerNumbers(trace.marker?.[measure]);
   const len = Math.min(x.length, y.length);
   const data: ScatterPoint[] = [];
@@ -2086,7 +2090,7 @@ function readScatterPoints(
       point.xLabel = col.label;
     if (row.label)
       point.yLabel = row.label;
-    const label = scatterLabel(trace, i);
+    const label = named || col.label || row.label ? scatterLabel(trace, i) : '';
     if (label && label !== col.label && label !== row.label)
       point.label = label;
     // A marker with no measurement keeps no `z`, for the same reason: read as

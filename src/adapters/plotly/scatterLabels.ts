@@ -110,18 +110,28 @@ export function scatterLabel(trace: PlotlyTrace, index: number): string {
   return '';
 }
 
+/** Map axes whose marker tooltips name each observation in bibliometrix 5.6. */
+export function bibliometricMap(x?: string, y?: string): 'cluster' | 'contribution' | 'dominance' | undefined {
+  if ((x === 'Centrality' && y === 'Impact')
+    || (x === 'Relevance degree (Centrality)' && y === 'Development degree (Density)')) {
+    return 'cluster';
+  }
+  if (/^Dim 1(?: \([\d.]+%\))?$/.test(x ?? '') && /^Dim 2(?: \([\d.]+%\))?$/.test(y ?? ''))
+    return 'contribution';
+  return x === 'N. of Articles' && y === 'Dominance Factor' ? 'dominance' : undefined;
+}
+
 /**
  * Biblioshiny encodes three different measurements with marker size.
  * Use the value printed in each tooltip only when every point matches the
  * same map. A generic size scale survives a partially matching trace.
  */
 function mapMeasure(data: ScatterPoint[], x?: string, y?: string): string | undefined {
-  const cluster = (x === 'Centrality' && y === 'Impact')
-    || (x === 'Relevance degree (Centrality)' && y === 'Development degree (Density)');
-  const contribution = /^Dim 1(?: \([\d.]+%\))?$/.test(x ?? '') && /^Dim 2(?: \([\d.]+%\))?$/.test(y ?? '');
-  const dominance = x === 'N. of Articles' && y === 'Dominance Factor';
-  if (!cluster && !contribution && !dominance)
+  const map = bibliometricMap(x, y);
+  if (!map)
     return undefined;
+  const cluster = map === 'cluster';
+  const contribution = map === 'contribution';
 
   const values: { label: string; z: number }[] = [];
   for (const point of data) {
