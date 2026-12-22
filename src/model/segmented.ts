@@ -1,5 +1,6 @@
 import type { ExtremaTarget } from '@type/extrema';
 import type { MaidrLayer, SegmentedPoint } from '@type/grammar';
+import type { ChartObjectList } from '@type/objectList';
 import type { AxisType, DescriptionState, HighlightState, TextState } from '@type/state';
 import type { BinRange } from '@util/binEdges';
 import { Orientation, TraceType } from '@type/grammar';
@@ -7,6 +8,7 @@ import { segmentedBin } from '@util/binEdges';
 import { defaultFormat } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
+import { buildObjectList, counter, NO_DATA_FILTER, noDataFilter, sharedFilter, valueMeasure } from '@util/objectList';
 import { joinSelectorList, legacyListProblem, warnSelectors } from '@util/selectors';
 import { Svg } from '@util/svg';
 import { named } from './abstract';
@@ -678,5 +680,61 @@ export class SegmentedTrace extends AbstractBarPlot<SegmentedPoint> {
     }
 
     return svgElements;
+  }
+
+  /**
+   * Every segment, as the `o` list offers them, narrowed to the category the
+   * reader is on or to one series.
+   *
+   * The appended row is left out: a sum of the segments, or the balance of
+   * two sides, is not one of them, and would head every order by value. A
+   * chart whose categories are the bins of a number line has no list, as a
+   * histogram has none.
+   *
+   * @returns The list, or null for a binned chart or fewer than two segments
+   */
+  public override getObjectList(): ChartObjectList | null {
+    const isVertical = this.orientation === Orientation.VERTICAL;
+    const rows = this.points.slice(0, -1);
+    if (rows.some(row => row.some(point => segmentedBin(point, !isVertical) !== undefined))) {
+      return null;
+    }
+
+    const nameOf = this.axisNamer(isVertical ? 'x' : 'y');
+    const label = isVertical ? this.yAxis : this.xAxis;
+    const seriesNames = rows.map((_, row) => this.seriesNameAt(row));
+    const here = this.isInitialEntry ? undefined : rows[0]?.[this.col];
+    return buildObjectList({
+      count: counter('model.objectSegmentsOne', 'model.objectSegmentsMany'),
+      items: rows.flatMap((row, series) => {
+        const values = this.rankedRow(series);
+        return row.map((point, col) => ({
+          label: t('model.ganttLabelled', {
+            name: nameOf(isVertical ? point.x : point.y),
+            label: seriesNames[series],
+          }),
+          row: series,
+          col,
+          value: { label, value: values[col], axis: isVertical ? 'y' as const : 'x' as const },
+          groups: [
+            `series:${series}`,
+            ...(col === this.col ? ['category'] : []),
+            ...(isMeasured(values[col]) ? [] : [NO_DATA_FILTER]),
+          ],
+        }));
+      }),
+      measures: [valueMeasure(label)],
+      filters: [
+        ...(here === undefined
+          ? []
+          : [sharedFilter(
+              'category',
+              isVertical ? this.xAxis : this.yAxis,
+              nameOf(isVertical ? here.x : here.y),
+            )]),
+        ...seriesNames.map((name, series) => sharedFilter(`series:${series}`, this.seriesLabel, name)),
+        noDataFilter(),
+      ],
+    });
   }
 }

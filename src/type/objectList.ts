@@ -1,10 +1,10 @@
 import type { AxisType } from '@type/state';
 
 /**
- * The object list: every focusable thing on a chart that is not walked along x
- * and y axes -- the nodes of a network, the tiles of a treemap, the regions of
- * a map -- listed so the reader can sort it, narrow it, and jump straight to
- * one of them with `o`.
+ * The object list: every thing on a chart a reader could look for by name or
+ * rank by a number -- the nodes of a network, the categories of a bar chart,
+ * the series of a line chart -- listed so the reader can sort it, narrow it,
+ * and jump straight to one of them with `o`.
  *
  * A trace that offers one builds it from its own structure, which is the only
  * place that knows what an object is on that chart, what its size means, and
@@ -64,6 +64,8 @@ export interface ObjectMeasure {
    * centrality has to say what the centrality is.
    */
   readonly spoken: boolean;
+  /** The axis whose format its values are read in, for one measured along an axis. */
+  readonly axis?: AxisType;
 }
 
 /** How a sort orders the list. */

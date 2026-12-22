@@ -2,8 +2,10 @@ import type { ExtremaTarget } from '@type/extrema';
 import type { MaidrLayer, ScatterPoint } from '@type/grammar';
 import type { MovableDirection } from '@type/movable';
 import type { GridDivision, GridNavigable, PointCloudAddressable, PointCloudHighlightable, PointNavigable, XValue } from '@type/navigation';
+import type { ChartObject, ChartObjectList, ObjectFilterOption } from '@type/objectList';
 import type { AudioState, AxisType, BrailleState, DescriptionStat, DescriptionState, HighlightState, TextAside, TextState, TraceEmptyState, TraceState } from '@type/state';
 import type { MessageKey } from '@util/i18n';
+import type { ListedMeasure } from '@util/objectList';
 import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
 import type { PlotAxes, ScatterCluster, ScatterClusters } from './scatterClusters';
 import type { ScatterGrid } from './scatterGrid';
@@ -13,6 +15,7 @@ import { defaultFormat, listSeparator, numberText } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { NAME_MATCHES } from '@util/navigation';
+import { buildObjectList, counter, objectDetail, sharedFilter, VALUE_MEASURE } from '@util/objectList';
 import { SCATTER_INLINE_POINTS } from '@util/scatterGroup';
 import { selectorString } from '@util/selectors';
 import { Svg } from '@util/svg';
@@ -276,6 +279,14 @@ interface FlatPoint {
   yIndexInColumn: number;
 }
 
+/** What a scatter's object list holds; see {@link ScatterTrace.listing}. */
+export interface PointListing {
+  readonly indices: readonly number[];
+  readonly measures: readonly ListedMeasure[];
+  readonly filters: readonly ObjectFilterOption[];
+  readonly groupsOf: (index: number) => string[];
+}
+
 export class ScatterTrace extends AbstractTrace implements GridNavigable, PointNavigable, PointCloudHighlightable, PointCloudAddressable {
   /** How many category names the summary lists before it stops. */
   private static readonly MAX_NAMED_CATEGORIES = 20;
@@ -290,6 +301,13 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   private static readonly MIN_QUADRANT_POINTS = 8;
 
   private mode: NavMode;
+
+  /**
+   * The point just chosen from the object list, while its landing is being
+   * announced, and null at every other time; see {@link moveToObject}.
+   */
+  private chosen: number | null = null;
+
   protected readonly movable: MovablePlane;
   /**
    * `]` and `[` go to the highest and the lowest point, and the Go To dialog
@@ -1257,10 +1275,18 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   private nameAside(
     names: readonly (string | undefined)[],
   ): TextAside[] | undefined {
-    if (names.length !== 1) {
+    if (names.length !== 1 && this.chosen === null) {
       return undefined;
     }
-    const only = names[0];
+    const point = this.chosen === null ? undefined : this.flatPoints[this.chosen];
+    if (point !== undefined && !point.label) {
+      // One with no name is told apart by where it is.
+      const y = { label: this.yAxis, value: point.yLabel ?? this.axisNamer('y')(point.y) };
+      return this.isInGridMode
+        ? [{ label: this.xAxis, value: point.xLabel ?? this.axisNamer('x')(point.x) }, y]
+        : names.length === 1 ? undefined : [y];
+    }
+    const only = point === undefined ? names[0] : point.label;
     return only === undefined || only === ''
       ? undefined
       : [{ label: t('model.asideName'), value: only, identifies: true }];
@@ -1379,7 +1405,9 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       const cell = this.gridCells[this.gridRow][this.gridCol];
 
       // Grid cell navigation mode (cell overview) - z omitted to keep summary compact
+      const asides = this.chosen === null ? undefined : this.nameAside([]);
       return {
+        ...(asides === undefined ? {} : { asides }),
         main: { label: this.xAxis, value: '' },
         cross: { label: this.yAxis, value: '' },
         range: { min: cell.xRange.min, max: cell.xRange.max },
@@ -4369,5 +4397,142 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       return target.navigationType === 'point' && this.pointModeIndex === target.pointIndex;
     }
     return this.mode === NavMode.ROW && target.groupIndex === this.row;
+  }
+
+  /**
+   * The points worth looking up, as the `o` list offers them: those the chart
+   * names. A cloud of unnamed points has none -- a list of their coordinates
+   * is the axis over again -- and neither do the modes whose cursor is a
+   * cluster or a stack rather than a point. In grid navigation, which a chart
+   * can start in, a point is found in its cell.
+   *
+   * @returns The list, or null where there is none
+   */
+  public override getObjectList(): ChartObjectList | null {
+    if (this.isInIntersectionMode || this.isInCellMode() || this.cluster) {
+      return null;
+    }
+    // An authored grid need not reach every point, and one outside it has no
+    // cell to be found in.
+    const reachable = this.isInGridMode && this.gridCells
+      ? new Set(this.gridCells.flat().flatMap(cell => cell.indices))
+      : null;
+    const nameX = this.axisNamer('x');
+    const nameY = this.axisNamer('y');
+    const groupLabel = this.view?.label ?? t('model.nounGroup');
+    const listing = this.listing();
+    return buildObjectList({
+      count: counter('model.objectPointsOne', 'model.objectPointsMany'),
+      items: listing.indices.filter(index => reachable === null || reachable.has(index)).map((index) => {
+        const point = this.flatPoints[index];
+        const x = objectDetail(this.xAxis, point.xLabel ?? nameX(point.x));
+        const named = point.label !== undefined && point.label !== '';
+        return {
+          label: named
+            ? point.label ?? ''
+            : t('model.ganttLabelled', { name: point.xLabel ?? nameX(point.x), label: point.yLabel ?? nameY(point.y) }),
+          row: 0,
+          col: index,
+          declared: index,
+          ...(point.yLabel === undefined
+            ? { value: { label: this.yAxis, value: point.y, axis: 'y' as const }, detail: x }
+            : { detail: [objectDetail(this.yAxis, point.yLabel), x].join(listSeparator()) }),
+          groups: [
+            ...(this.categories ? [`group:${this.categories[index]}`] : []),
+            ...listing.groupsOf(index),
+          ],
+        };
+      }),
+      measures: [
+        { id: VALUE_MEASURE, label: this.yAxis, spoken: true, of: ({ col }) => this.flatPoints[col].y },
+        { id: 'x', label: this.xAxis, spoken: true, of: ({ col }) => this.flatPoints[col].x },
+        ...listing.measures,
+      ],
+      filters: [
+        ...listing.filters,
+        ...[...new Set(this.categories ?? [])].map(name => sharedFilter(`group:${name}`, groupLabel, name)),
+      ],
+    });
+  }
+
+  /**
+   * Which points the list holds, and what a subclass adds to it.
+   *
+   * @returns Indices into `flatPoints`, further orders, and filters with the
+   *   ones a point belongs to
+   */
+  protected listing(): PointListing {
+    return {
+      indices: this.readingOrder.filter(index => Boolean(this.flatPoints[index].label)),
+      measures: [],
+      filters: [],
+      groupsOf: () => [],
+    };
+  }
+
+  /**
+   * Moves to a point of the list.
+   *
+   * In grid navigation, onto its cell, naming the point. Walking point by
+   * point, onto the point itself. Walking columns, onto its
+   * column, or onto its row where the column holds other points and the row
+   * does not, so the landing reads that point alone wherever it can. Where
+   * both hold others the column is read, led by the name of the point chosen,
+   * which a column of several does not say.
+   *
+   * @param key - The key the list gave the point
+   * @returns True when the cursor moved
+   */
+  public override moveToObject(key: string): boolean {
+    const index = this.getObjectList()?.objects.find(object => object.key === key)?.col;
+    const point = index === undefined ? undefined : this.flatPoints[index];
+    if (index === undefined || point === undefined) {
+      return false;
+    }
+    if (this.isInitialEntry) {
+      this.handleInitialEntry();
+    }
+    if (this.isInGridMode) {
+      const cell = this.gridCellOf(index);
+      if (cell === null) {
+        return false;
+      }
+      this.gridRow = cell.row;
+      this.gridCol = cell.col;
+      this.standOn(index);
+    } else if (this.isInPointMode || this.filtering) {
+      this.isInPointMode = true;
+      this.pointModeIndex = index;
+    } else {
+      const row = this.yPointIndices.findIndex(indices => indices.includes(index));
+      const alone = this.xPointIndices[point.xIndex]?.length === 1
+        || row === -1 || this.yPointIndices[row].length > 1;
+      this.mode = alone ? NavMode.COL : NavMode.ROW;
+      this.row = alone ? 0 : row;
+      this.col = alone ? point.xIndex : 0;
+    }
+    this.chosen = index;
+    this.updateVisualPointPosition();
+    this.notifyStateUpdate();
+    this.chosen = null;
+    // Until they move, the mode they enter next starts from this point, not
+    // from another its column, row or cell holds.
+    if (!this.isInPointMode) {
+      this.cellExitIndex = index;
+    }
+    return true;
+  }
+
+  /**
+   * Whether the reader is on a point: the one they just chose, or any of
+   * those their column, row or cell holds.
+   *
+   * @param object - A point of the list
+   * @returns True when the cursor is on it
+   */
+  public override isAtObject(object: ChartObject): boolean {
+    return this.cellExitIndex === null
+      ? this.localPointIndices.includes(object.col)
+      : object.col === this.cellExitIndex;
   }
 }

@@ -2,8 +2,10 @@ import type { ExtremaTarget } from '@type/extrema';
 import type { BarPoint, FormatFunction, MaidrLayer } from '@type/grammar';
 import type { Movable } from '@type/movable';
 import type { XValue } from '@type/navigation';
+import type { ChartObjectList } from '@type/objectList';
 import type { AudioState, BrailleState, DescriptionState, TextState } from '@type/state';
 import type { MessageKey } from '@util/i18n';
+import type { ListedMeasure } from '@util/objectList';
 import type { Dimension, NearestPoint } from './abstract';
 import { Orientation, TraceType } from '@type/grammar';
 import { isXValue } from '@type/navigation';
@@ -11,6 +13,7 @@ import { defaultFormat, defaultLabelFormat } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { moveToXValueInPoints } from '@util/navigation';
+import { buildObjectList, counter, NO_DATA_FILTER, noDataFilter, valueMeasure } from '@util/objectList';
 import { joinSelectorList, legacyListProblem, warnSelectors } from '@util/selectors';
 import { Svg } from '@util/svg';
 import { AbstractTrace } from './abstract';
@@ -969,5 +972,62 @@ export class BarTrace extends AbstractBarPlot<BarPoint> {
    */
   public constructor(layer: MaidrLayer) {
     super(layer, [layer.data as BarPoint[]]);
+  }
+
+  /**
+   * Every bar, as the `o` list offers them: by value, which ranks the
+   * categories, or by name, which finds one of them.
+   *
+   * @returns The list, or null for fewer than two bars
+   */
+  public override getObjectList(): ChartObjectList | null {
+    const isVertical = this.orientation === Orientation.VERTICAL;
+    const nameOf = this.axisNamer(isVertical ? 'x' : 'y');
+    const label = isVertical ? this.yAxis : this.xAxis;
+    return buildObjectList({
+      count: this.listedCount(),
+      items: (this.points[0] ?? []).map((point, col) => {
+        const value = this.barValues[0][col];
+        const detail = this.listedDetail(col);
+        return {
+          label: nameOf(isVertical ? point.x : point.y),
+          row: 0,
+          col,
+          value: { label, value, axis: isVertical ? 'y' as const : 'x' as const },
+          ...(detail === undefined ? {} : { detail }),
+          groups: isMeasured(value) ? [] : [NO_DATA_FILTER],
+        };
+      }),
+      measures: [valueMeasure(label), ...this.listedMeasures()],
+      filters: [noDataFilter()],
+    });
+  }
+
+  /**
+   * How many bars the list holds, in the chart's own word for them.
+   *
+   * @returns The words for a count
+   */
+  protected listedCount(): (count: number) => string {
+    return counter('model.objectCategoriesOne', 'model.objectCategoriesMany');
+  }
+
+  /**
+   * What the list says about a bar beside its value.
+   *
+   * @param _col - Which bar
+   * @returns The detail, or undefined for none
+   */
+  protected listedDetail(_col: number): string | undefined {
+    return undefined;
+  }
+
+  /**
+   * The numbers beside the value a subclass can rank its bars by.
+   *
+   * @returns The measures
+   */
+  protected listedMeasures(): ListedMeasure[] {
+    return [];
   }
 }

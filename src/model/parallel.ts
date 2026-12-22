@@ -1,6 +1,7 @@
 import type { ExtremaTarget } from '@type/extrema';
 import type { LinePoint, MaidrLayer } from '@type/grammar';
 import type { AudioState, BrailleState, DescriptionState, TextState, TraceState } from '@type/state';
+import type { ListedMeasure } from '@util/objectList';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { named } from './abstract';
@@ -519,5 +520,16 @@ export class ParallelTrace extends LineTrace {
     // `LineTrace` reports itself as a 'single line' or 'multiline' plot, which
     // is what the instruction text and the layer-switch cue announce.
     return { ...base, plotType: this.spokenPlotType(t('model.plotTypeParallelCoordinatesSpoken')) };
+  }
+
+  /**
+   * None over a whole observation: its axes have units of their own, so the
+   * highest of its readings ranks nothing. The value on the reader's own axis
+   * does.
+   *
+   * @returns The measures
+   */
+  protected override listedMeasures(): ListedMeasure[] {
+    return [];
   }
 }

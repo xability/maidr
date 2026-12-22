@@ -6,9 +6,11 @@ import type {
   SequenceParticipant,
 } from '@type/grammar';
 import type { Coordinate, MovableDirection, Node } from '@type/movable';
+import type { ChartObject, ChartObjectList } from '@type/objectList';
 import type { AudioState, BrailleState, DescriptionState, TextState, TraceEmptyState } from '@type/state';
 import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
 import { t } from '@util/i18n';
+import { buildObjectList, counter, sharedFilter } from '@util/objectList';
 import { Svg } from '@util/svg';
 import { AbstractTrace, MAX_DESCRIPTION_TABLE_ROWS, named } from './abstract';
 import { MovableGraph } from './movable';
@@ -764,5 +766,47 @@ export class SequenceTrace extends AbstractTrace {
       }
     });
     return nearest;
+  }
+
+  /**
+   * Every message, as the `o` list offers them: in the order they are sent,
+   * or by what they say, narrowed to one participant or one fragment.
+   *
+   * @returns The list, or null for fewer than two messages
+   */
+  public override getObjectList(): ChartObjectList | null {
+    const fragments = [...new Set(this.steps.flatMap(step => step.fragments))];
+    return buildObjectList({
+      count: counter('model.objectMessagesOne', 'model.objectMessagesMany'),
+      items: this.steps.map((step, col) => ({
+        label: step.message.text?.trim() || t('model.seqUntitled'),
+        row: 0,
+        col,
+        detail: this.route(step),
+        groups: [
+          `lane:${step.from}`,
+          `lane:${step.to}`,
+          ...step.fragments.map(fragment => `fragment:${fragment}`),
+        ],
+      })),
+      filters: [
+        ...this.lanes.map((lane, at) => ({
+          id: `lane:${at}`,
+          label: t('model.objectFilterInvolving', { name: lane.name }),
+        })),
+        ...fragments.map(fragment => sharedFilter(`fragment:${fragment}`, t('model.seqFragment'), fragment)),
+      ],
+    });
+  }
+
+  /**
+   * Whether the reader is on a message, from the full sequence or from a
+   * lifeline that holds it.
+   *
+   * @param object - A message of the list
+   * @returns True when the cursor is on it
+   */
+  public override isAtObject(object: ChartObject): boolean {
+    return this.rows[this.row]?.[this.col] === object.col;
   }
 }

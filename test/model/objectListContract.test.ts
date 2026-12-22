@@ -2,12 +2,12 @@ import type { AbstractTrace } from '@model/abstract';
 import type { Maidr, MaidrLayer } from '@type/grammar';
 import type { ChartObjectList } from '@type/objectList';
 import type { Observer } from '@type/observable';
-import type { NonEmptyTraceState, TraceState } from '@type/state';
+import type { NonEmptyTraceState, TextState, TraceState } from '@type/state';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from '@jest/globals';
 import { TraceFactory } from '@model/factory';
-import { TraceType } from '@type/grammar';
+import { Orientation, TraceType } from '@type/grammar';
 import { arrangeObjects } from '@util/objectList';
 
 /**
@@ -98,6 +98,125 @@ const INLINE: Record<string, MaidrLayer> = {
   } as MaidrLayer,
 };
 
+/** Charts drawn along axes, whose lists name categories, series, groups or points. */
+const ALONG_AXES: Record<string, MaidrLayer> = {
+  'bar': { id: 'bar', type: TraceType.BAR, data: [{ x: 'A', y: 1 }, { x: 'B', y: 3 }, { x: 'C', y: 2 }] },
+  'horizontal bar': { id: 'hbar', type: TraceType.BAR, orientation: Orientation.HORIZONTAL, data: [{ x: 1, y: 'A' }, { x: 3, y: 'B' }] },
+  'funnel': { id: 'funnel', type: TraceType.FUNNEL, data: [{ x: 'Visit', y: 100 }, { x: 'Cart', y: 40 }, { x: 'Pay', y: 30 }] },
+  'stacked bar': {
+    id: 'stacked',
+    type: TraceType.STACKED,
+    data: [
+      [{ x: 'A', y: 1, z: 'low' }, { x: 'B', y: 2, z: 'low' }],
+      [{ x: 'A', y: 4, z: 'high' }, { x: 'B', y: 3, z: 'high' }],
+    ],
+  },
+  'diverging bar': {
+    id: 'diverging',
+    type: TraceType.DIVERGING,
+    data: [
+      [{ x: '0-9', y: -1, z: 'Men' }, { x: '10-19', y: -2, z: 'Men' }],
+      [{ x: '0-9', y: 4, z: 'Women' }, { x: '10-19', y: 3, z: 'Women' }],
+    ],
+  },
+  'multi-line': {
+    id: 'lines',
+    type: TraceType.LINE,
+    data: [
+      [{ x: 1, y: 1, z: 'North' }, { x: 2, y: 5, z: 'North' }],
+      [{ x: 1, y: 3, z: 'South' }, { x: 2, y: 2, z: 'South' }],
+    ],
+  },
+  'box': {
+    id: 'box',
+    type: TraceType.BOX,
+    data: [
+      { z: 'a', lowerOutliers: [], min: 1, q1: 2, q2: 3, q3: 4, max: 5, upperOutliers: [9] },
+      { z: 'b', lowerOutliers: [], min: 1, q1: 3, q2: 6, q3: 8, max: 9, upperOutliers: [] },
+    ],
+  },
+  'error bar': {
+    id: 'error',
+    type: TraceType.ERROR_BAR,
+    data: [{ x: 'a', y: 2, yMin: 1, yMax: 3 }, { x: 'b', y: 5, yMin: 1, yMax: 8 }],
+  },
+  'dumbbell': {
+    id: 'dumbbell',
+    type: TraceType.DUMBBELL,
+    data: { points: [{ x: 'a', start: 1, end: 3 }, { x: 'b', start: 5, end: 2 }] },
+  },
+  'waterfall': {
+    id: 'waterfall',
+    type: TraceType.WATERFALL,
+    data: [
+      { x: 'Open', start: 0, end: 10, delta: 10, kind: 'total' },
+      { x: 'Sales', start: 10, end: 14, delta: 4, kind: 'increase' },
+      { x: 'Costs', start: 14, end: 8, delta: -6, kind: 'decrease' },
+    ],
+  },
+  'gantt': {
+    id: 'gantt',
+    type: TraceType.GANTT,
+    data: { points: [[{ x: 'Dev', start: 0, end: 4, label: 'api' }, { x: 'Dev', start: 4, end: 5, label: 'ui' }], [{ x: 'QA', start: 3, end: 6 }]] },
+  },
+  'sequence': {
+    id: 'sequence',
+    type: TraceType.SEQUENCE,
+    data: { participants: [{ id: 'A' }, { id: 'B' }], messages: [{ from: 'A', to: 'B', text: 'hi' }, { from: 'B', to: 'A', text: 'yo' }] },
+  },
+  'heatmap': { id: 'heat', type: TraceType.HEATMAP, data: { x: ['a', 'b'], y: ['c', 'd'], points: [[1, 2], [null, 4]] } },
+  'candlestick': {
+    id: 'candle',
+    type: TraceType.CANDLESTICK,
+    data: [
+      { value: 'Mon', open: 1, high: 4, low: 1, close: 3, volume: 5, volatility: 3 },
+      { value: 'Tue', open: 3, high: 4, low: 1, close: 2, volume: 9, volatility: 3 },
+    ],
+  },
+  'labelled scatter': {
+    id: 'scatter',
+    type: TraceType.SCATTER,
+    data: [{ x: 1, y: 1, label: 'one' }, { x: 1, y: 3, label: 'two' }, { x: 2, y: 3, label: 'three' }, { x: 4, y: 9 }],
+  },
+  'volcano': {
+    id: 'volcano',
+    type: TraceType.VOLCANO,
+    thresholdOptions: { significance: 2, effect: 1 },
+    data: [{ x: -2, y: 5, label: 'TP53', group: 'chr1' }, { x: 0.1, y: 1, group: 'chr1' }, { x: 3, y: 4, label: 'MYC', group: 'chr2' }],
+  },
+} as unknown as Record<string, MaidrLayer>;
+
+/** The same charts as their example pages ship them. */
+const EXAMPLE_PAGES = [
+  'dot',
+  'lollipop',
+  'normalized-barplot',
+  'pyramid',
+  'mosaic',
+  'area',
+  'area-overlapping',
+  'bump',
+  'parallel',
+  'radar',
+  'roc',
+  'pr-curve',
+  'survival',
+  'boxen',
+  'ridgeline',
+  'errorbar',
+  'errorbar-grouped',
+  'forest',
+  'clustered-heatmap',
+  'manhattan',
+  'volcano',
+  'gantt',
+  'dumbbell',
+  'waterfall',
+  'funnel',
+  'normalized-area',
+  'polar-area',
+];
+
 const CHARTS: [string, () => MaidrLayer][] = [
   ['network', () => exampleLayer('network.html')],
   ['directed graph', () => exampleLayer('directed-graph.html')],
@@ -112,6 +231,8 @@ const CHARTS: [string, () => MaidrLayer][] = [
   ['venn', () => INLINE.venn],
   ['pie', () => INLINE.pie],
   ['unvalued tree', () => INLINE.tree],
+  ...Object.entries(ALONG_AXES).map(([name, layer]): [string, () => MaidrLayer] => [name, () => layer]),
+  ...EXAMPLE_PAGES.map((page): [string, () => MaidrLayer] => [`${page}.html`, () => exampleLayer(`${page}.html`)]),
 ];
 
 /**
@@ -126,6 +247,25 @@ function build(layer: MaidrLayer): { trace: AbstractTrace; list: ChartObjectList
     throw new Error(`${layer.type} offers no object list`);
   }
   return { trace, list };
+}
+
+/**
+ * Whether an announcement says an object's name, which on a chart of series or
+ * points is not always where it opens: a series is named beside the x it is
+ * read at, and "Q1, North" is a category and a series.
+ * @param text - The announcement
+ * @param label - The name the list gave
+ * @returns True when every part of the name is said
+ */
+function namedIn(text: TextState, label: string): boolean {
+  const said = [
+    text.main.value,
+    text.cross?.value,
+    text.z?.value,
+    text.section,
+    ...(text.asides ?? []).map(aside => aside.value),
+  ].map(String).join(' | ');
+  return said.includes(label) || label.split(', ').every(part => said.includes(part));
 }
 
 describe.each(CHARTS)('the %s object list', (_name, layerOf) => {
@@ -204,9 +344,8 @@ describe.each(CHARTS)('the %s object list', (_name, layerOf) => {
       expect(trace.moveToObject(object.key)).toBe(true);
 
       expect(seen).toHaveLength(1);
-      expect(trace.row).toBe(object.row);
-      expect(trace.col).toBe(object.col);
-      expect(String((seen[0] as NonEmptyTraceState).text.main.value)).toBe(object.label);
+      expect(trace.isAtObject(object)).toBe(true);
+      expect(namedIn((seen[0] as NonEmptyTraceState).text, object.label)).toBe(true);
     }
   });
 
@@ -220,15 +359,15 @@ describe.each(CHARTS)('the %s object list', (_name, layerOf) => {
   });
 });
 
-describe('charts walked along their axes', () => {
-  const LAYERS: MaidrLayer[] = [
-    { id: 'bar', type: TraceType.BAR, data: [{ x: 'A', y: 1 }, { x: 'B', y: 2 }] },
-    { id: 'line', type: TraceType.LINE, data: [[{ x: 1, y: 1 }, { x: 2, y: 3 }]] },
-    { id: 'scatter', type: TraceType.SCATTER, data: [{ x: 1, y: 1 }, { x: 2, y: 3 }] },
-    { id: 'heat', type: TraceType.HEATMAP, data: { x: ['a', 'b'], y: ['c'], points: [[1, 2]] } },
-  ] as MaidrLayer[];
+describe('charts whose list would repeat a numeric axis', () => {
+  const LAYERS: [string, MaidrLayer][] = [
+    ['histogram', { id: 'hist', type: TraceType.HISTOGRAM, data: [{ x: 1, y: 1, xMin: 0, xMax: 2, yMin: 0, yMax: 1 }, { x: 3, y: 2, xMin: 2, xMax: 4, yMin: 0, yMax: 2 }] }],
+    ['single line', { id: 'line', type: TraceType.LINE, data: [[{ x: 1, y: 1 }, { x: 2, y: 3 }]] }],
+    ['unnamed scatter', { id: 'scatter', type: TraceType.SCATTER, data: [{ x: 1, y: 1 }, { x: 2, y: 3 }] }],
+    ['one bar', { id: 'bar', type: TraceType.BAR, data: [{ x: 'A', y: 1 }] }],
+  ] as unknown as [string, MaidrLayer][];
 
-  test.each(LAYERS.map(layer => [layer.type, layer] as const))('should offer no object list on a %s chart', (_type, layer) => {
+  test.each(LAYERS)('should offer no object list on a %s', (_type, layer) => {
     const trace = TraceFactory.create(layer) as AbstractTrace;
 
     expect(trace.getObjectList()).toBeNull();

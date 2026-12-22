@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import { BasePage } from '../page-objects/base-page';
 import { BarPlotPage } from '../page-objects/plots/barplot-page';
+import { HistogramPage } from '../page-objects/plots/histogram-page';
 import { PiePlotPage } from '../page-objects/plots/pie-page';
 import { TestConstants } from '../utils/constants';
 
@@ -225,10 +226,26 @@ test.describe('Object list on a pie', () => {
 });
 
 test.describe('Object list on a chart walked along its axes', () => {
-  test('should say there is no list rather than open one', async ({ page }) => {
+  test('should rank the bars of a bar chart and jump to the one chosen', async ({ page }) => {
     const bar = new BarPlotPage(page);
     await bar.navigateToBarPlot();
     await bar.activateMaidr();
+
+    await page.keyboard.press('o');
+    await expect(objectList(page)).toBeVisible();
+    await page.keyboard.press('s');
+    await expect.poll(() => focusedName(page)).toMatch(/highest first: Sat/);
+    await page.keyboard.press('Enter');
+
+    await expect(objectList(page)).toHaveCount(0);
+    await expect(page.locator(`#${TestConstants.MAIDR_NOTIFICATION_CONTAINER} ${TestConstants.PARAGRAPH}`).first())
+      .toHaveText(/Sat/);
+  });
+
+  test('should say there is no list on a histogram rather than open one', async ({ page }) => {
+    const histogram = new HistogramPage(page);
+    await histogram.navigateToHistogram();
+    await histogram.activateMaidr();
 
     await page.keyboard.press('o');
 

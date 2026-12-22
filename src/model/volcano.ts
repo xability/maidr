@@ -1,8 +1,10 @@
 import type { MaidrLayer, VolcanoPoint } from '@type/grammar';
 import type { DescriptionState, TextAside, TextState } from '@type/state';
 import type { RotorFilterUnit } from './abstract';
+import type { PointListing } from './scatter';
 import { defaultFormat } from '@util/format';
 import { t } from '@util/i18n';
+import { sharedFilter } from '@util/objectList';
 import { ScatterTrace } from './scatter';
 
 /** The rotor unit's key, which the trace recognises a move request by. */
@@ -438,5 +440,38 @@ export class VolcanoTrace extends ScatterTrace {
       }
     }
     return seen.size > 0 ? seen.size : null;
+  }
+
+  /**
+   * The named points and those that clear the threshold, whether the chart
+   * names them or not: they are what it was drawn to find.
+   *
+   * @returns The points, by how far each is from no effect as well where the
+   *   chart declares an effect cutoff, narrowed to the findings or a region
+   */
+  protected override listing(): PointListing {
+    const findings = new Set(this.significantIndices);
+    const regions = new Set(this.declared.map(point => point.group).filter(group => Boolean(group)));
+    return {
+      indices: this.readingOrder.filter(index =>
+        findings.has(index) || Boolean(this.flatPoints[index].label)),
+      measures: this.effect === null
+        ? []
+        : [{
+            id: 'from-zero',
+            label: t('model.objectMeasureFromZero', { axis: this.xAxis }),
+            directions: ['descending'],
+            of: ({ col }) => Math.abs(this.flatPoints[col].x),
+          }],
+      filters: [
+        { id: 'cleared', label: t('model.objectFilterCleared') },
+        ...[...regions].map(region =>
+          sharedFilter(`region:${region}`, t('model.asideRegion'), String(region))),
+      ],
+      groupsOf: index => [
+        ...(findings.has(index) ? ['cleared'] : []),
+        `region:${this.declared[index]?.group}`,
+      ],
+    };
   }
 }

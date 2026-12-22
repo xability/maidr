@@ -41,7 +41,7 @@ focus in the braille text area.
 | Go to Minimum Value                       | [ (open bracket)            | [ (open bracket)            |
 | Go to Maximum Value                       | ] (close bracket)           | ] (close bracket)           |
 | Go To Extrema (a list of points to jump to) | G                         | G                           |
-| Open the object list (every node, tile or region of a chart without axes) | O | O |
+| Open the object list (every node, category or series of a chart) | O | O |
 | Choose Scatter Plot Groups to Include      | Shift + Z                   | Shift + Z                   |
 | Move to Next Layer                        | Page Up                     | Page Up (Fn + Up)           |
 | Move to Previous Layer                    | Page Down                   | Page Down (Fn + Down)       |
@@ -555,13 +555,18 @@ dialog, and **Alt + C** (**Option + C**) or **Escape** closes it without saving.
 
 ### Object List
 
-On a chart that is not walked along x and y axes -- a network, a directed
-graph, a sankey, alluvial or chord diagram, a treemap, sunburst, icicle, tree
-or circle packing, a Venn diagram, a word cloud, a pie or a map -- **O** opens
-a list of every object on the current layer: every node, tile, region, term
-or slice. Pick one and press **Enter** to jump straight there; the chart then
-announces it, shows it in braille and highlights it as if you had walked to
-it. On any other chart, **O** says the chart has no object list.
+**O** opens a list of every object on the current layer: every node, tile,
+region, term or slice; every bar, segment or stage; every series; every group
+of a box, violin or ridgeline chart; every interval, message, cell, period or
+named point. Pick one and press **Enter** to jump straight there; the chart
+then announces it, shows it in braille and highlights it as if you had walked
+to it. It is the quick way to find one thing by name, or to hear what is
+highest, lowest or changed most without walking the whole chart.
+
+A chart whose list would only repeat a numeric axis has none, and **O** says
+so: a histogram, a hexbin plot, a contour plot, percentile bands, a rug plot,
+a gauge, a single line, and a scatter plot whose points have no names. Nor has
+a chart with only one object.
 
 | Function                                  | Key (Windows)               | Key (Mac)                   |
 | ----------------------------------------- | --------------------------- | --------------------------- |
@@ -592,6 +597,22 @@ layout, a map).
 | Word cloud | Weight, highest or lowest first; name | Terms with no weight |
 | Pie | Clockwise; share, highest or lowest first; name | Slices with no value |
 | Map | Name; value, highest or lowest first; number of neighbors; map order | Regions higher or lower than all their neighbors; regions with no data |
+| Bar, dot, lollipop, polar area | Chart order; value, highest or lowest first; name | Bars with no value |
+| Funnel | As a bar chart, and the share of the stage before that was retained, lowest or highest first | Stages with no value |
+| Stacked, dodged, normalized, diverging, mosaic | Chart order; value, highest or lowest first; name. The sum or balance row is not listed | The category you are on; each series; segments with no value |
+| Line, area, step, smooth, survival, with two or more series | Chart order; value at the x you are on; highest value; lowest value; change from first to last; name | None |
+| Radar, parallel coordinates | Chart order; value on the axis you are on; name | None |
+| Bump | Chart order; rank at the period you are on; places gained; name | None |
+| ROC, precision-recall | Chart order; value at the x you are on; area under the curve or average precision; name | None |
+| Box, boxen, violin, ridgeline | Chart order; median, or for a curve its densest value; interquartile range (box, violin with a box); number of outliers (box, boxen); name | None |
+| Error bar, forest | Chart order; estimate; interval width; weight (forest); name | Each group; studies that do or do not cross the null; pooled estimates |
+| Dumbbell | Chart order; change; either end; name | Increased; decreased |
+| Waterfall | Chart order; contribution, totals last; name | Increases; decreases; totals |
+| Gantt | Chart order; start; length; name | Intervals overlapping the one you are on; each lane of two or more |
+| Sequence diagram | Chart order; name | Messages involving each participant; each fragment |
+| Heatmap | Chart order; value, highest or lowest first; name | The column and the row you are on; cells with no value |
+| Candlestick | Chart order; close; change from open to close; volatility; volume; name | Bullish, bearish and neutral periods |
+| Scatter, volcano, Manhattan | Chart order; y; x; distance from zero (volcano); name. Named points, and on a volcano or Manhattan plot those that clear the threshold | Points that clear the threshold; each group or region |
 
 An order or filter is offered only where it tells objects apart, and a filter
 only where it leaves something in and something out. Centrality is computed
@@ -599,6 +620,13 @@ the first time you choose it. It is not offered where no node lies between two
 others, which would score every node alike, nor on graphs too large to compute
 it quickly. While the list is sorted by a measure the row does not
 already state, such as betweenness, each object is read with its value.
+
+Choosing a series keeps the x you are on, and choosing a group keeps the
+section, so the jump compares it with where you were. On a scatter plot whose
+point shares both its x and its y with others, the landing reads them together
+and says the name of the one you chose. In grid navigation the jump goes to
+the cell that holds the point. The list is not offered in cluster or
+intersection navigation, where the cursor is not a point.
 
 ### Tactile Graphics Display
 

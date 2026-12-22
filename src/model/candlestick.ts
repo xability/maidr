@@ -8,6 +8,7 @@ import type {
 } from '@type/grammar';
 import type { Movable, MovableDirection } from '@type/movable';
 import type { XValue } from '@type/navigation';
+import type { ChartObject, ChartObjectList } from '@type/objectList';
 import type { AudioState, AxisType, BrailleState, DescriptionState, TextState, TraceState } from '@type/state';
 import type { Ohlc } from '@util/candlePattern';
 import type { MessageKey } from '@util/i18n';
@@ -29,6 +30,7 @@ import { defaultFormat } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { computeIndexAndSegment } from '@util/navigation';
+import { buildObjectList, counter, valueMeasure } from '@util/objectList';
 import { Svg } from '@util/svg';
 import { watchViewport } from '@util/viewport';
 import { extremumAt } from './extremaTarget';
@@ -1799,5 +1801,67 @@ export class Candlestick extends AbstractTrace {
       rows: this.candleValues.length,
       cols: this.candles.length,
     };
+  }
+
+  /**
+   * Every period, as the `o` list offers them: by its close, how far it moved
+   * from open to close, how far it ranged, or how much was traded, narrowed to
+   * one direction. Choosing one keeps the price the reader is on.
+   *
+   * @returns The list, or null for fewer than two periods
+   */
+  public override getObjectList(): ChartObjectList | null {
+    const isHorizontal = this.orientation === Orientation.HORIZONTAL;
+    const nameOf = this.axisNamer(isHorizontal ? 'y' : 'x');
+    const label = t('model.tableClose');
+    const axis = isHorizontal ? 'x' as const : 'y' as const;
+    const row = Math.max(0, this.sections.indexOf(this.currentSegmentType ?? 'close'));
+    return buildObjectList({
+      count: counter('model.objectPeriodsOne', 'model.objectPeriodsMany'),
+      items: this.candles.map((candle, col) => ({
+        label: nameOf(candle.value),
+        row,
+        col,
+        value: { label, value: candle.close, axis },
+        ...(candle.trend === undefined ? {} : { detail: t(TREND_LABEL[candle.trend]) }),
+        groups: candle.trend === undefined ? [] : [candle.trend],
+        candle,
+      })),
+      measures: [
+        valueMeasure(label),
+        {
+          id: 'change',
+          label: t('model.tableChange'),
+          axis,
+          of: ({ candle }) => (!this.hasOpen || candle.open === undefined
+            ? Number.NaN
+            : candle.close - candle.open),
+        },
+        {
+          id: 'volatility',
+          label: t('model.tableVolatility'),
+          axis,
+          of: ({ candle }) => candle.volatility,
+        },
+        {
+          id: 'volume',
+          label: t('model.tableVolume'),
+          of: ({ candle }) => candle.volume ?? Number.NaN,
+        },
+      ],
+      filters: (['Bull', 'Bear', 'Neutral'] as const)
+        .map(trend => ({ id: trend, label: t(TREND_LABEL[trend]) })),
+    });
+  }
+
+  /**
+   * Whether the reader is on a period, whichever of its prices they are on:
+   * the cursor's row is that price's rank within the period, not a section.
+   *
+   * @param object - A period of the list
+   * @returns True when the cursor is on it
+   */
+  public override isAtObject(object: ChartObject): boolean {
+    return object.col === this.currentPointIndex;
   }
 }

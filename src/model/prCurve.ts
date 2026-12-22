@@ -1,6 +1,7 @@
 import type { ExtremaTarget } from '@type/extrema';
 import type { MaidrLayer, PrCurvePoint } from '@type/grammar';
 import type { DescriptionState, TextState, TraceState } from '@type/state';
+import type { ListedMeasure } from '@util/objectList';
 import { defaultFormat, fixedText, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
@@ -427,5 +428,14 @@ export class PrCurveTrace extends RateCurveTrace {
     }));
 
     return [...targets, ...intersections];
+  }
+
+  /**
+   * A precision-recall curve is ranked by its average precision.
+   *
+   * @returns The measures
+   */
+  protected override listedMeasures(): ListedMeasure[] {
+    return [{ id: 'average-precision', label: t('model.statAveragePrecision'), of: ({ row }) => this.averagePrecisions[row] }];
   }
 }

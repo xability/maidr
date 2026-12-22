@@ -51,6 +51,24 @@ describe('scatter group readings', () => {
     expect(verbose.text.format(verbose.trace.state)).toBe('Cell [1,1], 4 points, X is 0.0 through 5.0, Y is 0.00 through 5.00. Press Enter to explore individual points.');
   });
 
+  it('names the point chosen from the object list when it lands on its grid cell, in both modes', () => {
+    const { trace, text } = setup([{ x: 1, y: 2, label: 'Ada' }, { x: 7, y: 8, label: 'Bo' }]);
+    trace.setGridMode(true);
+    const key = trace.getObjectList()!.objects.find(object => object.label === 'Bo')!.key;
+    const readings: string[] = [];
+    trace.addObserver({ update: (state) => {
+      readings.push(text.format(state));
+      text.toggle();
+      readings.push(text.format(state));
+    } });
+
+    trace.moveToObject(key);
+
+    expect(readings).toHaveLength(2);
+    expect(readings[0]).toMatch(/^Cell \[\d,\d\], .*Bo, X is/);
+    expect(readings[1]).toMatch(/^Cell \[\d,\d\], Bo, /);
+  });
+
   it('preserves short readings and gives the row anchor and extent their own axis formats', () => {
     const { trace, text } = setup([4, 2, 1, 3].map(x => ({ x, y: 2.25 })));
     expect(text.format(trace.state)).toBe('X is 1.0, Y is 2.25');

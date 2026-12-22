@@ -1,12 +1,14 @@
 import type { ExtremaTarget } from '@type/extrema';
 import type { BoxenBoxesSelector, BoxenPoint, BoxenSelector, LetterValueLevel, MaidrLayer } from '@type/grammar';
 import type { Movable, MovableDirection } from '@type/movable';
+import type { ChartObjectList } from '@type/objectList';
 import type { AudioState, BrailleState, DescriptionState, TextAside, TextState } from '@type/state';
 import type { Dimension, NearestPoint } from './abstract';
 import { Orientation } from '@type/grammar';
 import { defaultFormat, listSeparator, numberText } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
+import { buildObjectList, counter, valueMeasure } from '@util/objectList';
 import { Svg } from '@util/svg';
 import { AbstractTrace } from './abstract';
 import { extremumAt } from './extremaTarget';
@@ -1505,5 +1507,38 @@ export class BoxenTrace extends AbstractTrace {
   private authoredNameAt(row: number): string | null {
     const name = this.points[row]?.z;
     return typeof name === 'string' && name.trim() !== '' ? name.trim() : null;
+  }
+
+  /**
+   * Every distribution, as the `o` list offers them: by its median or by how
+   * many outliers it has. Choosing one lands where Up and Down would, on the
+   * stop for the percentile the reader is on.
+   *
+   * @returns The list, or null for fewer than two distributions
+   */
+  public override getObjectList(): ChartObjectList | null {
+    const isHorizontal = this.orientation === Orientation.HORIZONTAL;
+    const nameOf = this.axisNamer(isHorizontal ? 'y' : 'x');
+    const anchor = (this.isInitialEntry ? undefined : this.held ?? this.stops[this.row]?.[this.col]?.anchor)
+      ?? { quantile: 0.5 };
+    const label = t('model.statMedian');
+    return buildObjectList({
+      count: counter('model.objectGroupsOne', 'model.objectGroupsMany'),
+      items: this.points.map((point, row) => ({
+        label: nameOf(point.z),
+        row,
+        col: !this.isInitialEntry && row === this.row ? this.col : this.stopFor(row, anchor),
+        value: { label, value: Number(point.median), axis: isHorizontal ? 'x' as const : 'y' as const },
+      })),
+      measures: [
+        valueMeasure(label),
+        {
+          id: 'outliers',
+          label: t('model.statOutliers'),
+          directions: ['descending'],
+          of: ({ row }) => this.stops[row].length - this.rungs[row].length,
+        },
+      ],
+    });
   }
 }

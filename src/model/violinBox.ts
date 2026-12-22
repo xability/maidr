@@ -3,6 +3,7 @@ import type { ExtremaTarget } from '@type/extrema';
 import type { BoxPoint, BoxSelector, MaidrLayer, ViolinOptions } from '@type/grammar';
 import type { Movable, MovableDirection } from '@type/movable';
 import type { XValue } from '@type/navigation';
+import type { ChartObjectList } from '@type/objectList';
 import type { AudioState, AxisType, BrailleState, DescriptionState, TextState } from '@type/state';
 import type { Edge, LineRequest, MarkerPaint, WhiskerRequest } from '@util/svg';
 import type { Dimension, NearestPoint } from './abstract';
@@ -10,6 +11,7 @@ import { BoxplotSection, boxSectionLabel } from '@type/boxplotSection';
 import { Orientation } from '@type/grammar';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
+import { buildObjectList, counter, valueMeasure } from '@util/objectList';
 import { Svg } from '@util/svg';
 import { watchViewport } from '@util/viewport';
 import { AbstractTrace } from './abstract';
@@ -1155,5 +1157,42 @@ export class ViolinBoxTrace extends AbstractTrace {
     const { row: safeRow, col: safeCol } = this.getSafeIndices();
     this.row = safeRow;
     this.col = safeCol;
+  }
+
+  /**
+   * Every violin, as the `o` list offers them: by its median, where the chart
+   * draws one, or by how widely its middle half spreads. Choosing one keeps
+   * the section the reader is on.
+   *
+   * @returns The list, or null for fewer than two groups
+   */
+  public override getObjectList(): ChartObjectList | null {
+    const isHorizontal = this.orientation === Orientation.HORIZONTAL;
+    const nameOf = this.axisNamer(isHorizontal ? 'y' : 'x');
+    // The section the reader is on, or the middle one before they have entered.
+    const section = this.isInitialEntry
+      ? Math.max(0, this.sections.indexOf(BoxplotSection.Q2))
+      : isHorizontal ? this.col : this.row;
+    const median = { label: t('model.statMedian'), axis: isHorizontal ? 'x' as const : 'y' as const };
+    const showsMedian = this.sections.includes(BoxplotSection.Q2);
+    return buildObjectList({
+      count: counter('model.objectGroupsOne', 'model.objectGroupsMany'),
+      items: this.points.map((point, index) => ({
+        label: nameOf(groupNameAt(this.points, index, 'model.nounViolin')),
+        row: isHorizontal ? index : section,
+        col: isHorizontal ? section : index,
+        ...(showsMedian ? { value: { ...median, value: point.q2 } } : {}),
+        point,
+      })),
+      measures: [
+        valueMeasure(median.label),
+        {
+          id: 'interquartile-range',
+          label: t('model.statInterquartileRange'),
+          axis: median.axis,
+          of: ({ point }) => point.q3 - point.q1,
+        },
+      ],
+    });
   }
 }

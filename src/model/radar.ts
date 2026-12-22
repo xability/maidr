@@ -1,10 +1,13 @@
 import type { LinePoint, MaidrLayer } from '@type/grammar';
 import type { MovableDirection } from '@type/movable';
+import type { ChartObjectList } from '@type/objectList';
 import type { AudioState, DescriptionState, TraceState } from '@type/state';
 import type { MessageKey } from '@util/i18n';
+import type { ListedMeasure } from '@util/objectList';
 import { PieDirection, TraceType } from '@type/grammar';
 import { defaultLabelFormat, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
+import { buildObjectList, counter, valueMeasure } from '@util/objectList';
 import { LineTrace } from './line';
 
 /**
@@ -426,5 +429,39 @@ export class RadarTrace extends LineTrace {
     }
     const degrees = (angle * 180) / Math.PI;
     return ((degrees % 360) + 360) % 360;
+  }
+
+  /**
+   * None over a whole profile: the spokes need not share a unit, so the
+   * highest of them ranks nothing. The value on the reader's own spoke does.
+   *
+   * @returns The measures
+   */
+  protected override listedMeasures(): ListedMeasure[] {
+    return [];
+  }
+
+  /**
+   * The series, or on a chart of one -- a polar area chart is always one --
+   * its spokes, which are named and ranked as the bars of a bar chart are.
+   *
+   * @returns The list, or null for fewer than two of either
+   */
+  public override getObjectList(): ChartObjectList | null {
+    const spokes = this.points[0];
+    if (this.points.length !== 1 || spokes === undefined) {
+      return super.getObjectList();
+    }
+    const nameOf = this.axisNamer('x');
+    return buildObjectList({
+      count: counter('model.objectCategoriesOne', 'model.objectCategoriesMany'),
+      items: spokes.map((point, col) => ({
+        label: nameOf(point.x),
+        row: 0,
+        col,
+        value: { label: this.yAxis, value: this.lineValues[0][col], axis: 'y' as const },
+      })),
+      measures: [valueMeasure(this.yAxis)],
+    });
   }
 }

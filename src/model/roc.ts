@@ -1,6 +1,7 @@
 import type { ExtremaTarget } from '@type/extrema';
 import type { MaidrLayer, RocPoint } from '@type/grammar';
 import type { DescriptionState, TextState, TraceState } from '@type/state';
+import type { ListedMeasure } from '@util/objectList';
 import { defaultFormat, fixedText, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
@@ -348,5 +349,14 @@ export class RocTrace extends RateCurveTrace {
     }));
 
     return [...targets, ...intersections];
+  }
+
+  /**
+   * A ROC curve is ranked by the area under it.
+   *
+   * @returns The measures
+   */
+  protected override listedMeasures(): ListedMeasure[] {
+    return [{ id: 'area', label: t('model.statAreaUnderCurve'), of: ({ row }) => this.areas[row] }];
   }
 }

@@ -1,5 +1,6 @@
 import type { ContourPoint, LinePoint, MaidrLayer } from '@type/grammar';
 import type { MovableDirection } from '@type/movable';
+import type { ChartObjectList } from '@type/objectList';
 import type { DescriptionState, TextState, TraceState } from '@type/state';
 import type { ShapeOutline } from '@util/svg';
 import { contourCurveLevel, contourLevelCount } from '@util/contourLevel';
@@ -1115,5 +1116,15 @@ export class ContourTrace extends LineTrace {
       ? null
       : { closest, widest };
     return this.extremes;
+  }
+
+  /**
+   * No list: the levels of a contour are steps of one numeric scale, which Up
+   * and Down already walk in order.
+   *
+   * @returns Null
+   */
+  public override getObjectList(): ChartObjectList | null {
+    return null;
   }
 }

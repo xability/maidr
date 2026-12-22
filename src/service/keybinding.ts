@@ -466,7 +466,7 @@ const TRACE_KEYMAP = {
   GO_TO_MIN_VALUE: key(`[`, 'keybinding.goToMinimumValue', { helpKey: '[ (open bracket)' }),
   GO_TO_MAX_VALUE: key(`]`, 'keybinding.goToMaximumValue', { helpKey: '] (close bracket)' }),
 
-  // Every node, tile or region of a chart without axes, as a list to jump
+  // Every node, category or series of a chart, as a list to jump
   // from. Bound on every chart, so the command itself says when a chart has
   // no such list -- the key no longer reaches the unassigned-key warning.
   OBJECT_LIST_TOGGLE: key(`o`, 'keybinding.openObjectList'),

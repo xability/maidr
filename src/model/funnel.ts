@@ -1,8 +1,10 @@
 import type { MaidrLayer } from '@type/grammar';
 import type { AudioState, DescriptionState, TextState, TraceState } from '@type/state';
+import type { ListedMeasure } from '@util/objectList';
 import { Orientation } from '@type/grammar';
 import { defaultFormat, percentText } from '@util/format';
 import { t } from '@util/i18n';
+import { counter, objectDetail } from '@util/objectList';
 import { BarTrace, isMeasured, missingText } from './bar';
 
 /**
@@ -319,5 +321,39 @@ export class FunnelTrace extends BarTrace {
     }
 
     return { ...base, plotType: this.spokenPlotType(t('model.plotTypeFunnel')) };
+  }
+
+  protected override listedCount(): (count: number) => string {
+    return counter('model.objectStagesOne', 'model.objectStagesMany');
+  }
+
+  /**
+   * What fraction of the stage before got this far, which the entry stage has
+   * none of.
+   *
+   * @param col - Which stage
+   * @returns The detail, or undefined where there is no fraction
+   */
+  protected override listedDetail(col: number): string | undefined {
+    const retention = this.retention[col];
+    return col === 0 || !isMeasured(retention)
+      ? undefined
+      : objectDetail(t('model.asideRetained'), asPercent(retention));
+  }
+
+  /**
+   * The stages by how much of the one before they kept, so the worst drop is
+   * one key away.
+   *
+   * @returns The measure
+   */
+  protected override listedMeasures(): ListedMeasure[] {
+    return [{
+      id: 'retained',
+      label: t('model.asideRetained'),
+      spoken: true,
+      directions: ['ascending', 'descending'],
+      of: ({ col }) => (col === 0 ? Number.NaN : this.retention[col]),
+    }];
   }
 }

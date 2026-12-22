@@ -4,7 +4,51 @@ import { Box, Button, IconButton, Typography } from '@mui/material';
 import { useLocale } from '@state/hook/useLocale';
 import { useViewModel, useViewModelState } from '@state/hook/useViewModel';
 import { visuallyHidden } from '@ui/visuallyHidden';
-import React, { useCallback, useLayoutEffect, useRef } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+
+/**
+ * How many rows are mounted either side of the selection, and how many more
+ * each time the list is scrolled to the end of those.
+ */
+const ROWS_AROUND = 60;
+
+/** How near an end of the mounted rows a scroll brings in more, in pixels. */
+const SCROLL_MARGIN = 200;
+
+/** The rows mounted, as a half-open range, for one arrangement of the list. */
+interface MountedRows {
+  readonly revision: number;
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * The rows to mount for a selection: those already mounted while they hold
+ * it, so stepping through the list moves nothing, and otherwise the rows
+ * around it.
+ * @param mounted - The rows mounted now
+ * @param revision - The arrangement being shown
+ * @param selected - The selected row
+ * @param count - How many rows there are
+ * @returns The rows to mount
+ */
+function rowsHolding(mounted: MountedRows, revision: number, selected: number, count: number): MountedRows {
+  if (count === 0) {
+    return mounted;
+  }
+  // A row past the selection each way, for a virtual cursor to read on to.
+  const holds = mounted.revision === revision
+    && (mounted.start === 0 || mounted.start < selected)
+    && (mounted.end >= count || selected < mounted.end - 1)
+    && selected < mounted.end;
+  return holds
+    ? mounted
+    : {
+        revision,
+        start: Math.max(0, selected - ROWS_AROUND),
+        end: Math.min(count, selected + ROWS_AROUND + 1),
+      };
+}
 
 interface ObjectRowProps {
   row: ObjectListRow;
@@ -92,8 +136,13 @@ function keepKeyOnButton(event: React.KeyboardEvent): void {
 }
 
 /**
- * The object list (`o`): every node, tile or region of a chart without axes,
- * to sort, narrow and jump from.
+ * The object list (`o`): every node, tile, category or series of a chart, to
+ * sort, narrow and jump from.
+ *
+ * Only the rows near the selection are mounted, since a heatmap or a volcano
+ * plot can list thousands; `aria-setsize` and `aria-posinset` say where each
+ * stands in the whole list, and scrolling to the end of the mounted rows
+ * brings in more.
  *
  * Keys are handled by the OBJECT_LIST scope, so this only renders the list
  * and moves focus onto the selected row; that focus move is what a screen
@@ -114,6 +163,17 @@ const ObjectList: React.FC = () => {
   const dialogRef = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<HTMLDivElement>(null);
 
+  const listRef = useRef<HTMLDivElement>(null);
+  /** The list's height before rows are brought in above, until they are. */
+  const heightBefore = useRef<number | null>(null);
+
+  const [scrolled, setScrolled] = useState<MountedRows>({ revision: -1, start: 0, end: 0 });
+  const mounted = rowsHolding(scrolled, state.revision, state.selectedIndex, state.rows.length);
+  // Kept as state too, so the next step along the list starts from these rows.
+  if (mounted !== scrolled) {
+    setScrolled(mounted);
+  }
+
   // Focus follows the selection, in the same task as the render, so a row
   // replaced by a new arrangement never leaves focus on the page -- from
   // wherever focus was, a button included, since a key that changed the list
@@ -128,6 +188,16 @@ const ObjectList: React.FC = () => {
     row.focus();
     row.scrollIntoView?.({ block: 'nearest' });
   }, [state.selectedIndex, state.revision, state.keepFocus]);
+
+  // Rows brought in above push the rest down; scrolling by as much keeps the
+  // row under the reader's eye where it was.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (list !== null && heightBefore.current !== null) {
+      list.scrollTop += list.scrollHeight - heightBefore.current;
+    }
+    heightBefore.current = null;
+  }, [mounted.start]);
 
   const handleSelect = useCallback((index: number): void => {
     viewModel.selectIndex(index);
@@ -154,6 +224,18 @@ const ObjectList: React.FC = () => {
   const handleListKeyDown = (event: React.KeyboardEvent): void => {
     if (event.key === ' ') {
       event.preventDefault();
+    }
+  };
+
+  const handleScroll = (event: React.UIEvent<HTMLElement>): void => {
+    const { scrollTop, clientHeight, scrollHeight } = event.currentTarget;
+    const start = scrollTop < SCROLL_MARGIN ? Math.max(0, mounted.start - ROWS_AROUND) : mounted.start;
+    const end = scrollHeight - scrollTop - clientHeight < SCROLL_MARGIN
+      ? Math.min(state.rows.length, mounted.end + ROWS_AROUND)
+      : mounted.end;
+    if (start !== mounted.start || end !== mounted.end) {
+      heightBefore.current = start === mounted.start ? null : scrollHeight;
+      setScrolled({ revision: mounted.revision, start, end });
     }
   };
 
@@ -262,12 +344,15 @@ const ObjectList: React.FC = () => {
         </Typography>
 
         <Box
+          ref={listRef}
           role="listbox"
           aria-labelledby="object-list-summary"
           onKeyDown={handleListKeyDown}
-          sx={{ overflowY: 'auto', maxHeight: 360, border: 1, borderColor: 'divider', borderRadius: 1, p: 1 }}
+          onScroll={handleScroll}
+          sx={{ overflowY: 'auto', overflowAnchor: 'none', maxHeight: 360, border: 1, borderColor: 'divider', borderRadius: 1, p: 1 }}
         >
-          {state.rows.map((row, index) => {
+          {state.rows.slice(mounted.start, mounted.end).map((row, offset) => {
+            const index = mounted.start + offset;
             const isSelected = index === state.selectedIndex;
             const name = isSelected && state.announceSummary
               ? t('dialogs.objectListChanged', { summary: state.summary, object: nameOf(row) })

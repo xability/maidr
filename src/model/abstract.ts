@@ -3,7 +3,7 @@ import type { ExtremaTarget } from '@type/extrema';
 import type { FormatFunction, MaidrLayer } from '@type/grammar';
 import type { Movable, MovableDirection } from '@type/movable';
 import type { XValue } from '@type/navigation';
-import type { ChartObjectList } from '@type/objectList';
+import type { ChartObject, ChartObjectList } from '@type/objectList';
 import type { Observable, Observer } from '@type/observable';
 import type {
   AudioState,
@@ -22,7 +22,7 @@ import type { Trace } from './plot';
 import { Orientation, TraceType } from '@type/grammar';
 import { chartTypeLabel, ownTypeGuide, ownTypeLabel } from '@util/chartTypeLabel';
 import { markOfPlacedCopy } from '@util/copyPlacement';
-import { FormatUtil } from '@util/format';
+import { defaultLabelFormat, FormatUtil } from '@util/format';
 import { t } from '@util/i18n';
 import {
   extractXValueFromPoints,
@@ -1488,11 +1488,12 @@ export abstract class AbstractTrace extends AbstractPlot<TraceState> implements 
    * Every object the `o` list offers on this chart, or null where there is
    * none to offer.
    *
-   * Null for every chart walked along x and y axes: the arrows already reach
-   * each point in order there, and a list of them would repeat the axis. A
-   * chart whose objects have no such order -- the nodes of a network, the
-   * tiles of a treemap -- overrides this and builds the list from its own
-   * structure, with the sorts and filters that make sense for it.
+   * A chart whose objects have names to look up or numbers to rank -- the
+   * nodes of a network, the categories of a bar chart, the series of a line
+   * chart -- overrides this and builds the list from its own structure, most
+   * through `buildObjectList`, with the sorts and filters that make sense for
+   * it. Null where a list would only repeat a numeric axis the arrows already
+   * walk in order: the bins of a histogram, the points of a single line.
    *
    * List only, as the rotor units are, with no flag beside it: a flag that
    * said yes over an empty list would open a dialog with nothing to choose.
@@ -1522,6 +1523,41 @@ export abstract class AbstractTrace extends AbstractPlot<TraceState> implements 
       return false;
     }
     return this.moveToIndex(object.row, object.col);
+  }
+
+  /**
+   * Whether the cursor is on an object of the list, which marks it as the
+   * reader's own place when the list opens.
+   *
+   * A trace whose cursor is not a plain row and column -- a scatter's column
+   * of points, a sequence diagram's lifeline -- overrides this.
+   * @param object - An object of {@link getObjectList}
+   * @returns True when the cursor is on it
+   */
+  public isAtObject(object: ChartObject): boolean {
+    return object.row === this.row && object.col === this.col;
+  }
+
+  /**
+   * Names a place on an axis as the announcement does: in the format the
+   * layer declares for that axis, where it declares one.
+   *
+   * Returns a function because a declared format is compiled when it is
+   * resolved, which a list of thousands of objects should do once.
+   * @param axis - The axis
+   * @returns A function giving each value its name
+   */
+  protected axisNamer(axis: AxisType): (value: string | number | undefined) => string {
+    const format = this.authoredFormat(axis);
+    return (value) => {
+      if (value === undefined || value === null || value === '') {
+        return '';
+      }
+      if (format !== null) {
+        return format(value);
+      }
+      return typeof value === 'number' ? defaultLabelFormat(value) : String(value);
+    };
   }
 
   /**
