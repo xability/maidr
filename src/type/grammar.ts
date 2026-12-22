@@ -1437,6 +1437,9 @@ export interface VennPoint {
  * announcing it would be inventing a finding -- and a field that existed
  * would eventually be announced.
  *
+ * A link may carry a {@link NetworkPoint.weight}, which is a fact about the
+ * pair in the way a position is not.
+ *
  * @example
  * { source: 'Ada', target: 'Grace' }
  */
@@ -1445,6 +1448,27 @@ export interface NetworkPoint {
   source: string | number;
   /** The other end. */
   target: string | number;
+  /**
+   * How strong the link is, where the chart draws that -- a co-occurrence
+   * count, a correlation, the line widths of an epistemic network.
+   *
+   * On a chart whose every node is linked to every other, which is what a
+   * co-occurrence network usually is, the degree says nothing and the
+   * weights are the whole finding. Once any link declares one, a node is
+   * read by the **total weight of its links** rather than by their number:
+   * that is what its pitch plays and what orders the walk, and each link is
+   * announced with its own weight, strongest first.
+   *
+   * A weight may be negative, as in a network drawn as the difference of two
+   * others. The sign is announced; the size is what is ordered and summed,
+   * so a link that is much stronger in the second network counts as a strong
+   * link rather than a weak one. A link that declares no weight, or one that
+   * is not finite, is announced without one and adds nothing to a total.
+   *
+   * @example
+   * { source: 'Data', target: 'Design reasoning', weight: 0.31 }
+   */
+  weight?: number;
 }
 
 /**
