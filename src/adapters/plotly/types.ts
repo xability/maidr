@@ -66,7 +66,7 @@ export interface PlotlyTrace {
    * and `spline` interpolate, while `hv`, `vh`, `hvh` and `vhv` draw a
    * piecewise-constant staircase.
    */
-  line?: { shape?: string };
+  line?: { shape?: string; dash?: string };
   /**
    * What the trace fills towards: `tozeroy`, `tonexty`, `toself`, … Plotly
    * resolves an unfilled trace to the string `'none'` rather than dropping

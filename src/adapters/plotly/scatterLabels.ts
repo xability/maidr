@@ -236,7 +236,22 @@ export function densityLabels(
       data.push({ x, y, label });
     }
   }
+  if (!data.length)
+    return null;
+  // The hidden tick spacing can yield hundreds of thousands of empty
+  // cells. Use ten bands on each plotted axis for grid and braille navigation.
+  const bands = (axis: PlotlyAxis): { min: number; max: number; tickStep: number } | undefined => {
+    if (axis.type !== 'linear' || !axis.range)
+      return undefined;
+    const [a, b] = axis.range;
+    const tickStep = Math.abs(b - a) / 10;
+    if (!Number.isFinite(tickStep) || tickStep <= 0)
+      return undefined;
+    return { min: Math.min(a, b), max: Math.max(a, b), tickStep };
+  };
+  const x = bands(xAxis);
+  const y = bands(yAxis);
   // Plotly draws the labels in an overlay SVG outside the grid's plot.
   // A selector in the grid would highlight another mark.
-  return data.length ? { id: `${id}-labels`, type: TraceType.SCATTER, data } : null;
+  return { id: `${id}-labels`, type: TraceType.SCATTER, data, axes: x && y ? { x, y } : undefined };
 }

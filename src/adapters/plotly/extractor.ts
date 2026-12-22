@@ -63,6 +63,7 @@ import type {
 import { Orientation, PieDirection, TraceType } from '../../type/grammar';
 import { readTimesOfDay } from '../shared/timeOfDay';
 import { readDeclarationSlot, resolveFieldRef, warnUnresolvedRef, warnWrongConstruct } from '../shared/traceDeclaration';
+import { bibliometricCurves, quadrantBubbles } from './bibliometricCurves';
 import { publicationCounts, readMapLayers } from './geo';
 import { isEmptyScatter, markerSegments } from './markerSegments';
 import { applyBubbleCounts, degreeNodeNames, densityLabels, factorTicks, scatterLabel, scatterPosition } from './scatterLabels';
@@ -1033,8 +1034,10 @@ function buildSubplotLayers(
   if (thematic !== null)
     return thematic;
 
-  const xLabel = resolveAxisLabel(layout, group.xAxisId);
   const yLabel = resolveAxisLabel(layout, group.yAxisId);
+  const horizontal = resolveAxisLabel(layout, group.xAxisId);
+  const curves = bibliometricCurves(group.traces, horizontal, yLabel);
+  const xLabel = curves && horizontal === 'Source log(Rank)' ? 'Rank, source and zone' : horizontal;
 
   const { layers, consumed } = readMapLayers(group, (trace, id, selectors) => {
     const measure = markerMeasureOf([trace]);
@@ -1080,7 +1083,9 @@ function buildSubplotLayers(
   for (let i = 0; i < group.traces.length; i++) {
     if (consumed.has(i))
       continue;
-    const trace = group.traces[i];
+    const trace = curves ? curves[i] : group.traces[i];
+    if (!trace)
+      continue;
     // ggplotly emits one invisible (null, null) trace for a logo. Counting
     // it as a second line creates a series with no points to navigate.
     if (trace.showlegend === false && trace.x?.length === 1 && trace.y?.length === 1 && isEmptyScatter(trace))
@@ -1333,7 +1338,8 @@ function buildSubplotLayers(
     }
   }
 
-  return inTraceOrder(layers);
+  const bubbles = quadrantBubbles(group.traces, layers);
+  return bubbles ? [bubbles] : inTraceOrder(layers);
 }
 
 /**

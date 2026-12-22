@@ -311,6 +311,18 @@ describe('Network density overlays', () => {
     expect(terms.selectors).toBeUndefined();
   });
 
+  it('provides a bounded braille grid even with very fine hidden ticks', () => {
+    const x: PlotlyAxis = { ...hidden, type: 'linear', range: [1, 2], dtick: 0.0005 };
+    const y: PlotlyAxis = { ...hidden, type: 'linear', range: [4, 2], dtick: 0.001 };
+    const [, labels] = layers([heat], y, x, [term]);
+    expect(labels.axes).toEqual({
+      x: { min: 1, max: 2, tickStep: 0.1 },
+      y: { min: 2, max: 4, tickStep: 0.2 },
+    });
+    for (const other of [{ ...x, type: 'log' }, { ...x, range: [1, 1] as [number, number] }])
+      expect(layers([heat], y, other, [term])[1].axes).toBeUndefined();
+  });
+
   it('leaves annotations on ordinary heatmaps alone', () => {
     const result = layers([{ ...heat, zsmooth: false }], hidden, hidden, [term]);
 
@@ -376,5 +388,76 @@ describe('Biblioshiny map measurements', () => {
     expect(map.data).toMatchObject([{ label: 'SMALL H, First-authored: 2', z: 3 }]);
     const [other] = layers([{ ...trace, y: [0.5] }], { title: 'Dominance Factor' }, { title: 'N. of Articles' });
     expect(other.data).toMatchObject([{ z: 35.13 }]);
+  });
+});
+
+describe('Biblioshiny guide lines and fitted values', () => {
+  const base: PlotlyTrace = { type: 'scatter', mode: 'lines', showlegend: false, hoverinfo: 'text', x: [1, 2], y: [80, 20] };
+  const dashed = { ...base, line: { dash: 'dash' } };
+  const across = { ...dashed, x: [0, 10], y: [0.5, 0.5] };
+  const down = { ...dashed, x: [3, 3], y: [-0.2, 1.3] };
+
+  it('opens on the author measurements and keeps the four quadrants out of the data', () => {
+    const titles = ['Prolific leaders', 'Leaders', 'Prolific co-authors', 'Co-authors'];
+    const headings = titles.map(text => ({ ...base, mode: 'text', text, x: [1], y: [1.21] }));
+    const markers = {
+      ...base,
+      mode: 'markers',
+      x: [8, 3],
+      y: [2 / 3, 0.5],
+      marker: { size: [35, 25] },
+      text: [
+        'Jo Articles: 8 Multi-authored: 3 First-authored: 2 Dominance Factor: 0.667',
+        'Lin Articles: 3 Multi-authored: 2 First-authored: 1 Dominance Factor: 0.5',
+      ],
+    };
+    const traces = [across, down, ...headings, markers];
+    const y = { title: 'Dominance Factor' };
+    const x = { title: 'N. of Articles' };
+    const result = layers(traces, y, x);
+    expect(result).toHaveLength(1);
+    expect(result[0].data).toMatchObject([{ z: 3, zGroup: 'Prolific leaders' }, { z: 2, zGroup: 'Leaders' }]);
+    expect(layers([...traces, base], y, x).length).toBeGreaterThan(1);
+  });
+
+  it('uses the plotted thematic cross and preserves a point on the boundary', () => {
+    const markers = { ...base, mode: 'markers', x: [3, 2], y: [0.5, 0.4], marker: { size: [20, 8] }, text: ['Cluster frequency: 12 data', 'Cluster frequency: 7 access'] };
+    const text = ['Emerging or Declining Themes', 'Niche Themes', 'Basic Themes', 'Motor Themes'];
+    const result = layers([markers, across, down, { ...base, mode: 'text', text }], { title: 'Development degree (Density)' }, { title: 'Relevance degree (Centrality)' });
+    expect(result).toHaveLength(1);
+    expect(result[0].data).toMatchObject([{ zGroup: 'Motor Themes' }, { zGroup: 'Emerging or Declining Themes' }]);
+  });
+
+  it('names Lotka curves only with the matching styles and tooltips', () => {
+    const empirical = { ...base, mode: 'lines+markers', text: ['Documents written: 1 N. of Authors: 8 % of Authors: 80', 'Documents written: 2 N. of Authors: 2 % of Authors: 20'] };
+    const run = (style: string): MaidrLayer => layers([empirical, dashed, { ...base, line: { dash: style } }], { title: '% of Authors' }, { title: 'Documents Written' })[0];
+    const observed = run('dashdot').data;
+    for (const [i, name] of ['Observed', 'Theoretical', 'Fitted'].entries()) {
+      expect(observed).toHaveProperty(`${i}.0.z`, name);
+      expect(observed).toHaveProperty(`${i}.1.z`, name);
+    }
+    expect(run('solid').data).not.toHaveProperty('0.0.z', 'Observed');
+  });
+
+  it('reads the citation and deviation series while keeping the peak markers', () => {
+    const citations = { ...base, x: [2000, 2001], text: ['Year: 2000 - Total Citations: 80 Top 3 References: A', 'Year: 2001 - Total Citations: 20 Top 3 References: B'] };
+    const [series, peaks] = layers([citations, { ...citations, y: [5, -5], name: 'firebrick' }, { ...base, mode: 'markers' }], { title: 'Cited References' }, { title: 'Year' });
+    expect(series.data).toHaveProperty('0.0.z', 'Citations');
+    expect(series.data).toHaveProperty('1.1.z', 'Deviation from median');
+    expect(peaks.type).toBe(TraceType.SCATTER);
+  });
+
+  it('matches Bradford sources to the log ranks and ignores the zone shading', () => {
+    const x = [0, Math.log(2)];
+    const observed = { ...base, x, mode: 'lines+markers', y: [10, 16], text: [
+      'Source: J Rank: 1 Articles: 10 Cumulative: 10 Zone: Zone 1',
+      'Source: K Rank: 2 Articles: 6 Cumulative: 16 Zone: Zone 2',
+    ] };
+    const run = (trace: PlotlyTrace): MaidrLayer[] => layers([{ ...base, fill: 'toself' }, down, { ...dashed, x }, trace], { title: 'Cumulative N. of Articles' }, { title: 'Source log(Rank)' });
+    const result = run(observed);
+    expect(result).toHaveLength(1);
+    expect(result[0].data).toHaveProperty('0.1.x', '2, K, Zone 2, 6 articles');
+    expect(result[0].data).toHaveProperty('1.0.z', 'Observed');
+    expect(run({ ...observed, y: [11, 16] }).length).toBeGreaterThan(1);
   });
 });
