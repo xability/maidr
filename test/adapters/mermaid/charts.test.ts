@@ -88,7 +88,12 @@ describe('the charts', () => {
       ],
       // Mermaid prepends each point it is given, so B was declared after A.
       points: [{ x: 75, y: 25, text: { text: 'B' } }, { x: 10, y: 90, text: { text: 'A' } }],
-      axisLabels: [{ text: 'Low' }, { text: 'High' }, { text: 'Bottom' }, { text: 'Top' }],
+      axisLabels: [
+        { text: 'Low', rotation: 0 },
+        { text: 'High', rotation: 0 },
+        { text: 'Bottom', rotation: -90 },
+        { text: 'Top', rotation: -90 },
+      ],
     }),
   };
 
@@ -101,6 +106,19 @@ describe('the charts', () => {
     expect(layer.title).toBeUndefined();
     expect(figure.title).toBe('Reach');
     expect(figure.subtitle).toBe('Quadrants: Expand (top right); Promote (top left)');
+  });
+
+  it('names each quadrant axis by its own labels when the other declares fewer', () => {
+    const axesOf = (axisLabels: object[]): (string | undefined)[] => {
+      const axes = layersOf(convert('quadrantChart', {
+        getQuadrantData: () => ({ ...quadrantDb.getQuadrantData(), axisLabels }),
+      }))[0].axes;
+      return [axes?.x?.label, axes?.y?.label];
+    };
+    const bad = { text: 'Bad', rotation: -90 };
+    const good = { text: 'Good', rotation: -90 };
+    expect(axesOf([bad, good])).toEqual(['x', 'Bad to Good']);
+    expect(axesOf([{ text: 'Reach', rotation: 0 }, bad, good])).toEqual(['Reach', 'Bad to Good']);
   });
 
   it('pairs each quadrant point with the mark Mermaid drew for it', () => {

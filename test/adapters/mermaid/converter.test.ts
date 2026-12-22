@@ -4,7 +4,7 @@
 
 import { sourceOf } from '@adapters/mermaid/bind';
 import { createMaidrFromMermaid, frontMatterTitle, supportedMermaidDiagrams } from '@adapters/mermaid/converter';
-import { plain } from '@adapters/mermaid/read';
+import { boxed, formatted, plain } from '@adapters/mermaid/read';
 import { describe, expect, it } from '@jest/globals';
 import { TraceType } from '@type/grammar';
 import { convert, drawn, layersOf } from './helpers';
@@ -144,10 +144,33 @@ describe('labels', () => {
     expect(plain('can fly<br>can swim')).toBe('can fly can swim');
     expect(plain('&lt;&lt;satisfies&gt;&gt;')).toBe('<<satisfies>>');
     expect(plain('I #9829; you')).toBe('I ♥ you');
-    expect(plain('**bold** and `code`')).toBe('bold and code');
     expect(plain({ text: 'C4 wraps labels' })).toBe('C4 wraps labels');
     expect(plain(undefined)).toBe('');
     // Markup nested to survive a single pass of a tag pattern is still taken out.
     expect(plain('<scr<b>ipt>alert(1)</scr</b>ipt>')).not.toMatch(/<script/i);
+  });
+
+  it('put back the characters Mermaid hid in placeholders before parsing', () => {
+    expect(plain('say ﬂ°quot¶ßhiﬂ°quot¶ß, no. ﬂ°°35¶ß1')).toBe('say "hi", no. #1');
+  });
+
+  it('keep the marks of a name that only looks like Markdown', () => {
+    for (const read of [plain, boxed, formatted]) {
+      expect(read('load__all_rows by 2 * 3 * 4')).toBe('load__all_rows by 2 * 3 * 4');
+    }
+    expect(plain('**kwargs')).toBe('**kwargs');
+    expect(plain('**as typed**')).toBe('**as typed**');
+  });
+
+  it('lose their emphasis where Mermaid draws them as Markdown', () => {
+    expect(formatted('**bold** and *slanted*, __bold__ and _slanted_')).toBe('bold and slanted, bold and slanted');
+    expect(formatted('***both*** and **one *in* another**')).toBe('both and one in another');
+    expect(formatted('\\*starred\\* C:\\temp')).toBe('*starred* C:\\temp');
+  });
+
+  it('leave out an icon drawn beside the words, and are named by an icon drawn alone', () => {
+    expect(boxed('fa:fa-car Drive')).toBe('Drive');
+    expect(formatted('fab:fa-github-alt')).toBe('github alt');
+    expect(plain('fa:fa-car Drive')).toBe('fa:fa-car Drive');
   });
 });

@@ -11,7 +11,7 @@ import type { DiagramContext, DiagramConversion } from '../types';
 import type { Say, WordKey } from '../words';
 import { DiagramType } from '@type/grammar';
 import { directedGraphLayer } from '../graph';
-import { all, call, drawnText, findById, num, plain, rows, str } from '../read';
+import { all, call, drawnText, findById, formatted, num, plain, rows, str } from '../read';
 import { textMatcher, treeLayer } from '../tree';
 import { sayKnown } from '../words';
 
@@ -36,7 +36,7 @@ export function mindmap(context: DiagramContext): DiagramConversion {
   const candidates = all(context.svg, 'g.node[id], g[id].node');
   const used = new Set<Element>();
   const visit = (node: Row): TreeNode => ({
-    name: plain(node.descr) || plain(node.nodeId),
+    name: formatted(node.descr) || plain(node.nodeId),
     element: findById(candidates, context.svgId, [`node_${str(node.id) ?? ''}`], used),
     children: rows(node.children).map(visit),
   });
@@ -71,7 +71,7 @@ export function kanban(context: DiagramContext): DiagramConversion {
   const byId = new Map<string, TreeNode>();
   for (const row of nodes.filter(one => one.isGroup === true)) {
     const column: TreeNode = {
-      name: plain(row.label) || (str(row.id) ?? ''),
+      name: formatted(row.label) || (str(row.id) ?? ''),
       kind: context.say('kind.column'),
       element: findById(candidates, context.svgId, [str(row.id)], used),
       children: [],
@@ -86,7 +86,7 @@ export function kanban(context: DiagramContext): DiagramConversion {
       ['kanban.assigned', plain(row.assigned)],
       ['kanban.priority', priority === '' ? '' : sayKnown(priority, PRIORITIES, context.say)],
     ] as const).filter(([, value]) => value !== '').map(([key, value]) => context.say(key, { value }));
-    const label = plain(row.label) || (str(row.id) ?? '');
+    const label = formatted(row.label) || (str(row.id) ?? '');
     const card: TreeNode = {
       name: details.length > 0 ? `${label} (${details.join(', ')})` : label,
       kind: context.say('kind.card'),

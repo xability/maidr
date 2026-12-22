@@ -125,8 +125,27 @@ function withoutMarkup(text: string): string {
 }
 
 /**
- * A label as a reader should hear it: line breaks as spaces, markup and
- * Markdown emphasis stripped, entities decoded, whitespace collapsed.
+ * A label with Mermaid's own entity codes put back.
+ *
+ * Before it parses a diagram Mermaid rewrites `#quot;` and `#35;` as runs of
+ * characters its grammars let through, and turns them back only in the SVG
+ * it has drawn. A database read here still holds the runs.
+ *
+ * @param text - A label from a database
+ * @returns The label, its codes written as HTML entities
+ */
+function withoutPlaceholders(text: string): string {
+  return text.replace(/ﬂ°°/g, '&#').replace(/ﬂ°/g, '&').replace(/¶ß/g, ';');
+}
+
+/**
+ * A label as a reader should hear it: line breaks as spaces, markup
+ * stripped, entities decoded, whitespace collapsed.
+ *
+ * Asterisks, underscores and backslashes are left as they are, because most
+ * Mermaid labels are drawn with them: `load__all` is that name, not a name
+ * in bold. A label Mermaid does draw as Markdown is read with
+ * {@link formatted}.
  *
  * @param value - A label as Mermaid stores it
  * @returns The plain text, or an empty string
@@ -136,16 +155,72 @@ export function plain(value: unknown): string {
   if (text === undefined) {
     return '';
   }
-  return withoutMarkup(text.replace(/<br\s*\/?>/gi, ' '))
+  return withoutMarkup(withoutPlaceholders(text).replace(/<br\s*\/?>/gi, ' '))
     .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
     .replace(/&#x([\da-f]+);/gi, (_, code: string) => String.fromCodePoint(Number.parseInt(code, 16)))
     .replace(/&([a-z]+);/gi, (whole, name: string) => ENTITIES[name.toLowerCase()] ?? whole)
     // Mermaid's own entity syntax, `#9829;`, outside an HTML entity.
     .replace(/#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
-    .replace(/(\*\*|__|`)/g, '')
-    .replace(/\\(.)/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** An icon written into a label, `fa:fa-car`, as Mermaid recognises one. */
+const ICON = /\bfa[bklrs]?:fa-([\w-]+)/g;
+
+/**
+ * A box's label, where Mermaid draws `fa:fa-car` as an icon and `\n` as a
+ * line break.
+ *
+ * The icon is a picture beside the words, so it is left out; a label that is
+ * nothing but icons is read by their names, since that is all the box says.
+ *
+ * @param value - A label as Mermaid stores it
+ * @returns The plain text, or an empty string
+ */
+export function boxed(value: unknown): string {
+  return withoutIcons((str(value) ?? '').replace(/\\n/g, ' '));
+}
+
+/**
+ * The plain text of a label with its icons left out, or named when there is
+ * nothing else to it.
+ *
+ * @param text - The label
+ * @returns Its text
+ */
+function withoutIcons(text: string): string {
+  return plain(text.replace(ICON, ' '))
+    || plain(text.replace(ICON, (_, name: string) => name.replace(/-/g, ' ')));
+}
+
+/** The punctuation Markdown lets a backslash escape: every ASCII mark. */
+const ESCAPES = /\\([\p{P}\p{S}])/gu;
+
+/** Where escaped punctuation is parked while emphasis is looked for. */
+const ESCAPED = 0xE000;
+
+/**
+ * A label Mermaid draws as Markdown: its emphasis stripped as Markdown reads
+ * it, so `**bold**` is `bold` while `load__all` and `2 * 3 * 4` keep their
+ * marks, its escapes undone, and its icons left out as {@link boxed} does.
+ *
+ * Backticks stay, because Mermaid draws them.
+ *
+ * @param value - A label as Mermaid stores it
+ * @returns The plain text, or an empty string
+ */
+export function formatted(value: unknown): string {
+  let text = (str(value) ?? '').replace(ESCAPES, (whole, mark: string) =>
+    mark < '\x7F' ? String.fromCharCode(ESCAPED + mark.charCodeAt(0)) : whole);
+  let previous: string;
+  do {
+    previous = text;
+    text = text
+      .replace(/(\*{1,2})([^\s*](?:[^*]*[^\s*])?)\1/g, '$2')
+      .replace(/(^|[^\p{L}\p{N}_])(_{1,2})([^\s_](?:.*?[^\s_])?)\2(?![\p{L}\p{N}_])/gu, '$1$3');
+  } while (text !== previous);
+  return withoutIcons(text.replace(/[\uE021-\uE07E]/g, mark => String.fromCharCode(mark.charCodeAt(0) - ESCAPED)));
 }
 
 /**
@@ -261,20 +336,21 @@ function file(map: Map<string, Bucket>, key: string, element: Element, at: numbe
 /**
  * Every stem a loose match of a key would find an id by.
  *
- * A loose match is `<svg id>-[<letters>-]<stem>[-<digits>]`, so the part
+ * A loose match is `[<svg id>-][<letters>-]<stem>[-<digits>]`, so the part
  * after the prefix is read with and without its type prefix, each with and
- * without its counter.
+ * without its counter. The prefix is left out only for a diagram drawn with
+ * none, as Mermaid 11, which Quarto bundles, draws every one.
  *
  * @param id - The element's id
- * @param svgId - The diagram's id prefix
+ * @param svgId - The diagram's id prefix, or null when its ids carry none
  * @returns The stems, none twice
  */
-function stemsOf(id: string, svgId: string): Set<string> {
+function stemsOf(id: string, svgId: string | null): Set<string> {
   const stems = new Set<string>();
-  if (!id.startsWith(`${svgId}-`)) {
+  if (svgId !== null && !id.startsWith(`${svgId}-`)) {
     return stems;
   }
-  const rest = id.slice(svgId.length + 1);
+  const rest = svgId === null ? id : id.slice(svgId.length + 1);
   const prefix = TYPE_PREFIX.exec(rest);
   for (const body of prefix ? [rest, rest.slice(prefix[0].length)] : [rest]) {
     stems.add(body);
@@ -303,9 +379,10 @@ function indexOf(candidates: Element[], svgId: string): IdIndex {
     return built;
   }
   const index: IdIndex = { exact: new Map(), loose: new Map() };
+  const prefix = candidates.some(element => element.id.startsWith(`${svgId}-`)) ? svgId : null;
   candidates.forEach((element, at) => {
     file(index.exact, element.id, element, at);
-    for (const stem of stemsOf(element.id, svgId)) {
+    for (const stem of stemsOf(element.id, prefix)) {
       file(index.loose, stem, element, at);
     }
   });
@@ -341,7 +418,8 @@ function firstFree(bucket: Bucket | undefined, used: Set<Element>): { element: E
 /**
  * Finds the element Mermaid drew for a node, by the id it was given.
  *
- * An id is `<svg id>-<dom id>` where the dom id usually ends in a counter
+ * An id is `<svg id>-<dom id>`, or before Mermaid 12 the dom id alone, where
+ * the dom id usually ends in a counter
  * (`flowchart-A-0`, `classId-Animal-4`, `state-Still-3`). The counter moves
  * between the parse that drew the diagram and the parse the adapter reads, so
  * an exact match is tried first and then a match on everything but the

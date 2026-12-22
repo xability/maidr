@@ -147,6 +147,41 @@ describe('a flowchart', () => {
   });
 });
 
+describe('a flowchart as it is drawn', () => {
+  /**
+   * The nodes a flowchart of these edges and labels is read as.
+   *
+   * @param edges - The edges
+   * @param nodes - The nodes, two plain ones by default
+   * @returns The points
+   */
+  const read = (edges: object[], nodes: object[] = [{ id: 'A', label: 'A' }, { id: 'B', label: 'B' }]): DirectedGraphPoint[] =>
+    layersOf(convert('flowchart-v2', { getData: () => ({ nodes, edges }) }))[0].data as DirectedGraphPoint[];
+
+  it('has no edge for a link that only places its boxes', () => {
+    const [, b] = read([{ start: 'A', end: 'B', thickness: 'invisible', pattern: 'invisible', arrowTypeStart: 'none', arrowTypeEnd: 'none' }]);
+    expect(b.inputs).toBeUndefined();
+  });
+
+  it('reads an arrow with a head at each end both ways, as the one line it is', () => {
+    const [a, b] = read([{ start: 'A', end: 'B', label: 'sync', arrowTypeStart: 'arrow_point', arrowTypeEnd: 'arrow_point' }]);
+    expect(a).toMatchObject({ inputs: ['B'], inputLabels: ['sync'] });
+    expect(b).toMatchObject({ inputs: ['A'], inputLabels: ['sync'] });
+    expect(a.inputEdges).toEqual(b.inputEdges);
+    expect(read([{ start: 'A', end: 'B', arrowTypeStart: 'none', arrowTypeEnd: 'arrow_point' }])[0].inputs).toBeUndefined();
+  });
+
+  it('reads a label as Markdown only where Mermaid draws it so', () => {
+    const labels = read([], [
+      { id: 'a', label: '**x**\\ny', labelType: 'string' },
+      { id: 'b', label: '**x**', labelType: 'markdown' },
+      // Mermaid 11 says nothing, and draws every label as Markdown.
+      { id: 'c', label: '**y**' },
+    ]).map(point => point.label);
+    expect(labels).toEqual(['**x** y', 'x', 'y']);
+  });
+});
+
 describe('an agent flow', () => {
   /** A flow holding a step of each kind, and a connector outside it. */
   const data = {
@@ -403,6 +438,35 @@ describe('a state diagram', () => {
       ],
     }),
   };
+
+  it('keeps the highlight of the boxes no id finds when a state has a note', () => {
+    // The regions are named at random, so their start states are paired by
+    // what is left over; the note must not be left over with them.
+    const node = (id: string): string => `<g class="node" id="s-state-${id}"></g>`;
+    const layer = layersOf(convert('stateDiagram', {
+      getData: () => ({
+        nodes: [
+          { id: 'Idle', domId: 'state-Idle-1', shape: 'rect' },
+          { id: 'Idle----note-1', domId: 'state-Idle----note-1', label: 'waiting', shape: 'note' },
+          { id: 'id-abc-1_start', domId: 'state-id-abc-1_start-2', shape: 'stateStart' },
+        ],
+        edges: [{ start: 'Idle', end: 'Idle----note-1' }],
+      }),
+    }, drawn('s', node('Idle-0') + node('Idle----note-0') + node('id-xyz-1_start-1'))))[0];
+    expect(matched(layer)).toBe(2);
+    expect((layer.data as DirectedGraphPoint[])[0].attributes).toEqual({ Note: 'waiting' });
+  });
+
+  it('reads every line a state is described in, and no shape for it', () => {
+    const [point] = layersOf(convert('stateDiagram', {
+      getData: () => ({
+        nodes: [{ id: 's1', label: 'first', description: ['second', 'third'], shape: 'rectWithTitle' }],
+        edges: [],
+      }),
+    }))[0].data as DirectedGraphPoint[];
+    expect(point).toMatchObject({ label: 'first', attributes: { Description: 'second, third' } });
+    expect(point.attributes).not.toHaveProperty('Shape');
+  });
 
   it('leaves a composite state that ends in a loop from its states, not its initial state', () => {
     const figure = convert('stateDiagram', RUNNING);

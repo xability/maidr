@@ -6,7 +6,7 @@ import type { DirectedGraphTrace } from '@model/directedGraph';
 import type { DirectedGraphPoint } from '@type/grammar';
 import { describe, expect, it } from '@jest/globals';
 import { TraceFactory } from '@model/factory';
-import { convert, layersOf } from './helpers';
+import { convert, drawn, layersOf } from './helpers';
 
 /**
  * The other graphs (`diagrams/graphs.ts`): git graphs, C4, architecture and event modeling diagrams.
@@ -39,6 +39,25 @@ describe('the other graphs', () => {
     }))[0].data as DirectedGraphPoint[];
     expect(data[0]).toMatchObject({ label: 'User', path: ['Bank (enterprise)'], inputs: ['app'], inputLabels: ['Uses [HTTPS]'] });
     expect(data[1]).toMatchObject({ attributes: { Type: 'external system', Technology: 'Java' }, inputs: ['user'] });
+  });
+
+  it('pairs C4 elements drawn with no ids by what their boxes say', () => {
+    // As Mermaid 11 draws them, in an order of its own.
+    const box = (...lines: string[]): string =>
+      `<g class="person-man">${lines.map(line => `<text>${line}</text>`).join('')}</g>`;
+    const svg = drawn('c', box('&lt;&lt;container&gt;&gt;', 'App store', '[Java]', 'Sells')
+      + box('&lt;&lt;person&gt;&gt;', 'App') + box('&lt;&lt;container&gt;&gt;', 'App', '[Java]', 'Runs'));
+    const layer = layersOf(convert('c4', {
+      getBoundaries: () => [],
+      getC4ShapeArray: () => [
+        { alias: 'p', label: { text: 'App' }, typeC4Shape: { text: 'person' } },
+        { alias: 'a', label: { text: 'App' }, typeC4Shape: { text: 'container' }, techn: { text: 'Java' }, descr: { text: 'Runs' } },
+        { alias: 's', label: { text: 'App store' }, typeC4Shape: { text: 'container' }, techn: { text: 'Java' }, descr: { text: 'Sells' } },
+      ],
+      getRels: () => [],
+    }, svg))[0];
+    expect((layer.selectors as string[]).map(one => document.querySelector(one)?.textContent))
+      .toEqual(['<<person>>App', '<<container>>App[Java]Runs', '<<container>>App store[Java]Sells']);
   });
 
   it('reads an architecture connection the way its arrow points', () => {

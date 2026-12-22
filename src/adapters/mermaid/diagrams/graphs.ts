@@ -11,7 +11,7 @@ import type { Say, WordKey } from '../words';
 import { DiagramType } from '@type/grammar';
 import { c4DiagramType } from '../diagramTypes';
 import { directedGraphLayer } from '../graph';
-import { all, call, findById, plain, rows, str } from '../read';
+import { all, boxed, call, drawnText, findById, formatted, plain, rows, str } from '../read';
 import { sayKnown } from '../words';
 
 /**
@@ -66,6 +66,28 @@ function c4ElementType(type: string, say: Say): string {
 }
 
 /**
+ * Finds the boxes of a C4 diagram by what they say.
+ *
+ * Before Mermaid 12 a C4 box has no id: it is a group holding the element's
+ * type, `<<person>>`, then its label, its technology and its description.
+ *
+ * @param svg - The diagram
+ * @returns A function pairing an element with its box, none twice
+ */
+function c4Boxes(svg: Element): (shape: Row) => Element | null {
+  const squash = (text: string): string => text.replace(/\s+/g, '');
+  const boxes = all(svg, 'g.person-man').map(element => ({ element, text: squash(drawnText(element)) }));
+  return (shape) => {
+    const name = squash(`<<${plain(shape.typeC4Shape)}>>${plain(shape.label)}`);
+    const technology = plain(shape.techn);
+    const whole = squash(`${name}${technology ? `[${technology}]` : ''}${plain(shape.descr)}`);
+    const exact = boxes.findIndex(box => box.text === whole);
+    const at = exact >= 0 ? exact : boxes.findIndex(box => box.text.startsWith(name));
+    return at < 0 ? null : boxes.splice(at, 1)[0].element;
+  };
+}
+
+/**
  * C4 diagrams: people, systems, containers and components inside their
  * boundaries, joined by relationships labelled with what they do and the
  * technology they use. Each is named for the level it was written at, a C4
@@ -95,6 +117,7 @@ export function c4(context: DiagramContext): DiagramConversion {
 
   const candidates = all(context.svg, 'g[id]');
   const used = new Set<Element>();
+  const boxOf = c4Boxes(context.svg);
   const nodes: GraphNode[] = rows(call(context.db, 'getC4ShapeArray')).map((shape) => {
     const id = str(shape.alias) ?? '';
     const parent = str(shape.parentBoundary);
@@ -107,7 +130,7 @@ export function c4(context: DiagramContext): DiagramConversion {
         ['attribute.technology', plain(shape.techn)],
         ['attribute.description', plain(shape.descr)],
       ], context.say),
-      element: findById(candidates, context.svgId, [id], used),
+      element: findById(candidates, context.svgId, [id], used) ?? boxOf(shape),
     };
   });
 
@@ -165,7 +188,7 @@ export function block(context: DiagramContext): DiagramConversion {
       const children = rows(one.children);
       if (type === 'composite' || children.length > 0) {
         if (id !== 'root') {
-          groups.push({ id, label: plain(one.label) || id, parent });
+          groups.push({ id, label: boxed(one.label) || id, parent });
         }
         visit(children, id === 'root' ? undefined : id);
         continue;
@@ -175,7 +198,7 @@ export function block(context: DiagramContext): DiagramConversion {
       const directions = ways.length === 0
         ? ''
         : ways.reduce((first, second) => context.say('block.and', { first, second }));
-      const label = plain(one.label).trim();
+      const label = boxed(one.label);
       nodes.push({
         id,
         // A block arrow is labelled with spaces as often as with words.
@@ -193,7 +216,7 @@ export function block(context: DiagramContext): DiagramConversion {
   const edges: GraphEdge[] = rows(call(context.db, 'getEdges')).map(edge => ({
     from: str(edge.start) ?? '',
     to: str(edge.end) ?? '',
-    label: plain(edge.label),
+    label: boxed(edge.label),
   }));
   return single(directedGraphLayer(context, { nodes, groups, edges, nodeLabel: context.say('node.block'), diagram: DiagramType.BLOCK }));
 }
@@ -211,7 +234,7 @@ export function block(context: DiagramContext): DiagramConversion {
 export function architecture(context: DiagramContext): DiagramConversion {
   const groups: GraphGroup[] = rows(call(context.db, 'getGroups')).map(group => ({
     id: str(group.id) ?? '',
-    label: plain(group.title) || str(group.id),
+    label: formatted(group.title) || str(group.id),
     parent: str(group.in),
   }));
   const candidates = all(context.svg, 'g[id], rect[id]');
@@ -220,7 +243,7 @@ export function architecture(context: DiagramContext): DiagramConversion {
     const id = str(one.id) ?? '';
     return {
       id,
-      label: plain(one.title) || (kind === 'kind.junction' ? context.say('architecture.junction', { id }) : id),
+      label: formatted(one.title) || (kind === 'kind.junction' ? context.say('architecture.junction', { id }) : id),
       parent: str(one.in),
       attributes: present([['attribute.kind', context.say(kind)], ['attribute.icon', plain(one.icon)]], context.say),
       element: findById(candidates, context.svgId, [`service-${id}`, `node-${id}`, `junction-${id}`, id], used),
@@ -233,7 +256,7 @@ export function architecture(context: DiagramContext): DiagramConversion {
   const edges: GraphEdge[] = rows(call(context.db, 'getEdges')).flatMap((edge, at) => {
     const lhs = str(edge.lhsId) ?? '';
     const rhs = str(edge.rhsId) ?? '';
-    const label = plain(edge.title);
+    const label = formatted(edge.title);
     const intoLhs = edge.lhsInto === true;
     if (intoLhs === (edge.rhsInto === true)) {
       // No arrow, or one at each end: neither side leads to the other, so
@@ -292,7 +315,7 @@ export function gitGraph(context: DiagramContext): DiagramConversion {
     const message = plain(commit.message);
     const label = generated.test(id) || commit.customId === false
       ? (message || context.say('commit.numbered', { number: Number(seq) + 1 }))
-      : id;
+      : plain(id);
     const type = COMMIT_TYPES[Number(commit.type)];
     const tags = Array.isArray(commit.tags) ? commit.tags.map(plain).filter(Boolean) : [];
     const element = runs.length === commits.length ? runs[at] : null;

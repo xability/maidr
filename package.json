@@ -284,6 +284,7 @@
     "lightweight-charts": "^5.2.1",
     "marked": "^15.0.12",
     "mermaid": "^12.2.0",
+    "mermaid-11": "npm:mermaid@11.12.0",
     "plotly.js-dist-min": "2.35.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
