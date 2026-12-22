@@ -208,3 +208,23 @@ test('choose which groups to include, and never none of them', async ({ page }) 
   await expect(dialog).toBeHidden();
   await hear(page, 'PageDown', 'Layer 1 of 3');
 });
+
+test('leave a group out from braille, and read the grid of the rest there', async ({ page }) => {
+  await new ReefPage(page).open();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Alt+Shift+ArrowUp');
+  await page.keyboard.press('b');
+  const braille = page.locator(`textarea[id^="${TestConstants.BRAILLE_TEXTAREA}"]`);
+  await expect(braille).toBeFocused();
+  const before = await braille.inputValue();
+
+  await page.keyboard.press('Shift+Z');
+  await expect(page.getByRole('dialog').getByRole('checkbox').first()).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  await hear(page, 'Enter', '2 of 3', 'Cell');
+
+  await expect(braille).toBeFocused();
+  expect(await braille.inputValue()).not.toBe(before);
+  await hear(page, 'ArrowRight', 'Cell');
+});

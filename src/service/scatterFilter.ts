@@ -67,8 +67,15 @@ export class ScatterFilterService implements Disposable {
     this.close();
     // While the outgoing trace is still active, so its mode's flag is cleared
     // with it: see `MoveToNextTraceCommand`.
+    const inGrid = this.rotor.getModeKey() === 'grid';
     this.rotor.resetToDataMode();
     const applied = this.context.filterScatter(excluded, this.observeTrace);
+    // Back to the grid, now of the kept points. It is the only mode a scatter
+    // has braille in, so the display would otherwise go on showing the grid
+    // with the points that were left out.
+    if (inGrid) {
+      this.rotor.enterGridMode();
+    }
 
     // After focus is back on the chart, which would talk over it.
     this.cancelAnnouncement();
