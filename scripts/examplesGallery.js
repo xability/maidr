@@ -433,6 +433,7 @@ export const PAGE_TYPES = {
   'boxplot-horizontal.html': ['box'],
   'boxplot-vertical.html': ['box'],
   'candlestick_multilayer.html': ['candlestick', 'bar', 'line'],
+  'clustered-heatmap.html': ['heat'],
   'dodged-barplot.html': ['dodged_bar'],
   'dodged_barplot.html': ['dodged_bar'],
   'facet_barplot.html': ['bar'],
