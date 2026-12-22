@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <title>MAIDR Network Example — Clusters</title>
+</head>
+
+<body>
+  <div>
+    <link rel="stylesheet" href="../dist/maidr.css" />
+    <script type="text/javascript" src="../dist/maidr.js"></script>
+    <div>
+      <!--
+        Zachary's karate club (1977): who was friends with whom among 34
+        members, in one connected group. Walked node by node it is a line of 34
+        with no parts; a sighted reader sees clumps, held together by a few
+        members.
+
+        The rotor (Alt + Shift + Up) reads it that way:
+
+          Clusters  up/down go from clump to clump, left/right inside one
+          Links     left/right walk a member's friends, down goes on to the
+                    friends of the one reached, up comes back
+      -->
+      <svg xmlns="http://www.w3.org/2000/svg" width="720" height="520" viewBox="0 0 720 520" id="network-club"
+        maidr="{&quot;id&quot;:&quot;network-club&quot;,&quot;subplots&quot;:[[{&quot;id&quot;:&quot;network-club-subplot&quot;,&quot;layers&quot;:[{&quot;id&quot;:&quot;network-club-layer&quot;,&quot;type&quot;:&quot;network&quot;,&quot;title&quot;:&quot;Friendships in a karate club&quot;,&quot;axes&quot;:{&quot;x&quot;:{&quot;label&quot;:&quot;Member&quot;},&quot;y&quot;:{&quot;label&quot;:&quot;Friends&quot;}},&quot;selectors&quot;:&quot;#network-club line.link&quot;,&quot;data&quot;:[{&quot;source&quot;:&quot;Mr. Hi&quot;,&quot;target&quot;:&quot;Member 2&quot;},{&quot;source&quot;:&quot;Mr. Hi&quot;,&quot;target&quot;:&quot;Member 3&quot;},{&quot;source&quot;:&quot;Mr. Hi&quot;,&quot;target&quot;:&quot;Member 4&quot;},{&quot;source&quot;:&quot;Mr. Hi&quot;,&quot;target&quot;:&quot;Member 5&quot;},{&quot;source&quot;:&quot;Mr. Hi&quot;,&quot;target&quot;:&quot;Member 6&quot;},{&quot;source&quot;:&quot;Mr. Hi&quot;,&quot;target&quot;:&quot;Member 7&quot;},{&quot;source&quot;:&quot;Mr. Hi&quot;,&quot;target&quot;:&quot;Member 8&quot;},{&quot;source&quot;:&quot;Mr. Hi&quot;,&quot;target&quot;:&quot;Member 9&quot;},{&quot;source&quot;:&quot;Mr. Hi&quot;,&quot;target&quot;:&quot;Member 11&quot;},{&quot;source&quot;:&quot;Mr. Hi&quot;,&quot;target&quot;:&quot;Member 12&quot;},{&quot;source&quot;:&quot;Mr. Hi&quot;,&quot;target&quot;:&quot;Member 13&quot;},{&quot;source&quot;:&quot;Mr. Hi&quot;,&quot;target&quot;:&quot;Member 14&quot;},{&quot;source&quot;:&quot;Mr. Hi&quot;,&quot;target&quot;:&quot;Member 18&quot;},{&quot;source&quot;:&quot;Mr. Hi&quot;,&quot;target&quot;:&quot;Member 20&quot;},{&quot;source&quot;:&quot;Mr. Hi&quot;,&quot;target&quot;:&quot;Member 22&quot;},{&quot;source&quot;:&quot;Mr. Hi&quot;,&quot;target&quot;:&quot;Member 32&quot;},{&quot;source&quot;:&quot;Member 2&quot;,&quot;target&quot;:&quot;Member 3&quot;},{&quot;source&quot;:&quot;Member 2&quot;,&quot;target&quot;:&quot;Member 4&quot;},{&quot;source&quot;:&quot;Member 2&quot;,&quot;target&quot;:&quot;Member 8&quot;},{&quot;source&quot;:&quot;Member 2&quot;,&quot;target&quot;:&quot;Member 14&quot;},{&quot;source&quot;:&quot;Member 2&quot;,&quot;target&quot;:&quot;Member 18&quot;},{&quot;source&quot;:&quot;Member 2&quot;,&quot;target&quot;:&quot;Member 20&quot;},{&quot;source&quot;:&quot;Member 2&quot;,&quot;target&quot;:&quot;Member 22&quot;},{&quot;source&quot;:&quot;Member 2&quot;,&quot;target&quot;:&quot;Member 31&quot;},{&quot;source&quot;:&quot;Member 3&quot;,&quot;target&quot;:&quot;Member 4&quot;},{&quot;source&quot;:&quot;Member 3&quot;,&quot;target&quot;:&quot;Member 8&quot;},{&quot;source&quot;:&quot;Member 3&quot;,&quot;target&quot;:&quot;Member 9&quot;},{&quot;source&quot;:&quot;Member 3&quot;,&quot;target&quot;:&quot;Member 10&quot;},{&quot;source&quot;:&quot;Member 3&quot;,&quot;target&quot;:&quot;Member 14&quot;},{&quot;source&quot;:&quot;Member 3&quot;,&quot;target&quot;:&quot;Member 28&quot;},{&quot;source&quot;:&quot;Member 3&quot;,&quot;target&quot;:&quot;Member 29&quot;},{&quot;source&quot;:&quot;Member 3&quot;,&quot;target&quot;:&quot;Member 33&quot;},{&quot;source&quot;:&quot;Member 4&quot;,&quot;target&quot;:&quot;Member 8&quot;},{&quot;source&quot;:&quot;Member 4&quot;,&quot;target&quot;:&quot;Member 13&quot;},{&quot;source&quot;:&quot;Member 4&quot;,&quot;target&quot;:&quot;Member 14&quot;},{&quot;source&quot;:&quot;Member 5&quot;,&quot;target&quot;:&quot;Member 7&quot;},{&quot;source&quot;:&quot;Member 5&quot;,&quot;target&quot;:&quot;Member 11&quot;},{&quot;source&quot;:&quot;Member 6&quot;,&quot;target&quot;:&quot;Member 7&quot;},{&quot;source&quot;:&quot;Member 6&quot;,&quot;target&quot;:&quot;Member 11&quot;},{&quot;source&quot;:&quot;Member 6&quot;,&quot;target&quot;:&quot;Member 17&quot;},{&quot;source&quot;:&quot;Member 7&quot;,&quot;target&quot;:&quot;Member 17&quot;},{&quot;source&quot;:&quot;Member 9&quot;,&quot;target&quot;:&quot;Member 31&quot;},{&quot;source&quot;:&quot;Member 9&quot;,&quot;target&quot;:&quot;Member 33&quot;},{&quot;source&quot;:&quot;Member 9&quot;,&quot;target&quot;:&quot;John A.&quot;},{&quot;source&quot;:&quot;Member 10&quot;,&quot;target&quot;:&quot;John A.&quot;},{&quot;source&quot;:&quot;Member 14&quot;,&quot;target&quot;:&quot;John A.&quot;},{&quot;source&quot;:&quot;Member 15&quot;,&quot;target&quot;:&quot;Member 33&quot;},{&quot;source&quot;:&quot;Member 15&quot;,&quot;target&quot;:&quot;John A.&quot;},{&quot;source&quot;:&quot;Member 16&quot;,&quot;target&quot;:&quot;Member 33&quot;},{&quot;source&quot;:&quot;Member 16&quot;,&quot;target&quot;:&quot;John A.&quot;},{&quot;source&quot;:&quot;Member 19&quot;,&quot;target&quot;:&quot;Member 33&quot;},{&quot;source&quot;:&quot;Member 19&quot;,&quot;target&quot;:&quot;John A.&quot;},{&quot;source&quot;:&quot;Member 20&quot;,&quot;target&quot;:&quot;John A.&quot;},{&quot;source&quot;:&quot;Member 21&quot;,&quot;target&quot;:&quot;Member 33&quot;},{&quot;source&quot;:&quot;Member 21&quot;,&quot;target&quot;:&quot;John A.&quot;},{&quot;source&quot;:&quot;Member 23&quot;,&quot;target&quot;:&quot;Member 33&quot;},{&quot;source&quot;:&quot;Member 23&quot;,&quot;target&quot;:&quot;John A.&quot;},{&quot;source&quot;:&quot;Member 24&quot;,&quot;target&quot;:&quot;Member 26&quot;},{&quot;source&quot;:&quot;Member 24&quot;,&quot;target&quot;:&quot;Member 28&quot;},{&quot;source&quot;:&quot;Member 24&quot;,&quot;target&quot;:&quot;Member 30&quot;},{&quot;source&quot;:&quot;Member 24&quot;,&quot;target&quot;:&quot;Member 33&quot;},{&quot;source&quot;:&quot;Member 24&quot;,&quot;target&quot;:&quot;John A.&quot;},{&quot;source&quot;:&quot;Member 25&quot;,&quot;target&quot;:&quot;Member 26&quot;},{&quot;source&quot;:&quot;Member 25&quot;,&quot;target&quot;:&quot;Member 28&quot;},{&quot;source&quot;:&quot;Member 25&quot;,&quot;target&quot;:&quot;Member 32&quot;},{&quot;source&quot;:&quot;Member 26&quot;,&quot;target&quot;:&quot;Member 32&quot;},{&quot;source&quot;:&quot;Member 27&quot;,&quot;target&quot;:&quot;Member 30&quot;},{&quot;source&quot;:&quot;Member 27&quot;,&quot;target&quot;:&quot;John A.&quot;},{&quot;source&quot;:&quot;Member 28&quot;,&quot;target&quot;:&quot;John A.&quot;},{&quot;source&quot;:&quot;Member 29&quot;,&quot;target&quot;:&quot;Member 32&quot;},{&quot;source&quot;:&quot;Member 29&quot;,&quot;target&quot;:&quot;John A.&quot;},{&quot;source&quot;:&quot;Member 30&quot;,&quot;target&quot;:&quot;Member 33&quot;},{&quot;source&quot;:&quot;Member 30&quot;,&quot;target&quot;:&quot;John A.&quot;},{&quot;source&quot;:&quot;Member 31&quot;,&quot;target&quot;:&quot;Member 33&quot;},{&quot;source&quot;:&quot;Member 31&quot;,&quot;target&quot;:&quot;John A.&quot;},{&quot;source&quot;:&quot;Member 32&quot;,&quot;target&quot;:&quot;Member 33&quot;},{&quot;source&quot;:&quot;Member 32&quot;,&quot;target&quot;:&quot;John A.&quot;},{&quot;source&quot;:&quot;Member 33&quot;,&quot;target&quot;:&quot;John A.&quot;}]}]}]]}">
+        <rect width="720" height="520" style="fill: #ffffff" />
+        <line class="link" x1="251.3" y1="213.3" x2="254.5" y2="256.1" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="251.3" y1="213.3" x2="303.0" y2="305.7" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="251.3" y1="213.3" x2="148.4" y2="264.5" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="251.3" y1="213.3" x2="162.9" y2="141.1" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="251.3" y1="213.3" x2="169.2" y2="103.1" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="251.3" y1="213.3" x2="108.0" y2="116.9" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="251.3" y1="213.3" x2="186.0" y2="249.1" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="251.3" y1="213.3" x2="343.1" y2="320.3" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="251.3" y1="213.3" x2="240.7" y2="123.7" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="251.3" y1="213.3" x2="365.2" y2="130.8" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="251.3" y1="213.3" x2="50.0" y2="221.4" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="251.3" y1="213.3" x2="242.0" y2="298.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="251.3" y1="213.3" x2="138.5" y2="200.1" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="251.3" y1="213.3" x2="360.3" y2="276.3" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="251.3" y1="213.3" x2="330.2" y2="187.2" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="251.3" y1="213.3" x2="478.9" y2="305.1" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="254.5" y1="256.1" x2="303.0" y2="305.7" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="254.5" y1="256.1" x2="148.4" y2="264.5" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="254.5" y1="256.1" x2="186.0" y2="249.1" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="254.5" y1="256.1" x2="242.0" y2="298.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="254.5" y1="256.1" x2="138.5" y2="200.1" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="254.5" y1="256.1" x2="360.3" y2="276.3" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="254.5" y1="256.1" x2="330.2" y2="187.2" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="254.5" y1="256.1" x2="300.9" y2="348.8" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="303.0" y1="305.7" x2="148.4" y2="264.5" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="303.0" y1="305.7" x2="186.0" y2="249.1" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="303.0" y1="305.7" x2="343.1" y2="320.3" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="303.0" y1="305.7" x2="235.3" y2="380.1" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="303.0" y1="305.7" x2="242.0" y2="298.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="303.0" y1="305.7" x2="523.0" y2="334.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="303.0" y1="305.7" x2="431.7" y2="334.3" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="303.0" y1="305.7" x2="414.3" y2="395.6" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="148.4" y1="264.5" x2="186.0" y2="249.1" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="148.4" y1="264.5" x2="50.0" y2="221.4" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="148.4" y1="264.5" x2="242.0" y2="298.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="162.9" y1="141.1" x2="108.0" y2="116.9" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="162.9" y1="141.1" x2="240.7" y2="123.7" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="169.2" y1="103.1" x2="108.0" y2="116.9" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="169.2" y1="103.1" x2="240.7" y2="123.7" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="169.2" y1="103.1" x2="71.1" y2="50.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="108.0" y1="116.9" x2="71.1" y2="50.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="343.1" y1="320.3" x2="300.9" y2="348.8" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="343.1" y1="320.3" x2="414.3" y2="395.6" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="343.1" y1="320.3" x2="411.1" y2="382.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="235.3" y1="380.1" x2="411.1" y2="382.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="242.0" y1="298.0" x2="411.1" y2="382.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="295.0" y1="437.4" x2="414.3" y2="395.6" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="295.0" y1="437.4" x2="411.1" y2="382.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="456.3" y1="456.2" x2="414.3" y2="395.6" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="456.3" y1="456.2" x2="411.1" y2="382.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="398.8" y1="464.7" x2="414.3" y2="395.6" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="398.8" y1="464.7" x2="411.1" y2="382.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="360.3" y1="276.3" x2="411.1" y2="382.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="567.5" y1="420.6" x2="414.3" y2="395.6" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="567.5" y1="420.6" x2="411.1" y2="382.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="342.1" y1="455.7" x2="414.3" y2="395.6" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="342.1" y1="455.7" x2="411.1" y2="382.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="569.8" y1="381.8" x2="670.0" y2="331.6" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="569.8" y1="381.8" x2="523.0" y2="334.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="569.8" y1="381.8" x2="522.2" y2="432.3" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="569.8" y1="381.8" x2="414.3" y2="395.6" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="569.8" y1="381.8" x2="411.1" y2="382.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="650.2" y1="296.1" x2="670.0" y2="331.6" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="650.2" y1="296.1" x2="523.0" y2="334.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="650.2" y1="296.1" x2="478.9" y2="305.1" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="670.0" y1="331.6" x2="478.9" y2="305.1" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="548.3" y1="470.0" x2="522.2" y2="432.3" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="548.3" y1="470.0" x2="411.1" y2="382.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="523.0" y1="334.0" x2="411.1" y2="382.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="431.7" y1="334.3" x2="478.9" y2="305.1" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="431.7" y1="334.3" x2="411.1" y2="382.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="522.2" y1="432.3" x2="414.3" y2="395.6" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="522.2" y1="432.3" x2="411.1" y2="382.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="300.9" y1="348.8" x2="414.3" y2="395.6" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="300.9" y1="348.8" x2="411.1" y2="382.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="478.9" y1="305.1" x2="414.3" y2="395.6" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="478.9" y1="305.1" x2="411.1" y2="382.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <line class="link" x1="414.3" y1="395.6" x2="411.1" y2="382.0" style="stroke: #b0b8c4; stroke-width: 1.5" />
+        <circle cx="251.3" cy="213.3" r="16.2" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="254.5" cy="256.1" r="11.3" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="303.0" cy="305.7" r="12.0" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="148.4" cy="264.5" r="9.2" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="162.9" cy="141.1" r="7.1" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="169.2" cy="103.1" r="7.8" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="108.0" cy="116.9" r="7.8" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="186.0" cy="249.1" r="7.8" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="343.1" cy="320.3" r="8.5" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="235.3" cy="380.1" r="6.4" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="240.7" cy="123.7" r="7.1" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="365.2" cy="130.8" r="5.7" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="50.0" cy="221.4" r="6.4" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="242.0" cy="298.0" r="8.5" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="295.0" cy="437.4" r="6.4" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="456.3" cy="456.2" r="6.4" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="71.1" cy="50.0" r="6.4" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="138.5" cy="200.1" r="6.4" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="398.8" cy="464.7" r="6.4" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="360.3" cy="276.3" r="7.1" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="567.5" cy="420.6" r="6.4" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="330.2" cy="187.2" r="6.4" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="342.1" cy="455.7" r="6.4" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="569.8" cy="381.8" r="8.5" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="650.2" cy="296.1" r="7.1" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="670.0" cy="331.6" r="7.1" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="548.3" cy="470.0" r="6.4" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="523.0" cy="334.0" r="7.8" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="431.7" cy="334.3" r="7.1" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="522.2" cy="432.3" r="7.8" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="300.9" cy="348.8" r="7.8" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="478.9" cy="305.1" r="9.2" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="414.3" cy="395.6" r="13.4" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <circle cx="411.1" cy="382.0" r="16.9" style="fill: #4a7ab5; stroke: #ffffff; stroke-width: 1.5" />
+        <text x="251.3" y="194.1" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">Mr. Hi</text>
+        <text x="254.5" y="241.8" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">2</text>
+        <text x="303.0" y="290.7" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">3</text>
+        <text x="148.4" y="252.3" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">4</text>
+        <text x="162.9" y="131.0" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">5</text>
+        <text x="169.2" y="92.3" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">6</text>
+        <text x="108.0" y="106.1" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">7</text>
+        <text x="186.0" y="238.3" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">8</text>
+        <text x="343.1" y="308.8" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">9</text>
+        <text x="235.3" y="370.7" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">10</text>
+        <text x="240.7" y="113.6" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">11</text>
+        <text x="365.2" y="122.1" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">12</text>
+        <text x="50.0" y="212.0" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">13</text>
+        <text x="242.0" y="286.5" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">14</text>
+        <text x="295.0" y="428.0" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">15</text>
+        <text x="456.3" y="446.8" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">16</text>
+        <text x="71.1" y="40.6" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">17</text>
+        <text x="138.5" y="190.7" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">18</text>
+        <text x="398.8" y="455.3" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">19</text>
+        <text x="360.3" y="266.2" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">20</text>
+        <text x="567.5" y="411.2" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">21</text>
+        <text x="330.2" y="177.8" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">22</text>
+        <text x="342.1" y="446.3" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">23</text>
+        <text x="569.8" y="370.3" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">24</text>
+        <text x="650.2" y="286.0" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">25</text>
+        <text x="670.0" y="321.5" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">26</text>
+        <text x="548.3" y="460.6" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">27</text>
+        <text x="523.0" y="323.2" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">28</text>
+        <text x="431.7" y="324.2" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">29</text>
+        <text x="522.2" y="421.5" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">30</text>
+        <text x="300.9" y="338.0" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">31</text>
+        <text x="478.9" y="292.9" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">32</text>
+        <text x="414.3" y="379.2" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">33</text>
+        <text x="411.1" y="362.1" style="font: 11px sans-serif; text-anchor: middle; fill: #1a1a1a">John A.</text>
+      </svg>
+    </div>
+  </div>
+</body>
+
+</html>

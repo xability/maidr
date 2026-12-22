@@ -150,3 +150,39 @@ test.describe('Network diagram', () => {
       .toContain('network');
   });
 });
+
+test.describe('Network diagram with clusters', () => {
+  test('should walk it by cluster, and follow links out and back', async ({ page }) => {
+    const plot = new NetworkPage(page);
+    await plot.navigateTo('examples/network-clusters.html');
+    await page.locator('#network-club').click();
+    const rotor = page.locator('#maidr-rotor-area');
+    const spoken = page.locator(`#${TestConstants.MAIDR_NOTIFICATION_CONTAINER}`);
+    const switchTo = async (unit: string): Promise<void> => {
+      for (let press = 0; press < 6; press++) {
+        await page.keyboard.press('Alt+Shift+ArrowUp');
+        if ((await rotor.textContent())?.includes(unit)) {
+          return;
+        }
+      }
+      throw new Error(`The rotor never reached ${unit}`);
+    };
+
+    await page.keyboard.press('ArrowRight');
+    await expect(spoken).toContainText('John A.');
+
+    await switchTo('Clusters');
+    await page.keyboard.press('ArrowUp');
+    await expect(spoken).toContainText('Cluster is');
+    await expect(spoken).toContainText('around');
+
+    await switchTo('Links');
+    await page.keyboard.press('ArrowRight');
+    await expect(spoken).toContainText('Link is 1 of');
+    const reached = await spoken.textContent();
+    await page.keyboard.press('ArrowDown');
+    await expect(spoken).not.toHaveText(reached ?? '');
+    await page.keyboard.press('ArrowUp');
+    await expect(spoken).toHaveText(reached ?? '');
+  });
+});

@@ -576,10 +576,11 @@ export class RotorNavigationService {
    * Return convention matches the sibling move methods: null on success
    * (nothing to announce), a message string when bounded/unavailable.
    *
-   * Filter units navigate along one axis only (e.g. candles left/right), so
-   * up/down are announced as unavailable-in-this-mode — phrasing distinct
+   * Most filter units navigate along one axis only (e.g. candles left/right),
+   * so up/down are announced as unavailable-in-this-mode — phrasing distinct
    * from a real positional boundary, mirroring intersection mode — without
-   * touching the model.
+   * touching the model. A unit that declares `vertical` answers them too, and
+   * brings its own words for having nowhere further to go.
    *
    * All messages route through notification.notify so the text announcement
    * re-mounts (it is keyed by a revision counter) and screen readers
@@ -594,7 +595,8 @@ export class RotorNavigationService {
     unit: RotorFilterUnit,
     direction: 'up' | 'down' | 'left' | 'right',
   ): string | null {
-    if (direction === 'up' || direction === 'down') {
+    const vertical = direction === 'up' || direction === 'down';
+    if (vertical && unit.vertical === undefined) {
       return this.announceRotorMessage(this.getFilterVerticalUnavailableMessage(unit));
     }
 
@@ -603,6 +605,10 @@ export class RotorNavigationService {
       return this.announceRotorMessage(this.getMessage(unit.noun, direction));
     }
     const moved = activeTrace.moveToRotorFilter(unit.key, direction);
+    if (!moved && vertical && unit.vertical !== undefined) {
+      const message = unit.vertical[direction];
+      return this.announceRotorMessage(this.buildMessage(message, message));
+    }
     if (!moved) {
       return this.announceRotorMessage(this.getMessage(unit.noun, direction));
     }
