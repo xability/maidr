@@ -643,11 +643,11 @@ export class RotorNavigationService {
   }
 
   /**
-   * User-facing message when Up/Down is pressed inside a filter unit. Trend
-   * filtering is horizontal-only, so vertical directions are announced as
-   * unavailable rather than reusing the generic boundary message (which would
-   * read as "No bullish point found above ..." and imply a real vertical
-   * bound exists). Mirrors {@link getIntersectionVerticalUnavailableMessage}.
+   * User-facing message when Up/Down is pressed inside a filter unit that
+   * walks one axis. Trend filtering is horizontal-only, so vertical directions
+   * are announced as unavailable rather than reusing the generic boundary
+   * message (which would read as "No bullish point found above ..." and imply
+   * a real vertical bound exists). Mirrors {@link getIntersectionVerticalUnavailableMessage}.
    * @param unit - The active filter unit, used to name the mode
    * @returns The terse/verbose/off message
    */

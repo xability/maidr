@@ -30,7 +30,7 @@
  * option blocks would become a second grammar that can drift from the first.
  */
 
-import type { AlluvialDeclaration, BoxenDeclaration, ChoroplethDeclaration, ErrorBarDeclaration, FieldRef, ForestDeclaration, GanttDeclaration, HexbinDeclaration, MaidrTraceDeclaration, ManhattanDeclaration, MosaicDeclaration, ParallelDeclaration, PercentileBandDeclaration, PercentileBandRef, PrCurveDeclaration, RidgelineDeclaration, ScatterDeclaration, SurvivalDeclaration, VolcanoDeclaration } from '../../type/declaration';
+import type { AlluvialDeclaration, BoxenDeclaration, ChoroplethDeclaration, ErrorBarDeclaration, FieldRef, ForestDeclaration, GanttDeclaration, HeatDeclaration, HexbinDeclaration, MaidrTraceDeclaration, ManhattanDeclaration, MosaicDeclaration, ParallelDeclaration, PercentileBandDeclaration, PercentileBandRef, PrCurveDeclaration, RidgelineDeclaration, ScatterDeclaration, SurvivalDeclaration, VolcanoDeclaration } from '../../type/declaration';
 import { Orientation, TraceType } from '../../type/grammar';
 
 /** The `type` values {@link MaidrTraceDeclaration} covers. */
@@ -474,6 +474,7 @@ type ValueKind
     | 'boolean'
     | 'dimensions'
     | 'bands'
+    | 'clusters'
     | 'orientation'
     | 'stepDirection'
     | 'significanceDirection';
@@ -609,6 +610,12 @@ const DECLARATION_KEYS: Readonly<Record<DeclaredType, Readonly<Record<string, Ke
     count: 'field',
     row: 'field',
   } satisfies FieldKeySet<HexbinDeclaration>,
+  [TraceType.HEATMAP]: {
+    title: 'text',
+    name: 'text',
+    xClusters: 'clusters',
+    yClusters: 'clusters',
+  } satisfies FieldKeySet<HeatDeclaration>,
   [TraceType.BOXEN]: {
     title: 'text',
     name: 'text',
@@ -667,6 +674,7 @@ const VALUE_EXPECTATIONS: Readonly<Record<ValueKind, string>> = {
   boolean: 'a boolean',
   dimensions: 'a non-empty list of axes',
   bands: 'a non-empty list of { series, lower, upper }',
+  clusters: 'an object from label to cluster name, or a list of names in drawn order',
   orientation: '"horz" or "vert"',
   stepDirection: '"hv", "vh" or "mid"',
   significanceDirection: '"above" or "below"',
@@ -698,6 +706,8 @@ function isValidValue(kind: Exclude<ValueKind, 'dimensions' | 'bands'>, value: u
       return typeof value === 'number' && Number.isInteger(value) && value >= 0;
     case 'boolean':
       return typeof value === 'boolean';
+    case 'clusters':
+      return typeof value === 'object' && value !== null;
     case 'orientation':
       return value === Orientation.VERTICAL || value === Orientation.HORIZONTAL;
     case 'stepDirection':
