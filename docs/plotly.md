@@ -91,7 +91,7 @@ where available.
 | Chart Type | Plotly Trace | Example |
 |-----------|-------------|---------|
 | Bar | `type: 'bar'` | [Bar chart](examples.html) |
-| Scatter | `type: 'scatter'`, `mode: 'markers'` | [Scatter plot](examples.html) |
+| Scatter | `type: 'scatter'` or `type: 'scattergeo'`, `mode: 'markers'` | [Scatter plot](examples.html) |
 | Scatter in groups | several `mode: 'markers'` traces on one panel, each named in the legend | — |
 | Bubble | `mode: 'markers'` with an array `marker.size` or a numeric array `marker.color` | — |
 | Line | `type: 'scatter'`, `mode: 'lines'` | [Line chart](examples.html) |
@@ -131,7 +131,6 @@ These may change without a deprecation period; see [Trace type stability](SCHEMA
 | Diverging Bar / Pyramid [experimental] | `barmode: 'relative'` + bar traces with opposed signs | [Population pyramid](examples.html) |
 | Dot Plot [experimental] | `type: 'scatter'`, `mode: 'markers'`, one marker per category | [Dot plot](examples.html) |
 | Word Cloud [experimental] | `type: 'scatter'`, `mode: 'text'`, array `textfont.size` | [Word cloud](examples.html) |
-| Geographic markers [experimental] | `type: 'scattergeo'` with markers | — |
 | Choropleth [experimental] | `type: 'choropleth'` | [Choropleth map](examples.html) |
 | Contour [experimental] | `type: 'contour'` or `type: 'histogram2dcontour'` | [Contour plot](examples.html) |
 | Mosaic / Marimekko [experimental] | stacked `bar` traces declaring `meta: { maidr: { type: 'mosaic' } }` | [Mosaic plot](examples.html) |
