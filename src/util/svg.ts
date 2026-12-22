@@ -192,51 +192,212 @@ export abstract class Svg {
   }
 
   /**
-   * Converts an SVG element to a Base64-encoded JPEG data URL.
-   * @param svg - The SVG element to convert
-   * @returns A promise resolving to the Base64 data URL, or empty string on error
+   * What a chart's own stylesheet can decide about how a mark looks. A copy of
+   * the chart leaves the page and its stylesheets behind, so these are written
+   * onto each copied element from the values the page computed.
    */
-  public static async toBase64(svg: HTMLElement): Promise<string> {
+  private static readonly PAINTED_PROPERTIES = [
+    'display',
+    'visibility',
+    'opacity',
+    'fill',
+    'fill-opacity',
+    'stroke',
+    'stroke-width',
+    'stroke-opacity',
+    'stroke-dasharray',
+    'stop-color',
+    'stop-opacity',
+    'color',
+    'font-family',
+    'font-size',
+    'font-style',
+    'font-weight',
+    'text-anchor',
+    'dominant-baseline',
+  ];
+
+  /** The longest side, in pixels, of a picture sent to the AI; larger charts are scaled down. */
+  private static readonly MAX_PICTURE_SIDE = 2048;
+
+  /**
+   * Draws a chart as the reader sees it, as a Base64-encoded JPEG data URL.
+   *
+   * A chart is one or more SVGs, canvases or images, anywhere inside the
+   * element MAIDR made focusable around it. Each is drawn where it stands on
+   * the page. All of them are copied before this method first yields, so what
+   * the reader does next cannot reach the picture.
+   *
+   * @param roots - The elements the chart is drawn in, the bottom one first
+   * @returns A promise resolving to the data URL, or empty string when there is
+   * nothing to draw or the browser refuses
+   */
+  public static async toBase64(...roots: Element[]): Promise<string> {
     try {
-      // Serialize and optimize SVG
-      const svgString = new XMLSerializer()
-        .serializeToString(svg)
-        .replace(/>\s+</g, '> <') // Safer whitespace handling
-        .replace(/\s{2,}/g, ' ') // Collapse multiple spaces
-        .trim();
+      const pictures = roots
+        .flatMap(root => this.picturesIn(root))
+        .map(element => ({ box: element.getBoundingClientRect(), image: this.copyPicture(element) }))
+        .filter(({ box, image }) => image !== null && box.width > 0 && box.height > 0);
+      if (pictures.length === 0) {
+        return '';
+      }
+      const background = this.backgroundBehind(roots[0]);
 
-      // Create SVG data URL with proper encoding
-      const encodedSVG = encodeURIComponent(svgString)
-        .replace(/'/g, '%27')
-        .replace(/"/g, '%22');
-      const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodedSVG}`;
-
-      // Create and load image
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => reject(new Error('Failed to load SVG image'));
-        img.src = svgDataUrl;
-      });
-
-      // Create canvas with proper scaling
+      const left = Math.min(...pictures.map(({ box }) => box.left));
+      const top = Math.min(...pictures.map(({ box }) => box.top));
       const canvas = document.createElement('canvas');
-      [canvas.width, canvas.height] = [img.naturalWidth, img.naturalHeight];
-
-      // Draw to canvas
+      const width = Math.max(...pictures.map(({ box }) => box.right)) - left;
+      const height = Math.max(...pictures.map(({ box }) => box.bottom)) - top;
+      const scale = Math.min(1, this.MAX_PICTURE_SIDE / Math.max(width, height));
+      canvas.width = Math.ceil(width * scale);
+      canvas.height = Math.ceil(height * scale);
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        console.error('Error converting SVG to Base 64: Canvas context unavailable');
+        console.error('Error drawing the chart for the AI: Canvas context unavailable');
         return '';
       }
 
-      // Convert to JPEG with quality setting
-      ctx.drawImage(img, 0, 0);
+      // JPEG has no transparency: without a ground, an unpainted one is black.
+      ctx.fillStyle = background;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.scale(scale, scale);
+      // One layer the browser cannot decode does not cost the others.
+      const images = await Promise.allSettled(pictures.map(({ image }) => image));
+      let drawn = 0;
+      images.forEach((image, i) => {
+        if (image.status === 'fulfilled') {
+          const { box } = pictures[i];
+          ctx.drawImage(image.value!, box.left - left, box.top - top, box.width, box.height);
+          drawn++;
+        }
+      });
+      if (drawn === 0) {
+        throw new Error('No part of the chart could be decoded');
+      }
       return canvas.toDataURL('image/jpeg', 0.92);
     } catch (error) {
-      console.error('Error converting SVG to Base 64:', error instanceof Error ? error.message : error);
+      console.error('Error drawing the chart for the AI:', error instanceof Error ? error.message : error);
       return '';
     }
+  }
+
+  /**
+   * The outermost SVGs, canvases and images of a chart, in the order they are
+   * painted.
+   * @param root - An element the chart is drawn in
+   */
+  private static picturesIn(root: Element): Element[] {
+    const drawn = 'svg, canvas, img';
+    if (root.matches(drawn)) {
+      return [root];
+    }
+    return Array.from(root.querySelectorAll(drawn)).filter(element =>
+      element.parentElement?.closest('svg') == null
+      && getComputedStyle(element).visibility !== 'hidden',
+    );
+  }
+
+  /**
+   * Copies one picture of a chart, synchronously; only decoding an SVG's copy
+   * is left for later.
+   * @param element - An SVG, canvas or image
+   * @returns The copy, or null for one the page may not read, such as an image
+   * from another site
+   */
+  private static copyPicture(element: Element): HTMLCanvasElement | Promise<HTMLImageElement> | null {
+    if (element.localName === 'svg') {
+      return this.copySvg(element as SVGSVGElement);
+    }
+
+    const source = element as HTMLCanvasElement | HTMLImageElement;
+    const copy = document.createElement('canvas');
+    copy.width = 'naturalWidth' in source ? source.naturalWidth : source.width;
+    copy.height = 'naturalHeight' in source ? source.naturalHeight : source.height;
+    const ctx = copy.getContext('2d');
+    if (!ctx || copy.width === 0 || copy.height === 0) {
+      return null;
+    }
+    ctx.drawImage(source, 0, 0);
+    try {
+      // Throws for pixels from another site, which would make the whole
+      // picture unreadable once drawn into it.
+      ctx.getImageData(0, 0, 1, 1);
+    } catch {
+      return null;
+    }
+    return copy;
+  }
+
+  /**
+   * Copies an SVG into a standalone image that looks as it does on the page.
+   * @param svg - The SVG to copy
+   * @returns A promise resolving to the decoded image
+   */
+  private static copySvg(svg: SVGSVGElement): Promise<HTMLImageElement> {
+    const box = svg.getBoundingClientRect();
+    const copy = svg.cloneNode(true) as SVGSVGElement;
+    const copies = [copy, ...Array.from(copy.querySelectorAll<SVGElement>('*'))];
+    [svg, ...Array.from(svg.querySelectorAll('*'))].forEach((element, i) => {
+      // A definition takes its look from where it is used. Matplotlib draws
+      // every digit of one shape from a single definition, whatever its color.
+      if (element.localName !== 'stop' && element.closest('defs, symbol') !== null) {
+        return;
+      }
+      const style = getComputedStyle(element);
+      for (const property of this.PAINTED_PROPERTIES) {
+        copies[i].style?.setProperty(property, style.getPropertyValue(property));
+      }
+    });
+    // An image has no page to take a size from.
+    for (const [side, size] of [['width', svg.clientWidth || box.width], ['height', svg.clientHeight || box.height]] as const) {
+      copy.setAttribute(side, String(size));
+      copy.style.setProperty(side, `${size}px`);
+    }
+
+    this.bringReferences(copy, svg.ownerDocument);
+
+    const source = new XMLSerializer().serializeToString(copy);
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Failed to load SVG image'));
+      image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
+    });
+  }
+
+  /**
+   * Adds to an SVG's copy the gradients, patterns and clips it uses from
+   * elsewhere on the page. Plotly draws a color bar in one SVG and defines its
+   * gradient in another.
+   * @param copy - The copied SVG
+   * @param page - The document it was copied from
+   */
+  private static bringReferences(copy: SVGSVGElement, page: Document): void {
+    const has = new Set(Array.from(copy.querySelectorAll('[id]'), element => element.id));
+    const used = new XMLSerializer().serializeToString(copy).matchAll(/url\((?:&quot;|["'])?#([^"'&)]+)/g);
+    const defs = page.createElementNS(this.SVG_NAMESPACE, 'defs');
+    for (const id of new Set(Array.from(used, match => match[1]))) {
+      const definition = has.has(id) ? null : page.getElementById(id);
+      if (definition) {
+        defs.append(definition.cloneNode(true));
+      }
+    }
+    copy.append(defs);
+  }
+
+  /**
+   * The color a chart stands on: that of the nearest element behind it that
+   * has one, else white.
+   * @param element - The chart's element
+   */
+  private static backgroundBehind(element: Element): string {
+    for (let behind: Element | null = element; behind; behind = behind.parentElement) {
+      const color = getComputedStyle(behind).backgroundColor;
+      if (color && color !== 'transparent' && !/^rgba\(.*, 0(?:\.\d+)?\)$/.test(color)) {
+        return color;
+      }
+    }
+    return '#fff';
   }
 
   /**
