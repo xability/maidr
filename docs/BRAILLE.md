@@ -1012,6 +1012,11 @@ scaling is the opposite choice to the treemap's and it is deliberate: degree is
 comparable everywhere, and a per-group scale would make a hub of three feel
 like a hub of thirty, which is the one comparison this chart exists for.
 
+On a network whose links declare a `weight`, a cell is the **total weight of
+the node's links** rather than their number, and a group is ordered by it: on
+such a chart every node is often linked to every other, the degrees are all
+alike, and the weights are what the picture shows.
+
 **The links have no representation**, which is most of the chart. A cell is a
 node's degree; nothing in the dots says *who* it is linked to, and two cells
 side by side are two nodes of one group rather than two nodes that touch. The

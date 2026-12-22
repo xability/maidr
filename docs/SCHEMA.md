@@ -1334,6 +1334,46 @@ rest of a node's flows. Control + Right and Control + Left follow the largest
 flows to where they run out; where they go round in a cycle, there is no end
 to go to, and the jump says so (see [Controls](CONTROLS.md)).
 
+### Network (`network`) [experimental]
+
+A node-link diagram: nodes joined by undirected links. `data` is one entry per
+**link**, and the nodes are the names the links mention.
+
+```javascript
+{
+  type: 'network',
+  axes: {
+    x: { label: 'Code' },                 // what a node is; defaults to "Node"
+    z: { label: 'Connection strength' },  // what a weight measures; defaults to "Link weight"
+  },
+  selectors: '#chart line.link',          // optional: one element per link, in declared order
+  data: [
+    { source: 'Data', target: 'Design reasoning', weight: 0.31 },
+    { source: 'Data', target: 'Client requests', weight: 0.12 },
+    { source: 'Design reasoning', target: 'Client requests', weight: 0.2 },
+  ],
+}
+```
+
+- `source` and `target` name the link's ends. A pair declared twice, once each
+  way, is one link, and reads as its first declaration.
+- `weight` is optional: how strong the link is, where the chart draws that as
+  a width or a colour. It may be negative, as in a network drawn as the
+  difference of two others. Read by maidr.js 5.3.0 and later; an earlier
+  version ignores it and reads the network by degree.
+
+Left and right walk the nodes of a connected group and up and down change
+group; the rotor's **Links** unit steps through the nodes linked to the one
+under the cursor. With no weights a node is read by its **degree**, the number
+of its links, and both walks run most connected first. Once any link declares
+a weight a node is read by the **total weight of its links** instead, each
+counted by its size so that negative links add to the total rather than cancel
+in it: that total is what the pitch plays, what orders a group, and what `]`
+and `[` find the ends of. Each node names its links strongest first with their
+weights, a step along a link announces that link's weight, and the description
+lists the strongest links of the chart. The number of links is still announced
+after the total.
+
 ### Directed graph (`directed_graph`) [experimental]
 
 A computation graph -- a neural network's architecture as TensorBoard's Graphs

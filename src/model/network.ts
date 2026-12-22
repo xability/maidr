@@ -12,6 +12,7 @@ import type {
 import type { AudioState, BrailleState, DescriptionState, TextAside, TextState } from '@type/state';
 import type { Centrality } from '@util/graphCentrality';
 import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
+import { defaultFormat } from '@util/format';
 import { centrality, withinCentralityBudget } from '@util/graphCentrality';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
@@ -91,14 +92,48 @@ function linkAxis(): string {
   return t('model.networkLinkAxis');
 }
 
+/**
+ * And what it calls a link's weight when the layer names no z axis.
+ *
+ * @returns The label in the active language
+ */
+function weightAxis(): string {
+  return t('model.networkWeightAxis');
+}
+
+/**
+ * A sum of weights without the noise binary fractions add to it: 0.1 + 0.2
+ * is announced as 0.3 rather than as 0.30000000000000004.
+ *
+ * @param total - The sum
+ * @returns The same number to twelve significant digits
+ */
+function tidy(total: number): number {
+  return Number(total.toPrecision(12));
+}
+
 /** One node of the network. */
 interface NetworkNode {
   /** Its own position in the node list, so nothing has to search for it. */
   id: number;
   /** What the node is called. */
   name: string;
-  /** Indices of the nodes it is linked to, most connected first. */
+  /**
+   * Indices of the nodes it is linked to: most connected first, or, on a
+   * chart that declares weights, strongest link first.
+   */
   links: number[];
+  /**
+   * The weight of each of those links, in the same order, or null for a link
+   * that declared none. Signed, as declared.
+   */
+  weights: (number | null)[];
+  /**
+   * The total weight of its links, each counted by its size, so a difference
+   * network's negative links add to it rather than cancel. Zero on a chart
+   * that declares no weights.
+   */
+  strength: number;
   /**
    * Where each of those links sat in the declared array, in the same order.
    *
@@ -168,6 +203,27 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
   private readonly maxDegree: number;
 
   /**
+   * Whether any link between two nodes declares a weight.
+   *
+   * It decides what a node's magnitude is. Without weights that is its
+   * degree; with them it is the total weight of its links, because a chart
+   * that draws weights is usually one where the degree says nothing -- every
+   * code of a co-occurrence network is linked to every other -- and the
+   * weights are what the picture shows.
+   */
+  private readonly weighted: boolean;
+
+  /**
+   * What the pitch, the braille cells and `]`/`[` read, in the grid's shape:
+   * {@link degrees} itself, or each node's total link weight on a weighted
+   * chart.
+   */
+  private readonly magnitudes: number[][];
+
+  private readonly minMagnitude: number;
+  private readonly maxMagnitude: number;
+
+  /**
    * How many nodes the chart drew a loop on.
    *
    * A self-link is kept out of every degree -- a node linked only to itself
@@ -220,7 +276,9 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     super(layer);
 
     const links = layer.data as NetworkPoint[];
-    this.nodes = NetworkTrace.buildNodes(links);
+    this.weighted = links.some(link =>
+      String(link.source) !== String(link.target) && Number.isFinite(link.weight));
+    this.nodes = NetworkTrace.buildNodes(links, this.weighted);
     this.components = this.findComponents();
     for (const [component, members] of this.components.entries()) {
       for (const [index, node] of members.entries()) {
@@ -234,6 +292,12 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     const flat = this.degrees.flat();
     this.minDegree = MathUtil.safeMin(flat);
     this.maxDegree = MathUtil.safeMax(flat);
+    this.magnitudes = this.weighted
+      ? this.grid.map(row => row.map(node => node?.strength ?? Number.NaN))
+      : this.degrees;
+    const magnitudes = this.magnitudes.flat();
+    this.minMagnitude = MathUtil.safeMin(magnitudes);
+    this.maxMagnitude = MathUtil.safeMax(magnitudes);
 
     // Counted by node rather than by declaration, the way a pair declared
     // twice counts once: what the reader is told about is the loop on a node.
@@ -262,10 +326,15 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    * connected. The chart still draws the loop, so {@link NetworkTrace.description}
    * reports those separately.
    *
+   * A weight is taken from the declaration that drew the pair's line, the
+   * first, for the same reason: the second is the same link said again.
+   *
    * @param links - The declared edges
+   * @param weighted - Whether the chart declares weights, which then order
+   *   each node's links in place of its neighbours' degrees
    * @returns Every node, with its neighbours attached
    */
-  private static buildNodes(links: NetworkPoint[]): NetworkNode[] {
+  private static buildNodes(links: NetworkPoint[], weighted: boolean): NetworkNode[] {
     const byName = new Map<string, number>();
     const nodes: NetworkNode[] = [];
     const neighbours: Set<number>[] = [];
@@ -285,7 +354,16 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
         return existing;
       }
       byName.set(name, nodes.length);
-      nodes.push({ id: nodes.length, name, links: [], linkAt: [], component: 0, index: 0 });
+      nodes.push({
+        id: nodes.length,
+        name,
+        links: [],
+        linkAt: [],
+        weights: [],
+        strength: 0,
+        component: 0,
+        index: 0,
+      });
       neighbours.push(new Set<number>());
       drawnBy.push(new Map<number, number>());
       return nodes.length - 1;
@@ -309,12 +387,34 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       }
     }
 
+    /**
+     * The weight a node's link to a neighbour declared.
+     *
+     * @param index - The node
+     * @param neighbour - The node at the other end
+     * @returns The weight, or null when the link declared no finite one
+     */
+    function weightOf(index: number, neighbour: number): number | null {
+      const weight = links[drawnBy[index].get(neighbour) ?? -1]?.weight;
+      return typeof weight === 'number' && Number.isFinite(weight) ? weight : null;
+    }
+
     for (const [index, node] of nodes.entries()) {
       // Most connected first, so the rotor enumerates a node's links in the
-      // order the chart draws attention in.
-      node.links = [...neighbours[index]]
-        .sort((a, b) => neighbours[b].size - neighbours[a].size);
+      // order the chart draws attention in. Where the chart draws weights
+      // that order is the widest line first, by size: a difference network's
+      // strongest link is as often a negative one.
+      node.links = [...neighbours[index]].sort((a, b) =>
+        (weighted
+          ? Math.abs(weightOf(index, b) ?? 0) - Math.abs(weightOf(index, a) ?? 0)
+          : 0)
+        || (neighbours[b].size - neighbours[a].size));
       node.linkAt = node.links.map(one => drawnBy[index].get(one) ?? -1);
+      node.weights = node.links.map(one => weightOf(index, one));
+      node.strength = tidy(node.weights.reduce<number>(
+        (total, weight) => total + Math.abs(weight ?? 0),
+        0,
+      ));
     }
     return nodes;
   }
@@ -352,8 +452,13 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
           }
         }
       }
+      // By total link weight where the chart declares weights, which is the
+      // hub such a chart draws largest; by degree otherwise, and to part two
+      // nodes of one strength.
       members.sort((a, b) =>
-        (this.nodes[b].links.length - this.nodes[a].links.length) || (a - b));
+        (this.nodes[b].strength - this.nodes[a].strength)
+        || (this.nodes[b].links.length - this.nodes[a].links.length)
+        || (a - b));
       found.push(members);
     }
 
@@ -427,8 +532,43 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     return named(this.layer.axes?.y?.label, linkAxis());
   }
 
+  /**
+   * What this chart calls a link's weight: the z axis, which is where a
+   * layer names the third thing it encodes.
+   */
+  private get weightLabel(): string {
+    return named(this.layer.axes?.z?.label, weightAxis());
+  }
+
+  /**
+   * What this chart calls the total weight of a node's links, which is the
+   * node's magnitude on a weighted chart.
+   */
+  private get strengthLabel(): string {
+    const label = this.layer.axes?.z?.label?.trim();
+    return label
+      ? t('model.networkTotalOf', { label })
+      : t('model.networkStrengthAxis');
+  }
+
+  /**
+   * A linked node as a list names it: by name alone, or with the weight of
+   * the link to it where one was declared.
+   *
+   * @param node - The node whose link it is
+   * @param at - The link's position in the node's own list
+   * @returns The neighbour's name, and the link's weight when it has one
+   */
+  private linkedName(node: NetworkNode, at: number): string {
+    const name = this.nodes[node.links[at]].name;
+    const weight = node.weights[at];
+    return weight === null || weight === undefined
+      ? name
+      : t('model.networkLinkWeight', { name, weight: defaultFormat(weight) });
+  }
+
   protected get values(): number[][] {
-    return this.degrees;
+    return this.magnitudes;
   }
 
   protected get audio(): AudioState {
@@ -438,9 +578,9 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     // thirty, which is the comparison this chart exists for.
     return {
       freq: {
-        min: this.minDegree,
-        max: this.maxDegree,
-        raw: node?.links.length ?? 0,
+        min: this.minMagnitude,
+        max: this.maxMagnitude,
+        raw: (this.weighted ? node?.strength : node?.links.length) ?? 0,
       },
       panning: {
         x: this.col,
@@ -455,9 +595,9 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     return {
       empty: false,
       id: this.id,
-      values: this.degrees,
-      min: this.degrees.map(() => this.minDegree),
-      max: this.degrees.map(() => this.maxDegree),
+      values: this.magnitudes,
+      min: this.magnitudes.map(() => this.minMagnitude),
+      max: this.magnitudes.map(() => this.maxMagnitude),
       row: this.row,
       col: this.col,
     };
@@ -486,8 +626,31 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     // Ana, Ben, Dev". An isolated node is announced by its cross value of 0,
     // and has nobody to name.
     const links = node.links.length;
+
+    // The link a walk has just travelled, before anything about the node it
+    // led to: the node's own total is every link it has, and the one the
+    // reader followed here is the number they asked for.
+    const walked = this.walkedWeight();
+    if (walked !== null) {
+      const reading = t('model.networkWalkWeight', {
+        weight: defaultFormat(walked.weight),
+        name: walked.from,
+      });
+      asides.push({ label: this.weightLabel, value: reading, terse: reading });
+    }
+
+    if (this.weighted) {
+      // The total is the cross value here, so the count it replaced is said
+      // after it: on a chart where it does vary, it is still the degree.
+      asides.push({
+        label: this.linkLabel,
+        value: String(links),
+        terse: `${this.linkLabel} ${links}`,
+      });
+    }
+
     if (links > 0) {
-      const names = node.links.slice(0, 3).map(one => this.nodes[one].name).join(', ')
+      const names = node.links.slice(0, 3).map((_, at) => this.linkedName(node, at)).join(', ')
         + (links > 3 ? t('model.networkAndMore', { count: links - 3 }) : '');
       asides.push({
         label: t('model.tableLinkedTo'),
@@ -514,11 +677,30 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
 
     return {
       main: { label: this.nodeLabel, value: node.name },
-      cross: { label: this.linkLabel, value: links },
+      cross: this.weighted
+        ? { label: this.strengthLabel, value: node.strength }
+        : { label: this.linkLabel, value: links },
       mainAxis: 'x',
       crossAxis: 'y',
       asides,
     };
+  }
+
+  /**
+   * The weight of the link a walk's last step travelled, while the cursor is
+   * still where that step left it.
+   *
+   * @returns The weight and the node the walk is anchored on, or null when
+   *   no walk is in progress or the link declared no weight
+   */
+  private walkedWeight(): { weight: number; from: string } | null {
+    const walk = this.linkWalk;
+    if (walk === null || walk.at.row !== this.row || walk.at.col !== this.col) {
+      return null;
+    }
+    const from = this.nodes[walk.from];
+    const weight = from.weights[walk.index];
+    return weight === null || weight === undefined ? null : { weight, from: from.name };
   }
 
   protected get dimension(): Dimension {
@@ -682,6 +864,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
 
     const grouped = this.components.length > 1;
     const linkLabel = this.linkLabel;
+    const strengthLabel = this.strengthLabel;
     // Only once the reader is on a node: before that the cursor's (0, 0) is
     // where the walk will start, not anything they chose.
     const current = this.isInitialEntry ? null : this.current;
@@ -703,18 +886,28 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
         return {
           key: node.name,
           label: node.name,
-          value: { label: linkLabel, value: node.links.length, axis: 'y' },
+          value: this.weighted
+            ? { label: strengthLabel, value: node.strength, axis: 'y' }
+            : { label: linkLabel, value: node.links.length, axis: 'y' },
           // The group every move announces, isolated nodes included, and only
           // where the announcement says it.
           ...(grouped ? { detail: t('model.objectFilterGroup', { index: component + 1 }) } : {}),
           row: component,
           col: index,
-          measures: { degree: node.links.length },
+          measures: {
+            degree: node.links.length,
+            ...(this.weighted ? { strength: node.strength } : {}),
+          },
           groups,
         };
       }));
 
-    const degree: ObjectMeasure = { id: 'degree', label: linkLabel, spoken: true };
+    // The value each row speaks is the node's magnitude, which on a weighted
+    // chart is its total link weight; the degree is then a column to sort by
+    // rather than a second number read on every row.
+    const degree: ObjectMeasure = { id: 'degree', label: linkLabel, spoken: !this.weighted };
+    const strength: ObjectMeasure = { id: 'strength', label: strengthLabel, spoken: true };
+    const byStrength = this.weighted && measureVaries(objects, strength.id);
     const betweenness: ObjectMeasure = {
       id: 'betweenness',
       label: t('model.objectMeasureBetweenness'),
@@ -738,6 +931,9 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
 
     const sorts: ObjectSortOption[] = [
       nameSort(),
+      ...(byStrength
+        ? [measureSort(strength, 'descending'), measureSort(strength, 'ascending')]
+        : []),
       ...(byDegree ? [measureSort(degree, 'descending'), measureSort(degree, 'ascending')] : []),
       ...(central
         ? [measureSort(betweenness, 'descending'), measureSort(closeness, 'descending')]
@@ -769,7 +965,11 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       title: t('model.objectsNodes'),
       count: counter('model.objectNodesOne', 'model.objectNodesMany'),
       objects,
-      measures: [...(byDegree ? [degree] : []), ...(central ? [betweenness, closeness] : [])],
+      measures: [
+        ...(byStrength ? [strength] : []),
+        ...(byDegree ? [degree] : []),
+        ...(central ? [betweenness, closeness] : []),
+      ],
       sorts,
       filters: offerFilters(objects, candidates),
       ...(central
@@ -831,6 +1031,10 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       label: t('model.statLinksPerNode'),
       value: MathUtil.spannedOrMissing(this.minDegree, this.maxDegree),
     });
+
+    if (this.weighted) {
+      stats.push(...this.weightStats());
+    }
 
     const hubs = [...this.nodes]
       .filter(node => node.links.length > 0)
@@ -902,6 +1106,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       dataTable: {
         headers: [
           this.nodeLabel,
+          ...(this.weighted ? [this.strengthLabel] : []),
           this.linkLabel,
           ...(grouped ? [t('model.nounGroup')] : []),
           t('model.tableLinkedTo'),
@@ -910,7 +1115,15 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
         // `Group` is a position among the components and `Linked to` is
         // several names joined into one cell rather than one x reading, so
         // neither takes an axis. Built on `grouped`, like the headers above.
-        columnAxes: ['x', 'y', ...(grouped ? [undefined] : []), undefined],
+        // On a weighted chart the total is the reading on y, and the count
+        // beside it is a column of its own.
+        columnAxes: [
+          'x',
+          'y',
+          ...(this.weighted ? [undefined] : []),
+          ...(grouped ? [undefined] : []),
+          undefined,
+        ],
         // Walked component by component, most connected first, which is the
         // order the arrows take a reader through the chart and the order the
         // group sizes above are in. `this.nodes` is the order the producer
@@ -922,6 +1135,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
             const node = this.nodes[at];
             return [
               node.name,
+              ...(this.weighted ? [node.strength] : []),
               node.links.length,
               ...(grouped
                 ? [t('model.networkGroupCell', {
@@ -929,11 +1143,58 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
                     total: this.components.length,
                   })]
                 : []),
-              node.links.map(one => this.nodes[one].name).join(', '),
+              node.links.map((_, link) => this.linkedName(node, link)).join(', '),
             ];
           })),
       },
     };
+  }
+
+  /**
+   * What the description says about the weights, on a chart that has them.
+   *
+   * The range of a link's weight, the strongest links by name -- the widest
+   * lines, which are what the chart is drawn to show and what a reader
+   * walking node by node would have to hold every weight in mind to find --
+   * and the range of a node's total, which is what the pitch is scaled
+   * against.
+   *
+   * @returns The stats, in the order the dialog lists them
+   */
+  private weightStats(): DescriptionState['stats'] {
+    // Each link once, from its lower-numbered end.
+    const pairs = this.nodes.flatMap(node =>
+      node.links.flatMap((other, at) => {
+        const weight = node.weights[at];
+        return other > node.id && weight !== null
+          ? [{ source: node.name, target: this.nodes[other].name, weight }]
+          : [];
+      }));
+    const weights = pairs.map(pair => pair.weight);
+    const strongest = [...pairs]
+      .sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight))
+      .slice(0, NAMED_NODES);
+
+    return [
+      {
+        label: this.weightLabel,
+        value: MathUtil.spannedOrMissing(MathUtil.safeMin(weights), MathUtil.safeMax(weights)),
+      },
+      {
+        label: t('model.statStrongestLinks'),
+        value: strongest
+          .map(pair => t('model.networkLinkPair', {
+            source: pair.source,
+            target: pair.target,
+            weight: defaultFormat(pair.weight),
+          }))
+          .join(', '),
+      },
+      {
+        label: this.strengthLabel,
+        value: MathUtil.spannedOrMissing(this.minMagnitude, this.maxMagnitude),
+      },
+    ];
   }
 
   /**
@@ -1098,7 +1359,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     }
     const at = (degree: number, type: 'max' | 'min'): ExtremaTarget[] =>
       this.grid.flatMap((group, component) => group.flatMap((node, index) => (
-        node === null || node.links.length !== degree
+        node === null || this.magnitudes[component][index] !== degree
           ? []
           : [{
               ...extremumAt(
@@ -1114,7 +1375,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
               navigationType: 'group' as const,
             }]
       )));
-    return [...at(this.maxDegree, 'max'), ...at(this.minDegree, 'min')];
+    return [...at(this.maxMagnitude, 'max'), ...at(this.minMagnitude, 'min')];
   }
 
   /**
