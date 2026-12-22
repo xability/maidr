@@ -33,12 +33,14 @@ import GridDivision from '@ui/component/GridDivision';
 import { Provider } from 'react-redux';
 import '@testing-library/jest-dom/jest-globals';
 
-function scatter(axis = { min: 0, max: 10, tickStep: 2 } as object): MaidrLayer {
+const POINTS = [{ x: 1, y: 1 }, { x: 9, y: 9 }];
+
+function scatter(axis = { min: 0, max: 10, tickStep: 2 } as object, data = POINTS): MaidrLayer {
   return {
     id: 'cloud',
     type: TraceType.SCATTER,
     axes: { x: { label: 'X', ...axis }, y: { label: 'Y', ...axis } },
-    data: [{ x: 1, y: 1 }, { x: 9, y: 9 }],
+    data,
   } as MaidrLayer;
 }
 
@@ -162,6 +164,7 @@ describe('the grid size dialog', () => {
 
   test('takes a typed size, rows first, and says it once with the cue', () => {
     const { context, rotor, audio, said } = open();
+    rotor.moveToPrevRotorUnit();
 
     type('4 6');
     expect(active()).toBeNull();
@@ -178,8 +181,7 @@ describe('the grid size dialog', () => {
   });
 
   test('already in grid navigation, says the size without the mode', () => {
-    const { rotor, said } = open();
-    rotor.enterGridMode();
+    const { said } = open();
 
     type('3');
     press('Enter');
@@ -252,7 +254,7 @@ describe('the grid size dialog', () => {
   });
 
   test('refuses a layer without a grid, with the warning tone', () => {
-    const { viewModel, audio, said, toggleFocus } = open(scatter({}));
+    const { viewModel, audio, said, toggleFocus } = open(scatter({}, [{ x: 1, y: 1 }, { x: 1, y: 9 }]));
 
     expect(viewModel.state.visible).toBe(false);
     expect(toggleFocus).not.toHaveBeenCalled();

@@ -135,7 +135,11 @@ export class GridDivisionService implements Disposable {
 
     // One cue and one sentence. The cell's own tones would sound over the cue,
     // and its own text would be a second announcement; Space replays the cell.
-    this.audio.runMuted(() => trace.notifyStateUpdate());
+    this.audio.runMuted(() => {
+      if (!this.context.enterIfInitialEntry()) {
+        trace.notifyStateUpdate();
+      }
+    });
     this.audio.playGridDivisionTone();
     if (this.text.isOff()) {
       return;

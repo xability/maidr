@@ -21,6 +21,7 @@ import type { SubplotLayout } from '@util/subplotLayout';
 import type { Dimension } from './abstract';
 import type { ScatterExclusion, ScatterFilterState } from './scatterGroups';
 import { TraceType } from '@type/grammar';
+import { isGridNavigable } from '@type/navigation';
 import { chartTypeLabel } from '@util/chartTypeLabel';
 import { chartWithText } from '@util/producerText';
 import { sameLegend, scatterGroups } from '@util/scatterGroup';
@@ -978,6 +979,12 @@ export class Subplot extends AbstractPlot<SubplotState> implements Movable, Obse
       if (own !== null) {
         to.moveToXValue(own);
       }
+    }
+
+    // One cell of the grid is one place on every view of a scatter plot, which
+    // the point carried above may not be in.
+    if (isGridNavigable(to)) {
+      to.takeGridCell(from);
     }
 
     // A layer the position could not be carried into, and never visited, is

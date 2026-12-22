@@ -2262,7 +2262,8 @@ describe('B on a scatter brailled only in grid navigation', () => {
       axes: withGrid
         ? { x: { label: 'X', min: 0, max: 4, tickStep: 2 }, y: { label: 'Y', min: 0, max: 4, tickStep: 2 } }
         : { x: { label: 'X' }, y: { label: 'Y' } },
-      data: [{ x: 1, y: 1 }, { x: 3, y: 3 }],
+      // Points at one x have no range to cut a grid from.
+      data: [{ x: 1, y: 1 }, { x: withGrid ? 3 : 1, y: 3 }],
     });
     trace.moveOnce('FORWARD');
     return trace;

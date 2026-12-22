@@ -44,7 +44,7 @@ function oneLayerFigure(): Figure {
  * rotor back to data mode while the outgoing layer is still active.
  */
 function createMockRotorService(): RotorNavigationService {
-  return { resetToDataMode: jest.fn() } as unknown as RotorNavigationService;
+  return { resetToStartingMode: jest.fn() } as unknown as RotorNavigationService;
 }
 
 function createMockDisplayService(): DisplayService {

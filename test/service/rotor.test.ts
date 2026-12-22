@@ -95,6 +95,8 @@ function createMockContext(active: unknown): Context {
   return {
     active,
     setRotorEnabled: jest.fn(),
+    setStartsInGrid: jest.fn(),
+    gridCell: null,
   } as unknown as Context;
 }
 
@@ -651,6 +653,8 @@ describe('RotorNavigationService point mode', () => {
     const ctx = {
       active,
       setRotorEnabled: jest.fn(),
+      setStartsInGrid: jest.fn(),
+      gridCell: null,
       setActive(next: unknown) {
         ctx.active = next;
       },

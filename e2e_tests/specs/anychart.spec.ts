@@ -226,10 +226,9 @@ const CASES: ExampleCase[] = [
     type: 'Scatter Plot',
     title: 'Sample Scatter Plot',
     marks: '[data-maidr-anychart-point]',
-    braille: 'Braille is not supported for plot type: point',
     steps: [
-      { keys: ['ArrowRight'], heard: 'X Value is 1.1, Y Value is 2.3', mark: 0 },
-      { keys: ['ArrowRight'], heard: 'X Value is 2.4, Y Value is 3.9', mark: 1 },
+      { keys: ['ArrowRight'], heard: 'Cell [1,1], X Value is 1.1 through 2.44, Y Value is 2.3 through 3.54, point is: (1.1, 2.3)', mark: 0 },
+      { keys: ['ArrowUp'], heard: /^Cell \[2,1\].*point is: \(2\.4, 3\.9\)$/, mark: 1 },
     ],
   },
   {

@@ -38,6 +38,7 @@ afterEach(() => {
 describe('inspecting a scatter group', () => {
   it('opens a column without grid metadata and leaves its cursor in place', () => {
     const context = new Context(figure());
+    context.setStartsInGrid(false);
     const trace = context.active as ScatterTrace;
     context.moveOnce('FORWARD');
     const group = trace.highlightedPointIndices;
@@ -64,6 +65,7 @@ describe('inspecting a scatter group', () => {
 
   it('walks a row in increasing x with row pitch, and returns to that y', () => {
     const context = new Context(figure());
+    context.setStartsInGrid(false);
     const trace = context.active as ScatterTrace;
     context.moveToExtreme('DOWNWARD');
     expect(trace.highlightedPointIndices).toEqual([1, 2, 4]);
@@ -121,6 +123,7 @@ describe('inspecting a scatter group', () => {
 
   it('returns the keyboard to the chart if live data replaces an open group', () => {
     const context = new Context(figure());
+    context.setStartsInGrid(false);
     context.moveOnce('FORWARD');
     expect(context.enterGridCell()).toBe(true);
 

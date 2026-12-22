@@ -55,9 +55,9 @@ export interface ExampleCase {
 
 /**
  * Every braille cell MAIDR emits is in the Unicode braille block; a chart of
- * several rows puts each on a line of its own.
+ * several rows puts each on a line of its own. A scatter's empty cell is blank.
  */
-const BRAILLE_CELLS = /^[\u2800-\u28FF]+(?:\n[\u2800-\u28FF]+)*$/;
+const BRAILLE_CELLS = /^[\u2800-\u28FF ]+(?:\n[\u2800-\u28FF ]+)*$/;
 
 /** How far apart, in pixels, two centres may be and still be one mark. */
 const SAME_PLACE = 4;

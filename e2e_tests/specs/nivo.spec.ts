@@ -47,6 +47,8 @@ interface Case {
   /** Id the example gives `<MaidrNivo>`. */
   id: string;
   steps: Step[];
+  /** A scatter, which starts in grid navigation. */
+  startsInGrid?: boolean;
 }
 
 const CASES: Case[] = [
@@ -112,6 +114,7 @@ const CASES: Case[] = [
     // second point is Group B's first, the sixth circle Nivo drew.
     example: 'Scatter Plot',
     id: 'nivo-scatter',
+    startsInGrid: true,
     steps: [
       { key: 'ArrowRight', says: 'Study hours is 1.2', mark: { selector: 'svg > g > circle', nth: 0 } },
       { key: 'ArrowRight', says: 'Study hours is 1.5, Score is 1.2, Group is Group B', mark: { selector: 'svg > g > circle', nth: 5 } },
@@ -281,13 +284,17 @@ test.describe('Nivo adapter example', () => {
       throw new Error(`${EXAMPLE} is missing; run "npm run build:nivo-example" first.`);
   });
 
-  for (const { example, id, steps } of CASES) {
+  for (const { example, id, steps, startsInGrid } of CASES) {
     test(`${example} (${id}): arrow keys announce the datum and outline its Nivo mark`, async ({ page }) => {
       const first = steps.find(step => step.mark !== undefined)?.mark;
       if (first === undefined)
         throw new Error(`${id} names no mark to wait for`);
       await openAndFocus(page, example, id, first);
 
+      if (startsInGrid) {
+        // To its columns, which outline one circle at a time.
+        await page.keyboard.press('Alt+Shift+ArrowDown');
+      }
       for (const step of steps) {
         const mark = await installAnnouncementRecorder(page);
         await page.keyboard.press(step.key);

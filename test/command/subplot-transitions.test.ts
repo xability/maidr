@@ -50,7 +50,7 @@ function createTextService(mode: 'verbose' | 'terse' | 'off' = 'verbose'): TextS
  * A rotor stub: the exit commands hand it back to data mode on the way out.
  */
 function createMockRotor(): RotorNavigationService {
-  return { resetToDataMode: jest.fn() } as unknown as RotorNavigationService;
+  return { resetToStartingMode: jest.fn() } as unknown as RotorNavigationService;
 }
 
 function createMockDisplayService(): DisplayService {

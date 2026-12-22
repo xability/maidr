@@ -72,6 +72,7 @@ describe('a scatter with a categorical legend', () => {
   it('offers All and each observed category in legend order, before the next authored layer', () => {
     const figure = chart(cloud, fit);
     const context = new Context(figure);
+    context.setStartsInGrid(false);
     const subplot = figure.activeSubplot;
     expect(scatterViewCount(cloud)).toBe(2);
     expect(context.getLayerSummaries().map(layer => layer.label)).toEqual([
@@ -113,6 +114,7 @@ describe('a scatter with a categorical legend', () => {
     document.body.innerHTML = `<svg>${data.map((_, i) => `<circle data-id="${i}" r="1"/>`).join('')}</svg>`;
     const figure = chart({ ...cloud, selectors: 'circle' });
     const context = new Context(figure);
+    context.setStartsInGrid(false);
     expect(document.querySelectorAll('[data-maidr-owned]')).toHaveLength(data.length);
     expect(context.selectTrace(2)).toBe(true);
     const subset = context.active as ScatterTrace;

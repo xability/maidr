@@ -90,6 +90,7 @@ describe('enter in braille mode with no grid cell to open', () => {
 
   it('warns on a grid read point by point, outside grid navigation', () => {
     const { context, pressEnter, notify, playWarningToneIfEnabled } = setUp(GRID, Scope.BRAILLE);
+    context.setStartsInGrid(false);
 
     pressEnter();
 
@@ -133,6 +134,7 @@ describe('enter in braille mode on a grid in grid navigation', () => {
     const { context, pressEnter, notify, playWarningToneIfEnabled } = setUp(GRID, Scope.BRAILLE);
     const trace = context.active as ScatterTrace;
     trace.setGridMode(true);
+    trace.moveGridRight(); // enters the grid's first cell
     trace.moveGridRight();
 
     pressEnter();

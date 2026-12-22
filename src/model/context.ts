@@ -91,6 +91,8 @@ export class Context implements Disposable {
   private figure: Figure;
   private _instructionContext: Plot;
   private isRotorActive: boolean;
+  /** Whether scatter plots start in grid navigation; the reader's last choice. */
+  private gridStart = true;
   /** The scope the open grid cell was entered from, for leaving it again. */
   private gridCellReturnScope: Scope = Scope.TRACE;
 
@@ -106,6 +108,7 @@ export class Context implements Disposable {
     this.isRotorActive = false;
 
     this._instructionContext = this.initializePlotContext(figure);
+    this.startScattersInGrid();
   }
 
   /**
@@ -203,6 +206,7 @@ export class Context implements Disposable {
     const figure = createFigure();
     this.figure = figure;
     this.restoreGridDivisions(divisions);
+    this.startScattersInGrid();
     this.plotContext.clear();
 
     if (snapshot !== null && snapshot.shape === this.describeShape(figure)) {
@@ -279,6 +283,72 @@ export class Context implements Disposable {
         trace.setGridDivision(division);
       }
     });
+  }
+
+  /** Whether scatter plots start in grid navigation. */
+  public get startsInGrid(): boolean {
+    return this.gridStart;
+  }
+
+  /**
+   * Sets whether scatter plots start in grid navigation. The reader's choice
+   * on one layer holds for the others: leaving the grid for rows and columns
+   * and then stepping to a category should not put them back in it.
+   *
+   * @param start - True for the grid, false for rows and columns
+   */
+  public setStartsInGrid(start: boolean): void {
+    this.gridStart = start;
+    this.startScattersInGrid();
+  }
+
+  /** Puts every layer but the one the reader is on in its starting mode. */
+  private startScattersInGrid(): void {
+    const active = this.plotContext.peek();
+    for (const trace of this.traces()) {
+      if (trace !== active || trace.isInitialEntry) {
+        this.startInGrid(trace);
+      }
+    }
+  }
+
+  /**
+   * Puts a scatter plot in the mode readers start it in; no other trace has
+   * one but its own.
+   *
+   * @param trace - The trace, the active one when left out
+   */
+  public startInGrid(trace: Plot = this.active): void {
+    if (isGridNavigable(trace) && trace.startsInGrid() && trace.isGridModeActive() !== this.gridStart) {
+      trace.setGridMode(this.gridStart);
+    }
+  }
+
+  /**
+   * The grid cell the reader is in, counted from 1, or null when they are not
+   * in grid navigation.
+   */
+  public get gridCell(): { row: number; col: number } | null {
+    const trace = this.active;
+    return isGridNavigable(trace) && trace.isGridModeActive() ? trace.getGridPosition() : null;
+  }
+
+  /**
+   * Puts the reader back in the grid cell they were in on a rebuilt chart, or
+   * back out of the grid when they were not in it.
+   *
+   * @param cell - What {@link gridCell} was
+   */
+  public restoreGridCell(cell: { row: number; col: number } | null): void {
+    const trace = this.active;
+    if (!isGridNavigable(trace)) {
+      return;
+    }
+    if (cell === null) {
+      trace.setGridMode(false);
+    } else if (trace.isGridModeActive()) {
+      trace.setGridPosition(cell);
+    }
   }
 
   /** Every layer of the figure, in order. */
@@ -365,6 +435,10 @@ export class Context implements Disposable {
     if (!snapshot.traceEntry) {
       trace.isInitialEntry = false;
       this.restoreTracePosition(trace, snapshot, options);
+      if (isGridNavigable(trace) && trace.isGridModeActive()) {
+        // Into the cell of the point just restored.
+        trace.setGridMode(true);
+      }
     }
 
     // Rebuild the stack at the depth the user was navigating.
@@ -476,7 +550,8 @@ export class Context implements Disposable {
    * @returns boolean
    */
   public isRotorEnabled(): boolean {
-    return this.isRotorActive;
+    // A scatter plot starts in the grid without the rotor being turned.
+    return this.isRotorActive || this.gridCell !== null;
   }
 
   /**
@@ -725,6 +800,15 @@ export class Context implements Disposable {
    * @returns True when the cursor moved there
    */
   public navigateTo(target: NavigationTarget): boolean {
+    const located = this.locateLayer(target.layerId);
+    if (located === null || this.resolveTarget(target) === null) {
+      return false;
+    }
+    // The host names a point, and a grid would announce its cell. The target
+    // is resolved again after, as leaving the grid can move the cursor's axis.
+    if (isGridNavigable(located.trace) && located.trace.isGridModeActive()) {
+      located.trace.setGridMode(false);
+    }
     const resolved = this.resolveTarget(target);
     if (resolved === null) {
       return false;
@@ -990,7 +1074,12 @@ export class Context implements Disposable {
       return false;
     }
     const subplot = this.figure.activeSubplot;
-    const trace = subplot.filterScatter(excluded, onCreate);
+    const inGrid = this.gridCell !== null;
+    const trace = subplot.filterScatter(excluded, (created) => {
+      // Before the reader's place is carried to it.
+      this.startInGrid(created);
+      onCreate(created);
+    });
     if (trace === null) {
       return false;
     }
@@ -1001,6 +1090,10 @@ export class Context implements Disposable {
       this.plotContext.push(subplot);
     }
     this.plotContext.push(trace);
+    // A reader who turned to the grid stays in it: braille shows nothing else.
+    if (inGrid && this.gridCell === null && isGridNavigable(trace)) {
+      trace.setGridMode(true);
+    }
     this._instructionContext = this.resolveInstructionContext(this.figure);
     return true;
   }

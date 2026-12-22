@@ -109,14 +109,13 @@ describe('a plotly log-axis scatter', () => {
     expect(layer.axes?.x?.tickStep).toBeUndefined();
   });
 
-  it('leaves grid mode off rather than binning the points wrongly', () => {
-    // The whole point of declining: grid mode never engages, so the reader is
-    // not walked through cells the data is not in. Before the fix this built
-    // a 5x5 grid holding 1 of the 4 points.
+  it('is cut over the points\' own values rather than plotly\'s decades', () => {
+    // The whole point of declining: the reader is not walked through cells the
+    // data is not in. Before the fix the grid held 1 of the 4 points.
     const { cells, placed } = pointsInGrid(layerFor(MEASURED.logWide, [1, 1e3, 1e6, 1e9]));
 
-    expect(cells).toBe('0x0');
-    expect(placed).toBe(0);
+    expect(cells).toBe('5x5');
+    expect(placed).toBe(4);
   });
 
   it('keeps the data itself in plain values', () => {

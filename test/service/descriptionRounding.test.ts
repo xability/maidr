@@ -89,7 +89,7 @@ function describeTrace(
   const service = new DescriptionService(
     createMockContext(trace),
     createMockDisplayService(),
-    { resetToDataMode: jest.fn() } as unknown as RotorNavigationService,
+    { resetToStartingMode: jest.fn() } as unknown as RotorNavigationService,
     formatter,
   );
   const description = service.getDescription();

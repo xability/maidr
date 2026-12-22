@@ -148,11 +148,12 @@ describe('outside grid navigation, a scatter says where its braille is', () => {
     trace.dispose();
   });
 
-  it('leaves the mark off a scatter whose axes declare no grid, even asked for grid navigation', () => {
+  it('leaves the mark off a scatter with no range to cut, even asked for grid navigation', () => {
     // Its grid cells are fixed when the trace is built, and grid navigation
     // refuses to start without them, so this scatter is never in it.
     const layer = gridLayer();
     layer.axes = { x: { label: 'X' }, y: { label: 'Y' } };
+    layer.data = [{ x: 1, y: 1 }, { x: 1, y: 2 }];
     const trace = new ScatterTrace(layer);
     trace.moveOnce('FORWARD');
     trace.setGridMode(true);

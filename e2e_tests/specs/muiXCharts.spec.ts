@@ -37,6 +37,8 @@ interface Case {
    * accepts `disableKeyboardNavigation` but does not pass it on (v9.14).
    */
   keepsMuiTabStop?: boolean;
+  /** A scatter: the rotor is turned to its columns, which outline one mark each. */
+  startsInGrid?: boolean;
 }
 
 const CASES: Case[] = [
@@ -48,7 +50,7 @@ const CASES: Case[] = [
   { button: 'Step Line', id: 'mui-step', first: /Year is 2020, Price \(\$\) is 8/, second: /Year is 2021, Price \(\$\) is 8/ },
   { button: 'Area Chart', id: 'mui-area', first: /Day is 1, Visitors is 320/, second: /Day is 2, Visitors is 410/ },
   { button: 'Stacked Area', id: 'mui-stacked-area', first: /Week is 1, Sessions is 100.*Search/, second: /Week is 2, Sessions is 120/ },
-  { button: 'Scatter Chart', id: 'mui-scatter', first: /Height \(cm\) is 152, Weight \(kg\) is 48/, second: /Height \(cm\) is 160, Weight \(kg\) is 55/ },
+  { button: 'Scatter Chart', id: 'mui-scatter', first: /Height \(cm\) is 152, Weight \(kg\) is 48/, second: /Height \(cm\) is 160, Weight \(kg\) is 55/, startsInGrid: true },
   { button: 'Pie Chart', id: 'mui-pie', first: /Category is Chrome, Value is 64/, second: /Category is Safari, Value is 19/ },
   { button: 'Sparkline', id: 'mui-sparkline', first: /X is 0, Y is 3/, second: /X is 1, Y is 7/, keepsMuiTabStop: true },
   { button: 'Gauge', id: 'mui-gauge', first: /Value is 72, Range is 0 to 100/, second: /No more data/ },
@@ -82,6 +84,9 @@ test.describe('MUI X Charts adapter', () => {
       });
 
       await open(page, example);
+      if (example.startsInGrid) {
+        await page.keyboard.press('Alt+Shift+ArrowDown');
+      }
 
       await page.keyboard.press('ArrowRight');
       await expect.poll(() => announcement(page)).toMatch(example.first);
@@ -138,6 +143,8 @@ test.describe('MUI X Charts adapter', () => {
     // outlined all seven while every other point outlined none. MAIDR's own
     // hidden clones of the markers carry `data-maidr-owned` and are skipped.
     await open(page, CASES.find(example => example.id === 'mui-scatter')!);
+    // From the grid it starts in to its columns, one marker each.
+    await page.keyboard.press('Alt+Shift+ArrowDown');
     const markers = page.locator('#maidr-figure-mui-scatter .MuiScatterChart-marker:not([data-maidr-owned])');
 
     for (let i = 0; i < 3; i++) {

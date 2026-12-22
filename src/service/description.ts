@@ -436,7 +436,7 @@ export class DescriptionService implements Disposable {
     // switch would clear the flag on the layer being entered and leave it
     // raised on the one being left. Same reasoning, and same ordering, as
     // `MoveToNextTraceCommand`.
-    this.rotor.resetToDataMode();
+    this.rotor.resetToStartingMode();
 
     if (!this.context.selectTrace(index)) {
       return null;

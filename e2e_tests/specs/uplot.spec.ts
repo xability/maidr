@@ -152,7 +152,12 @@ test.describe('uPlot adapter', () => {
   test('scatter: navigates the points', async ({ page }) => {
     await openExample(page, 'scatter');
 
-    const first = await pressAndWait(page, 'ArrowRight');
+    expect(await pressAndWait(page, 'ArrowRight')).toContain('Cell [1,1]');
+    await expect(page.locator(HIGHLIGHT).first()).toBeVisible();
+
+    // From the grid to its columns, at the first point of the cell.
+    await page.keyboard.press('Alt+Shift+ArrowDown');
+    const first = await pressAndWait(page, 'Space');
     expect(first).toContain('12');
     const second = await pressAndWait(page, 'ArrowRight');
     expect(second).toContain('15');

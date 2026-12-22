@@ -219,7 +219,7 @@ Lists the reader's keyboard commands -- the ones MAIDR's command palette (<kbd>C
 | `commands[].reason` | For a command that is not runnable, one of three fixed strings: it opens a dialog, opens a text field, or starts a two-key shortcut, all of which only the reader can operate. |
 | `modes.text` | `verbose`, `terse` or `off`. |
 | `modes.sound`, `braille`, `highContrast`, `monitor`, `autoplay` | Whether sonification, the braille field, high contrast, monitoring of a live chart's new points, and autoplay are on. |
-| `modes.navigationMode` | What the arrow keys move by: `data` normally, or a mode the reader (or `next_navigation_mode`) chose -- `lower`, `higher`, `grid`, `point`, `intersection`, or `filter:` and a filter's name. |
+| `modes.navigationMode` | What the arrow keys move by: `data` normally, `grid` on a scatter plot, or a mode the reader (or `next_navigation_mode`) chose -- `lower`, `higher`, `grid`, `point`, `intersection`, or `filter:` and a filter's name. |
 | `reader.inChart` | The reader is inside the chart with the page focused, the same test `maidr_navigate` uses. |
 | `reader.blocked` | A MAIDR dialog, text field or label shortcut is open in the chart -- even while the page itself does not have focus -- so `maidr_run_command` would answer `blocked`. Braille mode does not count here (see below). |
 | `pending` | Commands kept for the reader's next visit to the chart, at most 8. |

@@ -1292,6 +1292,8 @@ function announce(maidr: Maidr, moves: ((context: Context) => void)[]): TextStat
   const figure = new Figure(maidr);
   figure.applyLayout(resolveSubplotLayout(figure.subplots));
   const context = new Context(figure);
+  // The points one by one, as the chart lists them.
+  context.setStartsInGrid(false);
   const texts: TextState[] = [];
   figure.subplots.forEach(row => row.forEach(subplot => subplot.traces.forEach(traceRow => traceRow.forEach((trace) => {
     trace.addObserver({

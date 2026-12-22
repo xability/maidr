@@ -117,7 +117,7 @@ Single-line braille displays represent grouped boxplots by allowing users to nav
 
 ### Scatter plot
 
-In the Braille representation of a scatter plot with a line layer (layer 2), the line layer is encoded as below. The points themselves have a braille representation only in grid navigation, described under Multiline Displays, which needs the layer's axes to declare a `min`, `max` and `tickStep`; outside it, or without a grid, a stand-alone scatter plot is not represented in braille. Pressed outside grid navigation on a scatter that has a grid, `B` says the braille is shown there and how to reach it, with Alt + Shift + Up (Option + Shift + Up on a Mac); without a grid, it answers that braille is not supported for the chart.
+In the Braille representation of a scatter plot with a line layer (layer 2), the line layer is encoded as below. The points themselves have a braille representation only in grid navigation, described under Multiline Displays, which is the mode a scatter plot starts in; outside it, or without a grid, a stand-alone scatter plot is not represented in braille. Pressed outside grid navigation on a scatter that has a grid, `B` says the braille is shown there and how to reach it, with Alt + Shift + Up (Option + Shift + Up on a Mac); without a grid, it answers that braille is not supported for the chart.
 The representation of the line layer is similar to that used for bar plots,
 wherein data values are represented as Braille characters based on their relative magnitude within the plot.
 Low values are denoted by dots along the bottom, while high values are indicated by dots along the top.
@@ -130,7 +130,7 @@ With four height levels of Braille, the encoding is as follows:
 
 #### Multiline Displays
 
-When the grid navigation rotor is activated, the braille representation of the scatter plot changes to highlight the number of points in each grid cell. The representation is similar to that of a heatmap, where the number of points in each cell is represented by the height of the Braille character. Press **Shift + G** to change how many rows and columns the grid has; with a braille display of several lines chosen in Settings, one of the sizes offered fills it.
+In grid navigation, the braille representation of the scatter plot shows the number of points in each grid cell. The representation is similar to that of a heatmap, where the number of points in each cell is represented by the height of the Braille character. Press **Shift + G** to change how many rows and columns the grid has; with a braille display of several lines chosen in Settings, one of the sizes offered fills it.
 
 In multiline braille displays, all cells are represented simultaneously. Horizontally, the height of the braille encoding from left to right represents the number of data points in the corresponding grid cell. Vertically, each line of the braille display corresponds to a different row of the grid, allowing users to perceive the distribution of points across the entire grid at once.
 

@@ -79,6 +79,7 @@ describe('a grid cell opened from braille mode', () => {
 
   it('stays where the reader was when the cell is empty', () => {
     const { context, trace } = onTheGrid(Scope.BRAILLE);
+    trace.moveGridRight(); // enters the first cell
     trace.moveGridRight();
 
     expect(context.enterGridCell()).toBe(false);

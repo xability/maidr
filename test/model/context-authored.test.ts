@@ -22,6 +22,7 @@ function createStubFigure(): Figure {
     caption: DEFAULT_CAPTION,
     xLabel: DEFAULT_FIGURE_AXIS,
     yLabel: DEFAULT_FIGURE_AXIS,
+    subplots: [],
     activeSubplot: { activeTrace: null },
   } as unknown as Figure;
 }

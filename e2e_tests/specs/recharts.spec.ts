@@ -259,10 +259,8 @@ const CASES: ExampleCase[] = [
     type: 'Scatter Plot',
     title: 'Height vs Weight',
     marks: SYMBOL,
-    braille: 'Braille is not supported for plot type: point',
     steps: [
-      { keys: ['ArrowRight'], heard: 'Height (cm) is 150, Weight (kg) is 50', mark: 0 },
-      { keys: ['ArrowRight'], heard: 'Height (cm) is 155, Weight (kg) is 55', mark: 1 },
+      { keys: ['ArrowRight'], heard: /^Cell \[1,1\].*\(150, 50\)/ },
     ],
   },
   {

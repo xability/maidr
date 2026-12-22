@@ -80,7 +80,7 @@ describe('an extreme jump in point mode', () => {
 });
 
 describe('an extreme jump in grid mode', () => {
-  test('reaches the last cell column and leaves the base cursor alone', () => {
+  test('reaches the last cell column, and leaves the grid at a point near it', () => {
     const trace = new ScatterTrace(scatterLayer([{ x: 0.5, y: 0.5 }, { x: 3, y: 3 }], true));
     trace.isInitialEntry = false;
     trace.setGridMode(true);
@@ -89,8 +89,9 @@ describe('an extreme jump in grid mode', () => {
 
     expect(moved).toBe(true);
     expect(trace.getGridPosition()).toEqual({ row: 1, col: 2 });
+    // The cell is empty, and (3, 3) is nearer its middle than (0.5, 0.5).
     trace.setGridMode(false);
-    expect(textOf(trace).main.value).toBe(0.5);
+    expect(textOf(trace).main.value).toBe(3);
   });
 
   test('reaches the top cell row', () => {
