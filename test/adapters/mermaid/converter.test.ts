@@ -164,6 +164,9 @@ describe('labels', () => {
 
   it('lose their emphasis where Mermaid draws them as Markdown', () => {
     expect(formatted('**bold** and *slanted*, __bold__ and _slanted_')).toBe('bold and slanted, bold and slanted');
+    expect(formatted('_a_ and _b_, __c__ and __d__, *e* and *f*')).toBe('a and b, c and d, e and f');
+    // Inside a word, Markdown reads an asterisk as emphasis and an underscore not.
+    expect(formatted('a*b*c _a_b_')).toBe('abc a_b');
     expect(formatted('***both*** and **one *in* another**')).toBe('both and one in another');
     expect(formatted('\\*starred\\* C:\\temp')).toBe('*starred* C:\\temp');
   });

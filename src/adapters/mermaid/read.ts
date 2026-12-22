@@ -207,6 +207,12 @@ const ESCAPED = 0xE000;
  *
  * Backticks stay, because Mermaid draws them.
  *
+ * Mermaid draws as Markdown the labels of state, class, entity-relationship
+ * and requirement diagrams, mindmaps, kanban boards and architecture diagrams,
+ * and those of a flowchart that says so. A flowchart's others and a block
+ * diagram's are read with {@link boxed}, and everything else with
+ * {@link plain}.
+ *
  * @param value - A label as Mermaid stores it
  * @returns The plain text, or an empty string
  */
@@ -218,7 +224,7 @@ export function formatted(value: unknown): string {
     previous = text;
     text = text
       .replace(/(\*{1,2})([^\s*](?:[^*]*[^\s*])?)\1/g, '$2')
-      .replace(/(^|[^\p{L}\p{N}_])(_{1,2})([^\s_](?:.*?[^\s_])?)\2(?![\p{L}\p{N}_])/gu, '$1$3');
+      .replace(/(^|[^\p{L}\p{N}_])(_{1,2})([^\s_](?:.*?[^\s_])??)\2(?![\p{L}\p{N}_])/gu, '$1$3');
   } while (text !== previous);
   return withoutIcons(text.replace(/[\uE021-\uE07E]/g, mark => String.fromCharCode(mark.charCodeAt(0) - ESCAPED)));
 }
