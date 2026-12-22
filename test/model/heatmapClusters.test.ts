@@ -159,6 +159,17 @@ describe('cluster navigation', () => {
     expect(cellOf(trace)).toBe('c1,r4');
   });
 
+  test('jumps either way from a column in no cluster', () => {
+    const trace = heatmap(CLUSTERED);
+    trace.moveToIndex(0, 2);
+    const { rotor } = rotorOn(trace);
+    expect(rotor.moveRight()).toBeNull();
+    expect(cellOf(trace)).toBe('c4,r4');
+    trace.moveToIndex(0, 2);
+    expect(rotor.moveLeft()).toBeNull();
+    expect(cellOf(trace)).toBe('c1,r4');
+  });
+
   test('jumps to the top row of the cluster above and below', () => {
     const trace = heatmap(CLUSTERED);
     trace.moveToIndex(0, 0);

@@ -133,6 +133,7 @@ export class Heatmap extends AbstractTrace {
     this.xBins = Heatmap.binsOf(data.xEdges, data.x.length, 'xEdges');
     this.yBins = Heatmap.binsOf(data.yEdges, data.y.length, 'yEdges')?.reverse();
     this.xClusters = clusterRuns(heatmapClusters(data.xClusters, data.x, 'xClusters') ?? []);
+    // Matched to the labels top row first, as given, then turned over with them.
     this.yClusters = clusterRuns(heatmapClusters(data.yClusters, data.y, 'yClusters')?.reverse() ?? []);
     this.heatmapValues = [...data.points].reverse().map(measuredRow);
 
