@@ -32,6 +32,38 @@ export function factorTicks(axis?: PlotlyAxis): Map<number, string> | undefined 
   return labels.some(label => /\p{L}/u.test(String(label))) ? names : undefined;
 }
 
+/**
+ * Biblioshiny's degreePlot numbers its nodes by row and names them in
+ * the tooltip. Keep the row order and the unrounded y measurements.
+ *
+ * @param trace - The single degree curve, including its markers
+ * @param xLabel - The horizontal axis title
+ * @param yLabel - The vertical axis title
+ * @returns Node names when every tooltip agrees with the drawn curve
+ */
+export function degreeNodeNames(trace: PlotlyTrace, xLabel?: string, yLabel?: string): string[] | undefined {
+  const { x, y, text } = trace;
+  if (xLabel !== 'Node' || yLabel !== 'Cumulative Degree' || trace.type !== 'scatter'
+    || (trace.mode !== 'markers+lines' && trace.mode !== 'lines+markers')
+    || trace.showlegend !== false || trace.hoverinfo !== 'text' || !Array.isArray(text)
+    || x?.length !== text.length || y?.length !== text.length) {
+    return undefined;
+  }
+
+  const names: string[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const match = /^(.+) - Degree (\d+(?:\.\d+)?)$/.exec(plainPlotlyText(text[i]));
+    const degree = y[i];
+    // degreePlot rounds to three decimal places only for display.
+    if (!match || x[i] !== i + 1 || typeof degree !== 'number' || !Number.isFinite(degree)
+      || Math.abs(degree - Number(match[2])) > 0.0005 + Number.EPSILON) {
+      return undefined;
+    }
+    names.push(match[1]);
+  }
+  return names;
+}
+
 interface Position {
   value: number;
   label?: string;
@@ -79,6 +111,53 @@ export function scatterLabel(trace: PlotlyTrace, index: number): string {
 }
 
 /**
+ * Biblioshiny encodes three different measurements with marker size.
+ * Use the value printed in each tooltip only when every point matches the
+ * same map. A generic size scale survives a partially matching trace.
+ */
+function mapMeasure(data: ScatterPoint[], x?: string, y?: string): string | undefined {
+  const cluster = (x === 'Centrality' && y === 'Impact')
+    || (x === 'Relevance degree (Centrality)' && y === 'Development degree (Density)');
+  const contribution = /^Dim 1(?: \([\d.]+%\))?$/.test(x ?? '') && /^Dim 2(?: \([\d.]+%\))?$/.test(y ?? '');
+  const dominance = x === 'N. of Articles' && y === 'Dominance Factor';
+  if (!cluster && !contribution && !dominance)
+    return undefined;
+
+  const values: { label: string; z: number }[] = [];
+  for (const point of data) {
+    const text = point.label ?? '';
+    let label: string;
+    let z: number;
+    if (cluster) {
+      const match = /^Cluster frequency: (\d+(?:\.\d+)?) (.+)$/.exec(text);
+      if (!match)
+        return undefined;
+      z = Number(match[1]);
+      label = match[2];
+    } else if (contribution) {
+      const match = /^(.+) Contribute: (\d+(?:\.\d+)?)$/.exec(text);
+      if (!match)
+        return undefined;
+      z = Number(match[2]);
+      label = match[1];
+    } else {
+      const match = /^(.+) Articles: (\d+) Multi-authored: (\d+) First-authored: (\d+) Dominance Factor: ([\d.]+)$/.exec(text);
+      if (!match || Number(match[2]) !== point.x || !(Math.abs(Number(match[5]) - point.y) <= 0.0005 + Number.EPSILON))
+        return undefined;
+      z = Number(match[3]);
+      label = `${match[1]}, First-authored: ${match[4]}`;
+    }
+    if (!Number.isFinite(z))
+      return undefined;
+    values.push({ label, z });
+  }
+  data.forEach((point, i) => Object.assign(point, values[i]));
+  if (cluster)
+    return 'Cluster frequency';
+  return contribution ? 'Contribution' : 'Multi-authored articles';
+}
+
+/**
  * ggplotly scales the bubbles of a Trend Topics or author production
  * chart to pixel diameters. The count itself is still in the tooltip.
  * Use it only if every tooltip agrees with its position and its category,
@@ -91,7 +170,7 @@ export function scatterLabel(trace: PlotlyTrace, index: number): string {
 export function applyBubbleCounts(data: ScatterPoint[], axes: MaidrLayer['axes']): string | undefined {
   const category = axes?.y?.label;
   if (axes?.x?.label !== 'Year' || (category !== 'Term' && category !== 'Author'))
-    return undefined;
+    return mapMeasure(data, axes?.x?.label, category);
 
   const field = category === 'Term' ? 'Term frequency' : 'N. of Articles';
   const readings: { count: number; detail?: string }[] = [];
@@ -135,7 +214,10 @@ export function densityLabels(
   xAxis?: PlotlyAxis,
   yAxis?: PlotlyAxis,
 ): MaidrLayer | null {
-  if (!trace.zsmooth || trace.showscale !== false || trace.hoverinfo !== 'none'
+  // With zero spread along one axis, overlayPlotly falls back to a
+  // histogram. Plotly can then disable smoothing on the one-bin axis.
+  const binned = trace.type === 'histogram2d' && trace.histnorm === 'density';
+  if ((!trace.zsmooth && !binned) || trace.showscale !== false || trace.hoverinfo !== 'none'
     || xAxis?.showticklabels !== false || yAxis?.showticklabels !== false) {
     return null;
   }

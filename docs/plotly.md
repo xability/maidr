@@ -72,7 +72,7 @@ in bibliometrix 5.6.
 | --- | --- |
 | Ranked sources, authors, affiliations and terms | Move between the named entries in a lollipop plot. The stem and its printed value belong to the same observation. |
 | Author production and trend topics | Each bubble carries the author or term, year and tooltip. Where the count is given for every bubble, it controls depth. In Trend Topics, change layers to compare the quartiles with the median and frequency. |
-| Conceptual and thematic maps | Point labels identify the terms or clusters at their plotted coordinates. A density overlay can also have a layer of labelled locations. |
+| Conceptual and thematic maps | Point labels identify the terms or clusters at their plotted coordinates. When present in the tooltips, contributions and cluster frequencies supply the third measurement. Density overlays also have a layer of labelled locations. |
 | Three-field plots | The field identifies each occurrence of a term. Follow the weighted flows between columns. |
 | Thematic evolution | Follow themes across periods and compare lineage strengths. Transparent spacer ribbons are skipped. The stacked maps view links the corresponding themes as a directed graph. |
 | Country production and collaboration | Explore publications by country. Change layers to follow the partners of a country or compare counts for pairs of countries. |

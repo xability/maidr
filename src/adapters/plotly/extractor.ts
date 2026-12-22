@@ -65,7 +65,7 @@ import { readTimesOfDay } from '../shared/timeOfDay';
 import { readDeclarationSlot, resolveFieldRef, warnUnresolvedRef, warnWrongConstruct } from '../shared/traceDeclaration';
 import { publicationCounts, readMapLayers } from './geo';
 import { isEmptyScatter, markerSegments } from './markerSegments';
-import { applyBubbleCounts, densityLabels, factorTicks, scatterLabel, scatterPosition } from './scatterLabels';
+import { applyBubbleCounts, degreeNodeNames, densityLabels, factorTicks, scatterLabel, scatterPosition } from './scatterLabels';
 import {
   barGroupSelector,
   barPointSelector,
@@ -3073,6 +3073,7 @@ function extractMultiLineLayer(
     // in the legend. A lone line plotly draws no legend for is named nowhere
     // on the chart, so its points carry no name.
     const named = lineTraces.length > 1 || listedInLegend(trace, gd._fullLayout);
+    const nodes = lineTraces.length === 1 && !variant ? degreeNodeNames(trace, xLabel, yLabel) : undefined;
     const xTicks = factorTicks(getAxis(gd._fullLayout ?? {}, trace.xaxis ?? 'x'));
     const yTicks = factorTicks(getAxis(gd._fullLayout ?? {}, trace.yaxis ?? 'y'));
 
@@ -3085,7 +3086,7 @@ function extractMultiLineLayer(
         continue;
       const label = yTicks?.get(Number(y[i]));
       series.push({
-        x: xTicks?.get(Number(x[i])) ?? x[i],
+        x: nodes?.[i] ?? xTicks?.get(Number(x[i])) ?? x[i],
         y: Number(y[i]),
         ...(label ? { label } : {}),
         ...(named ? { z: seriesName } : {}),
@@ -4309,12 +4310,12 @@ function extractHeatmapLayer(
   };
 
   // Set the z axis label for z-values from the colorbar title, or default.
-  // A cell of a 2D histogram holds however many samples fell in it, and
-  // `histfunc` is what plotly calls that; its default is counting.
-  const binnedDefault = trace.type === 'histogram2d'
-    && (trace.histfunc === undefined || trace.histfunc === 'count')
-    ? 'Count'
-    : 'Value';
+  // In density mode Plotly has already divided the count by the bin area.
+  let binnedDefault = 'Value';
+  if (binned && trace.histnorm === 'density')
+    binnedDefault = 'Density';
+  else if (binned && !trace.histnorm && (!trace.histfunc || trace.histfunc === 'count'))
+    binnedDefault = 'Count';
   const fillLabel = extractColorbarTitle(trace, gd._fullLayout ?? gd.layout) ?? binnedDefault;
   const heatmapAxes: MaidrLayer['axes'] = { ...axes, z: { label: fillLabel } };
 

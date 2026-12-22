@@ -191,6 +191,8 @@ export interface PlotlyTrace {
    * trace says otherwise.
    */
   histfunc?: 'count' | 'sum' | 'avg' | 'min' | 'max';
+  /** How Plotly normalizes each bin after applying histfunc. */
+  histnorm?: '' | 'percent' | 'probability' | 'density' | 'probability density';
   // Pie-specific, and shared with the hierarchy traces below, which name and
   // size their sectors through the same two arrays.
   /** Slice labels, in the order the trace was authored. */

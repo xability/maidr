@@ -3,7 +3,7 @@
  * plotly 4.12.1. In particular, ggplotly sends a linear axis with tick
  * text for a factor, diameters in pixels, and a null point for a logo.
  */
-import type { PlotlyAnnotation, PlotlyAxis, PlotlyGraphDiv, PlotlyTrace } from '@adapters/plotly/types';
+import type { PlotlyAnnotation, PlotlyAxis, PlotlyCalcData, PlotlyGraphDiv, PlotlyTrace } from '@adapters/plotly/types';
 import type { MaidrLayer } from '@type/grammar';
 import { extractPlotlyData } from '@adapters/plotly/extractor';
 import { describe, expect, it } from '@jest/globals';
@@ -19,10 +19,12 @@ function layers(
   yaxis: PlotlyAxis = TERM,
   xaxis: PlotlyAxis = { title: 'Year' },
   annotations?: PlotlyAnnotation[],
+  calcdata?: PlotlyCalcData[][],
 ): MaidrLayer[] {
   const doc = new JSDOM('<div id="chart"></div>').window.document;
   const div = doc.getElementById('chart') as PlotlyGraphDiv;
   div._fullData = traces;
+  div.calcdata = calcdata;
   div._fullLayout = {
     xaxis: { domain: [0, 1], ...xaxis },
     yaxis: { domain: [0, 1], ...yaxis },
@@ -232,6 +234,40 @@ describe('Ordinary scatter labels', () => {
   });
 });
 
+describe('Network degree curves', () => {
+  const degree: PlotlyTrace = {
+    type: 'scatter',
+    mode: 'markers+lines',
+    showlegend: false,
+    hoverinfo: 'text',
+    x: [1, 2, 3],
+    y: [1, 20 / 23, 20 / 23],
+    text: ['huang mh - Degree 1', 'small h - Degree 0.87', 'zitt m - Degree 0.87'],
+  };
+  const node = { title: 'Node' };
+  const cumulative = { title: 'Cumulative Degree' };
+
+  it('names each node while preserving full precision for the plotted degree', () => {
+    const [curve] = layers([degree], cumulative, node);
+
+    expect(curve.type).toBe(TraceType.LINE);
+    expect(curve.data).toEqual([[
+      { x: 'huang mh', y: 1 },
+      { x: 'small h', y: 20 / 23 },
+      { x: 'zitt m', y: 20 / 23 },
+    ]]);
+  });
+
+  it('keeps the numeric positions when the curve or any tooltip disagrees', () => {
+    const changed = { ...degree, y: [1, 0.8, 20 / 23] };
+    const [mismatch] = layers([changed], cumulative, node);
+    const [unrelated] = layers([degree], cumulative, { title: 'Time' });
+
+    expect(mismatch.data).toEqual([[{ x: 1, y: 1 }, { x: 2, y: 0.8 }, { x: 3, y: 20 / 23 }]]);
+    expect(unrelated.data).toEqual([[{ x: 1, y: 1 }, { x: 2, y: 20 / 23 }, { x: 3, y: 20 / 23 }]]);
+  });
+});
+
 describe('Network density overlays', () => {
   const hidden = { showticklabels: false };
   const heat: PlotlyTrace = {
@@ -268,6 +304,28 @@ describe('Network density overlays', () => {
 
     expect(result.map(layer => layer.type)).toEqual([TraceType.HEATMAP]);
   });
+
+  it('keeps node labels when a zero bandwidth forces the binned density fallback', () => {
+    // Plotly disables smoothing when only one column of bins is drawn.
+    const binned: PlotlyTrace = {
+      type: 'histogram2d',
+      histnorm: 'density',
+      zsmooth: false,
+      showscale: false,
+      hoverinfo: 'none',
+      x: [1.5, 1.5],
+      y: [3, 4],
+    };
+    const grid = [[{ x: [1, 2], y: [2.5, 3.5, 4.5], z: [[1], [1]] }]];
+    const [density, labels] = layers([binned], hidden, hidden, [term], grid);
+
+    expect(density.axes?.z?.label).toBe('Density');
+    expect(labels.data).toEqual([{ x: 1.5, y: 3, label: 'Design' }]);
+
+    const ordinary = layers([{ ...binned, histnorm: '' }], hidden, hidden, [term], grid);
+    expect(ordinary).toHaveLength(1);
+    expect(ordinary[0].axes?.z?.label).toBe('Count');
+  });
 });
 
 it('reads the model fit in a life cycle chart title without its inline markup', () => {
@@ -276,4 +334,35 @@ it('reads the model fit in a life cycle chart title without its inline markup', 
   div._fullLayout = { title: { text: 'Life Cycle<br><sup>R² = 0.98</sup>' } };
 
   expect(extractPlotlyData(div)?.title).toBe('Life Cycle R² = 0.98');
+});
+
+describe('Biblioshiny map measurements', () => {
+  it.each([
+    ['Centrality', 'Impact'],
+    ['Relevance degree<br>(Centrality)', 'Development degree<br>(Density)'],
+  ])('uses all cluster frequencies for %s against %s, or none', (x, y) => {
+    const trace = { ...DOTS, text: ['Cluster frequency: 32<br>alpha', 'Cluster frequency: 18<br>beta'] };
+    const [map] = layers([trace], { title: y }, { title: x });
+    expect(map.axes?.z?.label).toBe('Cluster frequency');
+    expect(map.data).toMatchObject([{ label: 'alpha', z: 32 }, { label: 'beta', z: 18 }]);
+    const [other] = layers([{ ...trace, text: [trace.text[0], 'beta'] }], { title: y }, { title: x });
+    expect(other.data).toMatchObject([{ z: 45 }, { z: 19 }]);
+  });
+
+  it('uses contribution without the constant added for drawing', () => {
+    const trace = { ...DOTS, text: ['<b>alpha</b>\n Contribute: 0.3', '<b>beta</b> Contribute: 0'] };
+    const [map] = layers([trace], { title: 'Dim 2 (20%)' }, { title: 'Dim 1 (30.4%)' });
+    expect(map.axes?.z?.label).toBe('Contribution');
+    expect(map.data).toMatchObject([{ label: 'alpha', z: 0.3 }, { label: 'beta', z: 0 }]);
+  });
+
+  it('checks the author and the measured dominance factor before using multi-authored counts', () => {
+    const text = ['SMALL H Articles: 8 Multi-authored: 3 First-authored: 2 Dominance Factor: 0.667'];
+    const trace = { ...DOTS, x: [8], y: [2 / 3], text, marker: { size: [35.13] } };
+    const [map] = layers([trace], { title: 'Dominance Factor' }, { title: 'N. of Articles' });
+    expect(map.axes?.z?.label).toBe('Multi-authored articles');
+    expect(map.data).toMatchObject([{ label: 'SMALL H, First-authored: 2', z: 3 }]);
+    const [other] = layers([{ ...trace, y: [0.5] }], { title: 'Dominance Factor' }, { title: 'N. of Articles' });
+    expect(other.data).toMatchObject([{ z: 35.13 }]);
+  });
 });
