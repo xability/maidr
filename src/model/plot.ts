@@ -1554,6 +1554,15 @@ export interface Trace extends Movable, Observable<TraceState>, Disposable {
    */
   getGeometryElements?: () => SVGElement[];
 
+  /**
+   * What the chart draws around the trace's marks that a renderer of the
+   * whole picture needs with them -- a graph's arrows, a sequence diagram's
+   * lifelines -- and that is no point of the trace.
+   *
+   * @returns The elements the layer names in `contextSelectors`
+   */
+  getContextElements?: () => SVGElement[];
+
   /** Optional extent that keeps empty categorical lanes in the tactile viewport. */
   getTactileLaneBounds?: () => { axis: 'x' | 'y'; min: number; max: number } | null;
 

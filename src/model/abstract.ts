@@ -554,6 +554,21 @@ export abstract class AbstractTrace extends AbstractPlot<TraceState> implements 
     // the trace type, which is the better answer for a figure whose layers
     // differ in kind, and a default here would replace it with a placeholder.
     this.name = layer.name?.trim() || undefined;
+    // Resolved here rather than when asked for, while the selectors are still
+    // matched inside this chart rather than against the whole page.
+    this.contextElements = [layer.contextSelectors ?? []].flat().flatMap(selector => Svg.selectAllElements<SVGElement>(selector, false));
+  }
+
+  /** The elements the layer names in `contextSelectors`. */
+  private contextElements: SVGElement[];
+
+  /**
+   * What the chart draws around the marks and a tactile picture of it needs.
+   *
+   * @returns The elements, none of which is a point of the trace
+   */
+  public getContextElements(): SVGElement[] {
+    return this.contextElements;
   }
 
   /**

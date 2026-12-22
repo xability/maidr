@@ -31,6 +31,7 @@ import type {
 import { isLocale } from '@util/i18n/locale';
 import { leaveRoomForFocusRing } from '../shared/focusRing';
 import { adapterLocale, followReaderLanguage, stopFollowingReaderLanguage } from '../shared/language';
+import { withContext } from './context';
 import { call, plain } from './read';
 import { DIAGRAM_CONVERTERS } from './registry';
 import { sayIn } from './words';
@@ -175,7 +176,7 @@ export function convertMermaidDiagram(
     ...(title ? { title } : {}),
     ...(subtitle ? { subtitle } : {}),
     ...(caption ? { caption } : {}),
-    subplots: [[{ layers: conversion.layers }]],
+    subplots: [[{ layers: conversion.layers.map(layer => withContext(layer, diagram.type, svg)) }]],
   };
 }
 

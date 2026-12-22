@@ -720,7 +720,10 @@ export abstract class TactileSvgGeometry {
    * Reduces one SVG shape to dot-coordinate rings.
    *
    * A group yields the rings of every shape beneath it, so a mark drawn as a
-   * `<g>` of parts renders as those parts rather than as its bounding box.
+   * `<g>` of parts renders as those parts rather than as its bounding box. The
+   * lettering among them is left out, since a word drawn as the box around it
+   * is a bar the finger takes for a part of the mark -- unless the mark is
+   * nothing but lettering, when that box is all there is of it.
    *
    * @param element - The shape to reduce
    * @param viewport - The active zoom and pan, or a pass-through projector for
@@ -731,16 +734,8 @@ export abstract class TactileSvgGeometry {
     const tag = element.tagName.toLowerCase();
 
     if (tag === 'g' || tag === 'svg') {
-      const rings: DotRing[] = [];
-      for (const child of Array.from(element.children)) {
-        // `isDrawable`, not `isRenderable`: this group is a mark the model
-        // handed over, so its parts are data whatever they are made of.
-        if (!this.isDrawable(child)) {
-          continue;
-        }
-        rings.push(...this.ringsOf(child as SVGGraphicsElement, viewport));
-      }
-      return rings;
+      const shapes = this.groupRings(element, viewport, false);
+      return shapes.length > 0 ? shapes : this.groupRings(element, viewport, true);
     }
 
     // A definition is drawn only through a `<use>` that places it, and a
@@ -761,6 +756,44 @@ export abstract class TactileSvgGeometry {
       return this.useRings(element, matrix, viewport);
     }
     return this.shapeRings(element, tag, matrix, viewport);
+  }
+
+  /**
+   * The rings of a group's parts.
+   *
+   * @param group - The group
+   * @param viewport - The active zoom and pan
+   * @param lettering - Whether to reduce its lettering too
+   * @returns Rings in dot coordinates
+   */
+  private static groupRings(group: Element, viewport: DotProjector, lettering: boolean): DotRing[] {
+    const rings: DotRing[] = [];
+    for (const child of Array.from(group.children)) {
+      // `isDrawable`, not `isRenderable`: this group is a mark the model
+      // handed over, so its parts are data whatever they are made of.
+      if (!this.isDrawable(child) || (!lettering && this.isLettering(child))) {
+        continue;
+      }
+      const tag = child.tagName.toLowerCase();
+      rings.push(...(tag === 'g' || tag === 'svg'
+        ? this.groupRings(child, viewport, lettering)
+        : this.ringsOf(child as SVGGraphicsElement, viewport)));
+    }
+    return rings;
+  }
+
+  /**
+   * Whether a part of a mark is what it says rather than what it is: text, HTML
+   * set in the drawing, or a group a library names a label, with the
+   * background it draws behind the words.
+   *
+   * @param element - The part
+   * @returns True for lettering
+   */
+  private static isLettering(element: Element): boolean {
+    const tag = element.tagName.toLowerCase();
+    return this.LABEL_TAGS.has(tag) || tag === 'foreignobject'
+      || (tag === 'g' && element.classList.contains('label'));
   }
 
   /**

@@ -187,6 +187,26 @@ describe('tactileSvgGeometry.ringsOf on a mark the model supplied', () => {
       .toBeGreaterThan(0);
   });
 
+  it('should draw a labelled box as the box, not the words in it', () => {
+    // A flowchart's node: a rectangle, and a label group with its own
+    // background and the words, as SVG text or as HTML.
+    const box = measurable(element('polygon', { points: '0,0 50,0 50,30 0,30' }), { x: 0, y: 0, width: 50, height: 30 });
+    const label = element('g', { class: 'label' });
+    label.append(
+      measurable(element('rect', { width: '20', height: '10' }), { x: 10, y: 10, width: 20, height: 10 }),
+      measurable(element('foreignObject'), { x: 10, y: 10, width: 20, height: 10 }),
+    );
+    const words = measurable(element('text'), { x: 10, y: 10, width: 20, height: 10 });
+    const group = element('g');
+    group.append(box, label, words);
+
+    expect(TactileSvgGeometry.ringsOf(group as SVGGraphicsElement, viewport))
+      .toEqual(TactileSvgGeometry.ringsOf(box, viewport));
+    // With nothing but its label drawn, the label is the mark.
+    box.remove();
+    expect(TactileSvgGeometry.ringsOf(group as SVGGraphicsElement, viewport).length).toBeGreaterThan(0);
+  });
+
   it('should still skip what a chart hides inside a mark', () => {
     const group = element('g');
     const hidden = measurable(

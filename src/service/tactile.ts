@@ -1187,8 +1187,9 @@ export class TactileService implements Observer<TactileStateUnion>, Disposable {
 
   /**
    * What is drawn around the active layer's marks, on the charts that need
-   * it: the panel a gauge is read against, and the layers a violin keeps under
-   * whichever one is active. Empty for everything else, which is nearly
+   * it: what the layer itself names, such as a graph's arrows, the panel a
+   * gauge is read against, and the layers a violin keeps under whichever one is
+   * active. Empty for everything else, which is nearly
    * everything.
    *
    * @param region - The element whose subtree holds the chart
@@ -1200,6 +1201,7 @@ export class TactileService implements Observer<TactileStateUnion>, Disposable {
     if (active !== null && READ_AGAINST_THE_PANEL.has(active.traceType)) {
       context.push(...TactileService.collectShapes(region));
     }
+    context.push(...(active?.getContextElements?.() ?? []) as SVGGraphicsElement[]);
     for (const row of subplot.traces) {
       for (const trace of row) {
         if (trace !== active && ALWAYS_SHOWN_LAYERS.has(trace.traceType)) {
@@ -1750,6 +1752,9 @@ export class TactileService implements Observer<TactileStateUnion>, Disposable {
       focused,
       shades: TactileService.shadesOf(marks, state),
       endCaps: state.type === 'trace' && CONNECTOR_MARKS.has(state.traceType),
+      // A layer that names what joins its marks is one whose arrows say
+      // something; on any other a marker is a point, not a direction.
+      arrowheads: (this.figure.activeSubplot.activeTrace?.getContextElements?.() ?? []).length > 0,
     };
 
     return {

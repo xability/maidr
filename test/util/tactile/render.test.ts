@@ -1299,3 +1299,58 @@ describe('tactileRenderer.render with end caps', () => {
     expect(raster.get(4, 3)).toBe(false);
   });
 });
+
+describe('tactileRenderer.render with arrowheads', () => {
+  const DOTS = 20;
+  const ringsOf = jest.mocked(TactileSvgGeometry.ringsOf);
+  const line: DotRing = { points: [{ x: 3, y: 10 }, { x: 15, y: 10 }], closed: false };
+
+  /**
+   * Draws a horizontal line carrying the given markers.
+   *
+   * @param markers - Its marker attributes
+   * @param arrowheads - Whether the scene asks for arrowheads
+   * @returns The pins
+   */
+  function draw(markers: Record<string, string>, arrowheads = true): DotRaster {
+    ringsOf.mockReset();
+    ringsOf.mockReturnValue([line]);
+    const mark = { getAttribute: (name: string) => markers[name] ?? null } as unknown as SVGGraphicsElement;
+    return TactileRenderer.render(
+      { marks: [mark], focused: [], arrowheads },
+      new TactileViewport({ left: 0, top: 0, width: DOTS - 1, height: DOTS - 1 }, DOTS, DOTS),
+      DOTS,
+      DOTS,
+    );
+  }
+
+  /**
+   * Whether anything is raised off the line within a few dots of an end.
+   *
+   * @param raster - The pins
+   * @param end - Where the end is, across
+   * @returns True for a head
+   */
+  const headAt = (raster: DotRaster, end: number): boolean =>
+    [-3, -2, -1, 0, 1, 2, 3].some(step => raster.get(end + step, 8) && raster.get(end + step, 12));
+
+  it('should raise a head at the end an arrow points to', () => {
+    const raster = draw({ 'marker-end': 'url(#flow_pointEnd)' });
+
+    expect(headAt(raster, 15)).toBe(true);
+    expect(headAt(raster, 3)).toBe(false);
+  });
+
+  it('should raise one at each end of a two-headed arrow', () => {
+    const raster = draw({ 'marker-start': 'url(#flow_pointStart)', 'marker-end': 'url(#flow_pointEnd)' });
+
+    expect(headAt(raster, 3)).toBe(true);
+    expect(headAt(raster, 15)).toBe(true);
+  });
+
+  it('should raise none for a marker that points nowhere, or when none were asked for', () => {
+    expect(headAt(draw({ 'marker-end': 'url(#er-zeroOrMoreEnd)' }), 15)).toBe(false);
+    expect(headAt(draw({ 'marker-start': 'url(#sequencenumber)' }), 3)).toBe(false);
+    expect(headAt(draw({ 'marker-end': 'url(#flow_pointEnd)' }, false), 15)).toBe(false);
+  });
+});

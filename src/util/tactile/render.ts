@@ -38,6 +38,15 @@ export interface TactileScene {
    * the distance.
    */
   endCaps?: boolean;
+
+  /**
+   * Whether a line drawn with an arrow marker gets a raised arrowhead.
+   *
+   * The chart draws the head as an SVG marker, which has no geometry of its
+   * own to trace, so without this an arrow arrives as a bare line and which
+   * of its two boxes it runs to is not said.
+   */
+  arrowheads?: boolean;
 }
 
 /**
@@ -382,6 +391,54 @@ export abstract class TactileRenderer {
     }
   }
 
+  /** How far an arrowhead reaches back along its line, in dots. */
+  private static readonly HEAD_LENGTH = 3;
+
+  /** How far each side of an arrowhead stands off its line, in dots. */
+  private static readonly HEAD_REACH = 1.6;
+
+  /**
+   * The names chart libraries give the markers that are arrowheads. A marker
+   * can as well be a crow's foot, a circle or a message's number, none of
+   * which points anywhere.
+   */
+  private static readonly ARROW_MARKER = /arrow|point|barb|extension|dependency|filled-?head/i;
+
+  /**
+   * Raises the arrowheads of a line drawn with arrow markers, the same size
+   * at every zoom.
+   *
+   * @param raster - The pin buffer to draw into
+   * @param mark - The line
+   * @param rings - What it was reduced to, in dot coordinates
+   * @param zoom - The current zoom factor, where 1 fits the whole plot
+   */
+  private static drawArrowheads(raster: DotRaster, mark: SVGGraphicsElement, rings: readonly DotRing[], zoom: number): void {
+    const line = rings.length === 1 && !rings[0].closed ? rings[0].points : [];
+    for (const [marker, points] of [
+      ['marker-end', line],
+      ['marker-start', [...line].reverse()],
+    ] as const) {
+      if (!this.ARROW_MARKER.test(mark.getAttribute(marker) ?? '') || points.length < 2) {
+        continue;
+      }
+      const tip = points[points.length - 1];
+      // The nearest point far enough back to say which way the line runs.
+      const from = [...points].reverse().find(point => Math.hypot(tip.x - point.x, tip.y - point.y) >= this.HEAD_LENGTH)
+        ?? points[0];
+      const length = Math.hypot(tip.x - from.x, tip.y - from.y);
+      if (!Number.isFinite(length) || length < 1) {
+        continue;
+      }
+      const along = { x: (tip.x - from.x) / length, y: (tip.y - from.y) / length };
+      const barb = (side: 1 | -1): { x: number; y: number } => ({
+        x: tip.x - along.x * this.HEAD_LENGTH - side * along.y * this.HEAD_REACH,
+        y: tip.y - along.y * this.HEAD_LENGTH + side * along.x * this.HEAD_REACH,
+      });
+      this.drawRing(raster, { points: [barb(1), tip, barb(-1)], closed: false }, false, undefined, false, zoom);
+    }
+  }
+
   /**
    * Renders a scene to a new pin buffer.
    *
@@ -410,14 +467,22 @@ export abstract class TactileRenderer {
         continue;
       }
       const shade = scene.shades?.get(mark);
-      for (const ring of TactileSvgGeometry.ringsOf(mark, viewport)) {
+      const rings = TactileSvgGeometry.ringsOf(mark, viewport);
+      for (const ring of rings) {
         this.drawRing(raster, ring, false, shade, endCaps, viewport.zoom);
+      }
+      if (scene.arrowheads === true) {
+        this.drawArrowheads(raster, mark, rings, viewport.zoom);
       }
     }
 
     for (const mark of scene.focused) {
-      for (const ring of TactileSvgGeometry.ringsOf(mark, viewport)) {
+      const rings = TactileSvgGeometry.ringsOf(mark, viewport);
+      for (const ring of rings) {
         this.drawRing(raster, ring, true, undefined, endCaps, viewport.zoom, true);
+      }
+      if (scene.arrowheads === true) {
+        this.drawArrowheads(raster, mark, rings, viewport.zoom);
       }
     }
 
