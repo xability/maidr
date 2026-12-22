@@ -114,7 +114,8 @@ function threeFields(x: number[], columns: Map<number, string>): boolean {
   if (columns.size !== 3 || new Set(columns.values()).size !== 3 || new Set(x).size !== 3)
     return false;
   // Bibliometrix spaces the three columns by 1 / (3 - 0.8).
-  return x.every(position => /^[A-Z][A-Z0-9_]+$/.test(columns.get(position) ?? '')
+  // Biblioshiny's default third field is the merged keyword field KW_Merged.
+  return x.every(position => /^(?:[A-Z][A-Z0-9_]+|KW_Merged)$/.test(columns.get(position) ?? '')
     && [0, 1, 2].some(i => Math.abs(position - i / 2.2) < 1e-8));
 }
 

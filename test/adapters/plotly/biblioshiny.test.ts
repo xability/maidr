@@ -107,6 +107,16 @@ describe('Topic and author bubbles', () => {
   };
   const spans: PlotlyTrace = { ...STEMS, x: [2021, 2025, GAP, 2022, 2022] };
 
+  it('tolerates roundoff in discrete ticks while keeping numeric scales distinct', () => {
+    const term = { ...TERM, tickvals: [1, 2.0000000000000004] };
+    const [bubbles, ranges] = layers([topics, LOGO, spans], term);
+    expect(bubbles.data).toMatchObject([{ yLabel: 'design', z: 7 }, { yLabel: 'data', z: 2 }]);
+    expect(ranges.type).toBe(TraceType.ERROR_BAR);
+
+    const [ordinary] = layers([topics], { ...term, tickvals: [1, 2.001] });
+    expect(ordinary.data[0]).not.toHaveProperty('yLabel');
+  });
+
   it('keeps median year, quartiles and term frequencies, including a range of one year', () => {
     const [bubbles, intervals] = layers([topics, LOGO, spans]);
 
@@ -187,6 +197,12 @@ describe('Topic and author bubbles', () => {
 });
 
 describe('Ordinary scatter labels', () => {
+  it('retains a one-point line without a legend when its coordinates are real', () => {
+    const [line] = layers([{ ...LOGO, mode: 'lines', x: [2023], y: [2] }]);
+    expect(line.type).toBe(TraceType.LINE);
+    expect(line.data).toEqual([[{ x: 2023, y: 2, label: 'design' }]]);
+  });
+
   it('keeps point names distinct from category slots in a markers+text scatter', () => {
     const points = {
       type: 'scatter',

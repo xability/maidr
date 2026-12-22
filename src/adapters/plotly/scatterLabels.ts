@@ -22,9 +22,12 @@ export function factorTicks(axis?: PlotlyAxis): Map<number, string> | undefined 
   const names = new Map<number, string>();
   for (let i = 0; i < values.length; i++) {
     const name = plainPlotlyText(labels[i]);
-    if (values[i] !== i + 1 || !name)
+    // ggplotly's inverse scale transform can put the sixth tick at
+    // 6.000000000000001 while the actual markers stay at exactly 6.
+    const slot = i + 1;
+    if (!Number.isFinite(values[i]) || Math.abs(values[i] - slot) > 8 * Number.EPSILON * slot || !name)
       return undefined;
-    names.set(values[i], name);
+    names.set(slot, name);
   }
   return labels.some(label => /\p{L}/u.test(String(label))) ? names : undefined;
 }

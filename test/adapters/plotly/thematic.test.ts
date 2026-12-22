@@ -126,6 +126,21 @@ describe('bibliometrix thematic evolution Sankey', () => {
 });
 
 describe('bibliometrix three-field Sankey', () => {
+  it('recognizes the default reference, author and merged keyword fields', () => {
+    const x = [0, 1 / 2.2, 2 / 2.2];
+    const gd = chart([{
+      type: 'sankey',
+      node: { label: ['paper', 'author', 'innovation'], x },
+      link: { source: [0, 1], target: [1, 2], value: [3, 2] },
+    }]);
+    gd._fullLayout!.annotations = ['CR', 'AU', 'KW_Merged'].map((text, i) => ({ text, x: x[i], y: 1.08 }));
+    const [layer] = extractPlotlyData(gd)!.subplots[0][0].layers;
+    expect(layer.data).toEqual([
+      { source: 'paper (CR)', target: 'author (AU)', value: 3 },
+      { source: 'author (AU)', target: 'innovation (KW_Merged)', value: 2 },
+    ]);
+  });
+
   it('keeps a term in both keyword fields as two separately navigable nodes', () => {
     const x = [0, 1 / 2.2, 2 / 2.2];
     const gd = chart([{
