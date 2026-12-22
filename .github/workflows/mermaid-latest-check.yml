@@ -56,9 +56,11 @@ jobs:
         id: latest
         run: |
           npm install --no-save --force mermaid@12 mermaid-13@npm:mermaid@latest @mermaid-js/mermaid-zenuml@latest
-          echo "mermaid=$(node -p "require('mermaid-13/package.json').version")" >> "$GITHUB_OUTPUT"
-          echo "mermaid12=$(node -p "require('mermaid/package.json').version")" >> "$GITHUB_OUTPUT"
-          echo "zenuml=$(node -p "require('@mermaid-js/mermaid-zenuml/package.json').version")" >> "$GITHUB_OUTPUT"
+          {
+            echo "mermaid=$(node -p "require('mermaid-13/package.json').version")"
+            echo "mermaid12=$(node -p "require('mermaid/package.json').version")"
+            echo "zenuml=$(node -p "require('@mermaid-js/mermaid-zenuml/package.json').version")"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Install Playwright chromium
         run: npx playwright install --with-deps chromium
