@@ -94,18 +94,24 @@ export function applyBubbleCounts(data: ScatterPoint[], axes: MaidrLayer['axes']
     return undefined;
 
   const field = category === 'Term' ? 'Term frequency' : 'N. of Articles';
-  const counts: number[] = [];
+  const readings: { count: number; detail?: string }[] = [];
   for (const point of data) {
     const prefix = `${category}: ${point.yLabel} Year: ${point.x} ${field}: `;
     if (!point.yLabel || !point.label?.startsWith(prefix))
       return undefined;
-    const count = /^(\d+)(?: Total Citations per Year: .+)?$/.exec(point.label.slice(prefix.length));
+    const count = /^(\d+)(?: (Total Citations per Year: .+))?$/.exec(point.label.slice(prefix.length));
     if (!count || !Number.isSafeInteger(Number(count[1])))
       return undefined;
-    counts.push(Number(count[1]));
+    readings.push({ count: Number(count[1]), detail: count[2] });
   }
   data.forEach((point, i) => {
-    point.z = counts[i];
+    // The axes already announce the year, category and count. Keep only
+    // the extra information from the tooltip in the spoken point label.
+    point.z = readings[i].count;
+    if (readings[i].detail)
+      point.label = readings[i].detail;
+    else
+      delete point.label;
   });
   return field;
 }

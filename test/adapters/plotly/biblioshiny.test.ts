@@ -114,13 +114,14 @@ describe('Topic and author bubbles', () => {
     expect(ranges.type).toBe(TraceType.ERROR_BAR);
 
     const [ordinary] = layers([topics], { ...term, tickvals: [1, 2.001] });
-    expect(ordinary.data[0]).not.toHaveProperty('yLabel');
+    expect(ordinary.data).not.toHaveProperty('0.yLabel');
   });
 
   it('keeps median year, quartiles and term frequencies, including a range of one year', () => {
     const [bubbles, intervals] = layers([topics, LOGO, spans]);
 
     expect(bubbles.axes?.z?.label).toBe('Term frequency');
+    expect(bubbles.data).not.toHaveProperty('0.label');
     expect(bubbles.data).toMatchObject([
       { x: 2024, yLabel: 'design', z: 7 },
       { x: 2022, yLabel: 'data', z: 2 },
@@ -162,8 +163,8 @@ describe('Topic and author bubbles', () => {
 
     expect(bubbles.axes?.z?.label).toBe('N. of Articles');
     expect(bubbles.data).toMatchObject([
-      { yLabel: 'Jo', z: 3, label: expect.stringContaining('Total Citations per Year: 1.43') },
-      { yLabel: 'Jo', z: 2, label: expect.stringContaining('Total Citations per Year: 0') },
+      { yLabel: 'Jo', z: 3, label: 'Total Citations per Year: 1.43' },
+      { yLabel: 'Jo', z: 2, label: 'Total Citations per Year: 0' },
     ]);
     expect(lines.data).toEqual([[{ x: 2020, y: 1, label: 'Jo' }, { x: 2022, y: 1, label: 'Jo' }]]);
   });
