@@ -433,6 +433,16 @@ chart's shape.
   announced — or, after a move up or down or a jump, the widest ribbon at the
   node you are on.
 
+- **A diagram** -- a flowchart, a state, class or entity-relationship diagram, a
+  mindmap, a Graphviz graph -- draws the lines joining its boxes with the
+  boxes, and an arrow ends in a raised arrowhead, the same size at every zoom.
+  The words in a box are left off the pins, since at this scale each is a bar
+  that feels like part of the box; they are read on the braille line. A
+  sequence diagram has its participants at the top and bottom and their
+  lifelines between, with each message an arrow from one to another. A chart
+  another tool writes draws these when its layer names them; see
+  [`contextSelectors`](SCHEMA.md#what-is-drawn-around-the-marks-contextselectors).
+
 ### Layers
 
 A subplot with several layers puts **one layer on the pins at a time** — the

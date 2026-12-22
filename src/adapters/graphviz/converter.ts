@@ -117,6 +117,8 @@ function directedGraphLayer(
     type: TraceType.DIRECTED_GRAPH,
     ...(options.nodeLabel ? { axes: { x: { label: options.nodeLabel } } } : {}),
     selectors: selectorsFor(svgId, NODE_MARK, graph.nodes.map(node => node.element)),
+    // The arrows, for a tactile display: boxes alone do not say which leads where.
+    ...(graph.edges.length > 0 ? { contextSelectors: `#${cssEscape(svgId)} g.edge` } : {}),
     data,
   };
 }

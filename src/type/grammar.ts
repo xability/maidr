@@ -2258,6 +2258,21 @@ export interface MaidrLayer {
    */
   selectors?: string | string[] | (string | null)[][] | BoxSelector[] | BoxenSelector[] | BoxenBoxesSelector[] | CandlestickSelector;
   /**
+   * What the chart draws around the layer's marks that a hand needs to make
+   * sense of them: the arrows joining a graph's boxes, the lifelines a
+   * sequence diagram's messages run between.
+   *
+   * Drawn on a tactile display with the marks, and used for nothing else:
+   * these elements are no points, so they are never announced or highlighted.
+   * Each entry is resolved with `querySelectorAll`; one that matches nothing
+   * is ignored. A line drawn with an arrow marker (`marker-end` or
+   * `marker-start`) is given a raised arrowhead.
+   *
+   * @example
+   * contextSelectors: '#diagram .edgePaths path'
+   */
+  contextSelectors?: string | string[];
+  /**
    * Which way the layer is drawn. Defaults to {@link Orientation.VERTICAL}.
    *
    * For one family of traces this key decides **which field of a point holds

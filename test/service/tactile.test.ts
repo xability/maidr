@@ -2470,6 +2470,20 @@ describe('tactileService', () => {
       expect(drawnElements().filter(element => element === bar)).toHaveLength(1);
     });
 
+    it('should draw what the layer names around its marks, and ask for its arrowheads', () => {
+      const arrow = addShape('path', { left: 50, top: 20, width: 40, height: 10 });
+      const figure = createFigure(chart.axes, [chart.marks], [], ['directed_graph']);
+      const trace = figure.activeSubplot.activeTrace as unknown as { getContextElements: () => SVGElement[] };
+      trace.getContextElements = () => [arrow];
+      rebuild(chart, figure);
+      session.isConnected = true;
+      turnOn();
+      service.update(traceState(chart, 0, 'a', 1, 'directed_graph'));
+
+      expect(drawnElements()).toEqual(expect.arrayContaining([arrow, ...chart.marks]));
+      expect(drawnElements().filter(element => element === chart.marks[0])).toHaveLength(1);
+    });
+
     it('should not draw the panel for a chart whose marks carry the reading', () => {
       addFurniture(chart);
       const stray = addShape('rect', { left: 0, top: 40, width: 100, height: 20 });
