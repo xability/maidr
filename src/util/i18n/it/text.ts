@@ -57,6 +57,7 @@ export const text = {
 
   // Scatter rows, columns and grid cells.
   'text.scatterPointCount': '{count} punti',
+  'text.clusterPosition': 'Cluster {index} di {total}',
   'text.inspectKey': 'Invio',
   'text.inspectPoints': '{summary}. Premere {key} per esplorare i punti uno alla volta.',
   'text.scatterPointPosition': 'Punto {index} di {size}',

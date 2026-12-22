@@ -617,6 +617,20 @@ export interface TextState {
    * Points in the current grid cell, listed as coordinate pairs.
    */
   gridPoints?: { x: number; y: number }[];
+  /**
+   * The cluster of scatter points the reader is on, counted from 1. Its ranges
+   * are {@link TextState.range} and {@link TextState.crossRange}.
+   */
+  cluster?: {
+    index: number;
+    total: number;
+    /** How many points it has. */
+    size: number;
+    /** Where on the plot it is, in words. */
+    where: string;
+    /** Whether to say which key opens it. */
+    hint: boolean;
+  };
   /** Number of observations sharing this scatter row or column. */
   scatterCount?: number;
   /** One-based position in a row, column or cell opened with Enter. */
