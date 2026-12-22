@@ -1,9 +1,9 @@
 import type { ExtremaTarget } from '@type/extrema';
 import type { FormatFunction, GanttData, GanttPoint, MaidrLayer } from '@type/grammar';
-import type { Movable, MovableDirection } from '@type/movable';
-import type { AudioState, BrailleState, DescriptionState, TextState, TraceEmptyState } from '@type/state';
+import type { Coordinate, MovableDirection } from '@type/movable';
+import type { AudioState, BrailleState, DescriptionState, TextAside, TextState, TraceEmptyState } from '@type/state';
 import type { DurationUnit } from '@util/duration';
-import type { Dimension, NearestPoint } from './abstract';
+import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
 import { Orientation } from '@type/grammar';
 import { durationText, namedTimeUnit, unitCount } from '@util/duration';
 import { defaultFormat, FormatUtil } from '@util/format';
@@ -15,6 +15,57 @@ import { AbstractTrace, MAX_DESCRIPTION_TABLE_ROWS } from './abstract';
 import { isMeasured, missingText } from './bar';
 import { extremumAt } from './extremaTarget';
 import { MovableGrid } from './movable';
+import { NeighbourWalk } from './neighbourWalk';
+
+/** The rotor unit's key, which the trace recognises a move request by. */
+const OVERLAP_ROTOR_KEY = 'overlaps';
+
+/**
+ * Rotor unit that steps through the intervals running at the same time as the
+ * current one, whatever lane they are in.
+ *
+ * Built per call rather than held as a constant, because its words are
+ * translated and the trace outlives a language change.
+ *
+ * @returns The unit, named in the active language
+ */
+function overlapRotorUnit(): RotorFilterUnit {
+  return {
+    key: OVERLAP_ROTOR_KEY,
+    label: t('model.rotorUnitOverlaps'),
+    noun: t('model.rotorNounOverlaps'),
+    vertical: { up: t('model.walkNoWayBack'), down: t('model.walkNoFurther') },
+  };
+}
+
+/** One interval, with where it sits on the grid and on the axis. */
+interface PlacedInterval {
+  readonly row: number;
+  readonly col: number;
+  readonly start: number;
+  /** Where it stops: past its end when the end is a unit it covers. */
+  readonly close: number;
+}
+
+/**
+ * How long two intervals run at once.
+ *
+ * Intervals that merely touch do not: the handover a schedule is drawn to
+ * show. A milestone has no length, and runs with whatever is under way at its
+ * moment, for no time at all.
+ *
+ * @param a - One interval
+ * @param b - The other
+ * @returns The time they share, or null when they do not run at once
+ */
+function sharedTime(a: PlacedInterval, b: PlacedInterval): number | null {
+  const later = Math.max(a.start, b.start);
+  const underWay = (one: PlacedInterval): boolean =>
+    later < one.close || (one.start === one.close && one.start === later);
+  return underWay(a) && underWay(b)
+    ? withoutFloatNoise(Math.min(a.close, b.close) - later)
+    : null;
+}
 
 /** A unit that names the millisecond: what a time scale counts in. */
 const MILLISECONDS = /^(?:ms|milliseconds?)$/i;
@@ -83,7 +134,7 @@ function lengthOf(point: GanttPoint, inclusive: boolean): number {
  */
 export class GanttTrace extends AbstractTrace {
   protected readonly supportsExtrema = true;
-  protected readonly movable: Movable;
+  protected readonly movable: MovableGrid<number>;
 
   private readonly lanes: GanttPoint[][];
   private readonly lengths: number[][];
@@ -111,6 +162,25 @@ export class GanttTrace extends AbstractTrace {
   private readonly axisSpan: number;
   /** How long a drawn row is, for an axis folded into rows. */
   private readonly wrap?: number;
+
+  /**
+   * Every interval both of whose ends are numbers, in the order the overlap
+   * walk takes them: by start, then lane by lane.
+   */
+  private readonly placed: PlacedInterval[];
+
+  /**
+   * The overlap walk in progress. Every move the walk did not make itself ends
+   * it -- see {@link GanttTrace.moveToIndex}.
+   */
+  private readonly overlapWalk = new NeighbourWalk<PlacedInterval>({
+    neighbours: interval => this.placed.filter(other =>
+      other !== interval && sharedTime(interval, other) !== null),
+    place: ({ row, col }) => ({ row, col }),
+  });
+
+  /** Whether any two intervals run at once, which the unit is offered on. */
+  private readonly overlapping: boolean;
 
   private readonly min: number;
   private readonly max: number;
@@ -186,6 +256,17 @@ export class GanttTrace extends AbstractTrace {
     this.orientation = layer.orientation ?? Orientation.VERTICAL;
 
     this.lengths = this.lanes.map(lane => lane.map(point => lengthOf(point, this.inclusive)));
+
+    this.placed = this.lanes
+      .flatMap((lane, row) => lane.map((point, col) => ({
+        row,
+        col,
+        start: Number(point.start),
+        close: closeOf(point, this.inclusive),
+      })))
+      .filter(({ start, close }) => isMeasured(start) && isMeasured(close) && close >= start)
+      .sort((a, b) => (a.start - b.start) || (a.row - b.row) || (a.col - b.col));
+    this.overlapping = this.anyOverlap();
 
     const starts = this.lanes.flat().map(point => Number(point.start));
     const ends = this.lanes.flat().map(point => closeOf(point, this.inclusive));
@@ -538,7 +619,9 @@ export class GanttTrace extends AbstractTrace {
       };
     }
 
+    const overlap = this.overlapAside();
     return {
+      ...(overlap === null ? {} : { asides: [overlap] }),
       // The lane, and the interval's own name when it has one. A lane commonly
       // holds several intervals, and without the name they are distinguished
       // by position alone -- "the second thing in Design" is not what the
@@ -578,6 +661,145 @@ export class GanttTrace extends AbstractTrace {
       mainAxis: isHorizontal ? 'y' : 'x',
       crossAxis: isHorizontal ? 'x' : 'y',
     };
+  }
+
+  /**
+   * Which overlap a walk's step is on: how many there are, with what, and for
+   * how long -- which a reader would otherwise work out from four dates, two
+   * of them remembered.
+   *
+   * @returns The aside, or null when no walk is in progress
+   */
+  private overlapAside(): TextAside | null {
+    const walk = this.overlapWalk.at(this.row, this.col);
+    const here = this.placedAt(this.row, this.col);
+    if (walk === null || here === undefined) {
+      return null;
+    }
+    const { from } = walk;
+    const position = t('model.walkPositionWith', {
+      index: walk.index + 1,
+      total: walk.total,
+      name: this.nameOf(from.row, from.col),
+    });
+    const shared = sharedTime(from, here) ?? 0;
+    const label = t('model.asideOverlap');
+    const value = shared > 0
+      ? t('model.ganttShared', {
+          position,
+          length: this.unit === undefined ? defaultFormat(shared) : this.withUnit(shared),
+        })
+      : position;
+    return { label, value, terse: `${label} ${value}` };
+  }
+
+  /**
+   * The interval at a cell, as the overlap walk holds it.
+   *
+   * @param row - The lane
+   * @param col - Its place in the lane
+   * @returns The interval, or undefined where there is none with two ends
+   */
+  private placedAt(row: number, col: number): PlacedInterval | undefined {
+    return this.placed.find(one => one.row === row && one.col === col);
+  }
+
+  /**
+   * What an interval is called: its lane, and its own name when it has one.
+   *
+   * @param row - The lane
+   * @param col - Its place in the lane
+   * @returns The name an announcement gives it
+   */
+  private nameOf(row: number, col: number): string {
+    const point = this.lanes[row][col];
+    return point.label
+      ? t('model.ganttLabelled', { name: point.x, label: point.label })
+      : String(point.x);
+  }
+
+  /**
+   * Whether any two intervals run at once.
+   *
+   * One pass over the starts in order: an interval overlaps an earlier one
+   * when the latest close so far is still ahead, or the two start together.
+   *
+   * @returns True when the overlap walk has somewhere to go
+   */
+  private anyOverlap(): boolean {
+    let latestClose = Number.NEGATIVE_INFINITY;
+    let previousStart = Number.NaN;
+    for (const { start, close } of this.placed) {
+      if (latestClose > start || previousStart === start) {
+        return true;
+      }
+      latestClose = Math.max(latestClose, close);
+      previousStart = start;
+    }
+    return false;
+  }
+
+  /**
+   * Offers the intervals running at the same time as the current one, on a
+   * schedule where any do.
+   *
+   * @returns The overlap unit alongside whatever else is offered
+   */
+  public override getRotorFilterUnits(): readonly RotorFilterUnit[] {
+    const inherited = super.getRotorFilterUnits();
+    return this.overlapping ? [...inherited, overlapRotorUnit()] : inherited;
+  }
+
+  public override moveToRotorFilter(
+    key: string,
+    direction: 'left' | 'right' | 'up' | 'down',
+  ): boolean {
+    if (key !== OVERLAP_ROTOR_KEY) {
+      return super.moveToRotorFilter(key, direction);
+    }
+
+    // Up on a walk not yet begun has nowhere to go, so it does not enter the
+    // chart either.
+    if (this.isInitialEntry && direction !== 'up') {
+      this.movable.handleInitialEntry();
+    }
+
+    const cursor: Coordinate = { row: this.row, col: this.col };
+    const here = this.placedAt(cursor.row, cursor.col);
+    const at = here === undefined
+      ? null
+      : this.overlapWalk.move(here, cursor, key, direction);
+    if (at === null) {
+      this.notifyRotorBounds();
+      return false;
+    }
+    this.movable.moveToIndex(at.row, at.col);
+    this.notifyStateUpdate();
+    return true;
+  }
+
+  /**
+   * Ends any overlap walk when the rotor leaves the Overlaps unit.
+   *
+   * @param key - The active unit's key, or null
+   */
+  public override setRotorFilterUnit(key: string | null): void {
+    if (key !== OVERLAP_ROTOR_KEY) {
+      this.overlapWalk.end();
+    }
+  }
+
+  /**
+   * Moves to an interval by its place in the grid, ending any overlap walk: a
+   * reader who jumps, even to where the walk last stepped, has left it.
+   *
+   * @param row - The lane
+   * @param col - Its place in the lane
+   * @returns True when the cursor moved
+   */
+  public override moveToIndex(row: number, col: number): boolean {
+    this.overlapWalk.end();
+    return super.moveToIndex(row, col);
   }
 
   /**
@@ -894,6 +1116,7 @@ export class GanttTrace extends AbstractTrace {
    * @returns Whether the cursor moved
    */
   public override moveOnce(direction: MovableDirection): boolean {
+    this.overlapWalk.end();
     return super.moveOnce(this.drawnDirection(direction));
   }
 
@@ -904,6 +1127,7 @@ export class GanttTrace extends AbstractTrace {
    * @returns Whether the cursor moved
    */
   public override moveToExtreme(direction: MovableDirection): boolean {
+    this.overlapWalk.end();
     return super.moveToExtreme(this.drawnDirection(direction));
   }
 
@@ -1046,6 +1270,7 @@ export class GanttTrace extends AbstractTrace {
     if (target.groupIndex === undefined || target.categoryIndex === undefined) {
       return;
     }
+    this.overlapWalk.end();
     this.row = target.groupIndex;
     this.col = target.categoryIndex;
     this.finalizeNavigation();

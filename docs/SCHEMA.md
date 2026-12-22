@@ -1350,7 +1350,8 @@ step with them:
 Right follows the largest flow out of a node and left the largest flow into
 it, each step announcing the flow it went along; up and down walk the nodes of
 the column. The rotor's **Outgoing** and **Incoming** units page through the
-rest of a node's flows. Control + Right and Control + Left follow the largest
+rest of a node's flows, with Down to go on from the node reached and Up to come
+back. Control + Right and Control + Left follow the largest
 flows to where they run out; where they go round in a cycle, there is no end
 to go to, and the jump says so (see [Controls](CONTROLS.md)).
 
@@ -1461,7 +1462,8 @@ Ctrl with an arrow goes to the first or last item of the scope, out to the
 top-level item, or down to the deepest first member, and plays the edge signal
 on an item that is already there. The rotor's **Outputs**
 and **Inputs** units follow the edges downstream and upstream, each press
-taking the next edge of the item the walk started from; an arrow move ends the
+taking the next edge of the item the walk started from, with Down to go on from
+the item reached and Up to come back; an arrow move ends the
 walk, so the next press follows the edges of the item the reader is on. An
 edge to a node inside a closed scope arrives at the scope. Each move announces the node,
 its connections as `2 inputs, 1 output`, whether it is a graph input or output

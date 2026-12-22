@@ -34,6 +34,7 @@ import {
 import { Svg } from '@util/svg';
 import { AbstractTrace, named } from './abstract';
 import { MovableGraph } from './movable';
+import { NeighbourWalk } from './neighbourWalk';
 
 /** The two rotor units' keys, which the trace recognises a move request by. */
 const OUT_ROTOR_KEY = 'outputs';
@@ -52,6 +53,7 @@ function outRotorUnit(): RotorFilterUnit {
     key: OUT_ROTOR_KEY,
     label: t('model.rotorUnitOutputs'),
     noun: t('model.rotorNounOutputNodes'),
+    vertical: { up: t('model.walkNoWayBack'), down: t('model.walkNoFurther') },
   };
 }
 
@@ -65,6 +67,7 @@ function inRotorUnit(): RotorFilterUnit {
     key: IN_ROTOR_KEY,
     label: t('model.rotorUnitInputs'),
     noun: t('model.rotorNounInputNodes'),
+    vertical: { up: t('model.walkNoWayBack'), down: t('model.walkNoFurther') },
   };
 }
 
@@ -300,17 +303,14 @@ export class DirectedGraphTrace extends AbstractTrace implements PointCloudHighl
   private readonly maxDegree: number;
 
   /**
-   * The edge walk in progress: whose edges, which way, how far along, and
-   * where the last step left the cursor. Every move the walk did not make
-   * itself ends it -- see {@link DirectedGraphTrace.moveOnce} -- and the
-   * cursor's place is checked as well, for a cursor set from outside.
+   * The edge walk in progress. Every move the walk did not make itself ends
+   * it -- see {@link DirectedGraphTrace.moveOnce}.
    */
-  private edgeWalk: {
-    from: GraphItem;
-    along: 'outputs' | 'inputs';
-    index: number;
-    at: Coordinate;
-  } | null = null;
+  private readonly edgeWalk = new NeighbourWalk<GraphItem>({
+    neighbours: (item, key) => (key === OUT_ROTOR_KEY ? item.outputs : item.inputs),
+    place: item => ({ row: item.depth, col: item.index }),
+    returns: true,
+  });
 
   /**
    * Each listed item's betweenness, in the object list's order, once a sort
@@ -1204,6 +1204,20 @@ export class DirectedGraphTrace extends AbstractTrace implements PointCloudHighl
     // mode, so the scope, the inputs and the outputs do not run together.
     const asides: TextAside[] = [];
 
+    const walk = this.edgeWalk.at(this.row, this.col);
+    if (walk !== null) {
+      // Which edge this is, how many there are and whose they are: what a
+      // reader following edges otherwise has to keep count of.
+      const outward = walk.key === OUT_ROTOR_KEY;
+      const label = t(outward ? 'model.asideOutput' : 'model.asideInput');
+      const value = t(outward ? 'model.walkPositionFrom' : 'model.walkPositionInto', {
+        index: walk.index + 1,
+        total: walk.total,
+        name: walk.from.name,
+      });
+      asides.push({ label, value, terse: `${label} ${value}` });
+    }
+
     const path = DirectedGraphTrace.pathOf(item);
     if (path.length > 0) {
       const joined = path.join(PATH_JOIN);
@@ -1246,7 +1260,9 @@ export class DirectedGraphTrace extends AbstractTrace implements PointCloudHighl
     }
 
     const siblings = item.parent?.children ?? this.roots;
-    if (siblings.length > 1) {
+    // The edge's own count is the one that matters on a walk, and a second
+    // "2 of 8" after it would only be mistaken for it.
+    if (siblings.length > 1 && walk === null) {
       asides.push({
         label: t('model.asideOrder'),
         value: t('model.dagOrder', { index: siblings.indexOf(item) + 1, total: siblings.length }),
@@ -1287,50 +1303,42 @@ export class DirectedGraphTrace extends AbstractTrace implements PointCloudHighl
 
   public override moveToRotorFilter(
     key: string,
-    direction: 'left' | 'right',
+    direction: 'left' | 'right' | 'up' | 'down',
   ): boolean {
-    const along = key === OUT_ROTOR_KEY
-      ? 'outputs'
-      : key === IN_ROTOR_KEY ? 'inputs' : null;
-    if (along === null) {
+    if (key !== OUT_ROTOR_KEY && key !== IN_ROTOR_KEY) {
       return super.moveToRotorFilter(key, direction);
     }
 
-    if (this.isInitialEntry) {
+    // Up on a walk not yet begun has nowhere to go, so it does not enter the
+    // chart either.
+    if (this.isInitialEntry && direction !== 'up') {
       this.movable.handleInitialEntry();
     }
 
     const item = this.current;
-    if (item === null) {
+    const at = item === null
+      ? null
+      : this.edgeWalk.move(item, { row: this.row, col: this.col }, key, direction);
+    if (at === null) {
       this.notifyRotorBounds();
       return false;
     }
-
-    // Anchored on the item the walk started from: a step lands on another
-    // item with edges of its own, and deriving the list from the cursor would
-    // enumerate a different item's edges on every press.
-    const walk = this.edgeWalk;
-    const continuing = walk !== null
-      && walk.along === along
-      && walk.at.row === this.row
-      && walk.at.col === this.col;
-    const from = continuing && walk !== null ? walk.from : item;
-    const neighbours = from[along];
-    const index = continuing && walk !== null
-      ? walk.index + (direction === 'right' ? 1 : -1)
-      : (direction === 'right' ? 0 : neighbours.length - 1);
-
-    const target = neighbours[index];
-    if (target === undefined) {
-      this.notifyRotorBounds();
-      return false;
-    }
-
-    const at = { row: target.depth, col: target.index };
-    this.edgeWalk = { from, along, index, at };
     this.movable.moveToIndex(at.row, at.col);
     this.notifyStateUpdate();
     return true;
+  }
+
+  /**
+   * Ends any edge walk when the rotor leaves the two edge units. Changing from
+   * one to the other keeps it, so a reader who follows an output and then
+   * looks at that node's other inputs can still go back.
+   *
+   * @param key - The active unit's key, or null
+   */
+  public override setRotorFilterUnit(key: string | null): void {
+    if (key !== OUT_ROTOR_KEY && key !== IN_ROTOR_KEY) {
+      this.edgeWalk.end();
+    }
   }
 
   /**
@@ -1346,7 +1354,7 @@ export class DirectedGraphTrace extends AbstractTrace implements PointCloudHighl
    * @returns True when the cursor moved
    */
   public override moveToIndex(row: number, col: number): boolean {
-    this.edgeWalk = null;
+    this.edgeWalk.end();
     return super.moveToIndex(row, col);
   }
 
@@ -1365,7 +1373,7 @@ export class DirectedGraphTrace extends AbstractTrace implements PointCloudHighl
    * @returns True when the cursor moved
    */
   public override moveOnce(direction: MovableDirection): boolean {
-    this.edgeWalk = null;
+    this.edgeWalk.end();
     return super.moveOnce(direction);
   }
 
@@ -1377,7 +1385,7 @@ export class DirectedGraphTrace extends AbstractTrace implements PointCloudHighl
    * @returns True when the cursor moved
    */
   public override moveToExtreme(direction: MovableDirection): boolean {
-    this.edgeWalk = null;
+    this.edgeWalk.end();
     return super.moveToExtreme(direction);
   }
 

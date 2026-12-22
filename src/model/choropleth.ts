@@ -1,6 +1,6 @@
 import type { ExtremaTarget } from '@type/extrema';
 import type { ChoroplethPoint, MaidrLayer } from '@type/grammar';
-import type { MovableDirection } from '@type/movable';
+import type { Coordinate, MovableDirection } from '@type/movable';
 import type {
   ChartObject,
   ChartObjectList,
@@ -8,7 +8,7 @@ import type {
   ObjectMeasure,
   ObjectSortOption,
 } from '@type/objectList';
-import type { AudioState, BrailleState, DescriptionState, TextState } from '@type/state';
+import type { AudioState, BrailleState, DescriptionState, TextAside, TextState } from '@type/state';
 import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
 import { defaultFormat } from '@util/format';
 import { t } from '@util/i18n';
@@ -27,6 +27,7 @@ import { AbstractTrace } from './abstract';
 import { missingText } from './bar';
 import { extremumAt } from './extremaTarget';
 import { MovableGrid } from './movable';
+import { NeighbourWalk } from './neighbourWalk';
 
 /** The rotor unit's key, which the trace recognises a move request by. */
 const NEIGHBOUR_ROTOR_KEY = 'neighbours';
@@ -44,6 +45,7 @@ function neighbourRotorUnit(): RotorFilterUnit {
     key: NEIGHBOUR_ROTOR_KEY,
     label: t('model.rotorUnitNeighbours'),
     noun: t('model.rotorNounBorderingRegions'),
+    vertical: { up: t('model.walkNoWayBack'), down: t('model.walkNoFurther') },
   };
 }
 
@@ -131,24 +133,20 @@ export class ChoroplethTrace extends AbstractTrace {
   private readonly placeOf: Map<string, { row: number; col: number }>;
 
   /**
-   * The border walk in progress: whose borders, how far along, and where the
-   * last step put the cursor.
+   * The border walk in progress. An arrow, a jump to the end of a band and a
+   * jump to a region end it -- see {@link ChoroplethTrace.moveOnce}.
    *
-   * The mode needs an anchor because a region is never its own neighbour.
-   * Deriving the candidate list from wherever the cursor currently sits --
-   * which is what the other rotors can do, because they search a fixed axis
-   * relative to the cursor's own index on it -- rebuilds a different list on
-   * every press and can never locate the cursor within it. That walked to one
-   * neighbour and then straight back, forever, reaching two of Nevada's four
-   * borders and never the others.
-   *
-   * `at` is how the walk notices it has been abandoned: if the cursor is no
-   * longer where the last step left it, the reader has moved some other way
-   * and the walk re-anchors on wherever they now are. An arrow, a jump to the
-   * end of a band and a jump to a region end it outright -- see
-   * {@link ChoroplethTrace.moveOnce}.
+   * Ordered as the grid is, so walking the borders of a region runs south to
+   * north and west to east rather than in whatever order the producer happened
+   * to list them in.
    */
-  private borderWalk: { from: string; index: number; at: { row: number; col: number } } | null = null;
+  private readonly borderWalk = new NeighbourWalk<Region>({
+    neighbours: region => this.neighboursOf(region)
+      .map(neighbour => ({ neighbour, at: this.cellOf(neighbour) }))
+      .sort((a, b) => (a.at.row - b.at.row) || (a.at.col - b.at.col))
+      .map(({ neighbour }) => neighbour),
+    place: region => this.cellOf(region),
+  });
 
   private readonly regionValues: number[][];
   private readonly min: number;
@@ -333,6 +331,20 @@ export class ChoroplethTrace extends AbstractTrace {
       crossAxis: 'y',
     };
 
+    const asides: TextAside[] = [];
+    const walk = this.borderWalk.at(this.row, this.col);
+    if (walk !== null) {
+      // Whose border was crossed, and how many it has: what a reader going
+      // round a region otherwise has to keep count of.
+      const label = t('model.asideBorder');
+      const value = t('model.walkPositionFrom', {
+        index: walk.index + 1,
+        total: walk.total,
+        name: walk.from.name,
+      });
+      asides.push({ label, value, terse: `${label} ${value}` });
+    }
+
     const neighbours = this.neighboursOf(region);
     if (neighbours.length > 0) {
       // How the region sits against the ones around it, which is the gradient
@@ -351,7 +363,10 @@ export class ChoroplethTrace extends AbstractTrace {
       } else {
         summary = t('model.choroplethSomeHigher', { count: neighbours.length, higher });
       }
-      state.asides = [{ label: t('model.asideNeighbours'), value: summary }];
+      asides.push({ label: t('model.asideNeighbours'), value: summary });
+    }
+    if (asides.length > 0) {
+      state.asides = asides;
     }
 
     return state;
@@ -405,7 +420,7 @@ export class ChoroplethTrace extends AbstractTrace {
    * @returns True when the cursor moved
    */
   public override moveToIndex(row: number, col: number): boolean {
-    this.borderWalk = null;
+    this.borderWalk.end();
     return super.moveToIndex(row, col);
   }
 
@@ -424,7 +439,7 @@ export class ChoroplethTrace extends AbstractTrace {
    * @returns True when the cursor moved
    */
   public override moveOnce(direction: MovableDirection): boolean {
-    this.borderWalk = null;
+    this.borderWalk.end();
     return super.moveOnce(direction);
   }
 
@@ -436,7 +451,7 @@ export class ChoroplethTrace extends AbstractTrace {
    * @returns True when the cursor moved
    */
   public override moveToExtreme(direction: MovableDirection): boolean {
-    this.borderWalk = null;
+    this.borderWalk.end();
     return super.moveToExtreme(direction);
   }
 
@@ -550,74 +565,54 @@ export class ChoroplethTrace extends AbstractTrace {
 
   public override moveToRotorFilter(
     key: string,
-    direction: 'left' | 'right',
+    direction: 'left' | 'right' | 'up' | 'down',
   ): boolean {
     if (key !== NEIGHBOUR_ROTOR_KEY) {
       return super.moveToRotorFilter(key, direction);
     }
 
-    if (this.isInitialEntry) {
+    // Up on a walk not yet begun has nowhere to go, so it does not enter the
+    // chart either.
+    if (this.isInitialEntry && direction !== 'up') {
       this.movable.handleInitialEntry();
     }
 
     const region = this.current;
-    if (region === null) {
+    const at = region === null
+      ? null
+      : this.borderWalk.move(region, { row: this.row, col: this.col }, key, direction);
+    if (at === null) {
       this.notifyRotorBounds();
       return false;
     }
-
-    // Continue the walk only if the cursor is still where the walk left it.
-    const continuing = this.borderWalk !== null
-      && this.borderWalk.at.row === this.row
-      && this.borderWalk.at.col === this.col;
-    // A fresh walk anchors on the region under the cursor itself rather than
-    // on whatever its name resolves to. The two differ only where two regions
-    // share a name, and there the lookup would answer with the *first* of
-    // them -- so starting a walk on the second would enumerate the first
-    // one's borders. The name is still what a continuing walk is keyed by,
-    // since that is what survives the cursor moving.
-    let from: Region | null = region;
-    let index = -1;
-    if (continuing && this.borderWalk !== null) {
-      const anchor = this.placeOf.get(this.borderWalk.from);
-      from = anchor === undefined
-        ? null
-        : this.regions[anchor.row]?.[anchor.col] ?? null;
-      index = this.borderWalk.index;
-    }
-    if (from === null) {
-      this.notifyRotorBounds();
-      return false;
-    }
-
-    // Ordered as the grid is, so walking the borders of a region runs south
-    // to north and west to east rather than in whatever order the producer
-    // happened to list them in.
-    const around = this.neighboursOf(from)
-      .map(one => this.placeOf.get(one.name))
-      .filter((at): at is { row: number; col: number } => at !== undefined)
-      .sort((a, b) => (a.row - b.row) || (a.col - b.col));
-
-    // A fresh walk has no position to step from, so it is seeded at whichever
-    // end the reader is entering from. A single "before the first element"
-    // sentinel only reads correctly rightwards: stepping back from it lands
-    // at -2, which is not a position, and the mode reports no borders on a
-    // region that plainly has several.
-    const step = continuing
-      ? index + (direction === 'right' ? 1 : -1)
-      : (direction === 'right' ? 0 : around.length - 1);
-    const next = around[step];
-    if (next === undefined) {
-      // Stops at the ends rather than cycling, as every other rotor in the
-      // model layer does.
-      this.notifyRotorBounds();
-      return false;
-    }
-
-    this.borderWalk = { from: from.name, index: step, at: next };
-    this.movable.moveToIndex(next.row, next.col);
+    this.movable.moveToIndex(at.row, at.col);
     this.notifyStateUpdate();
     return true;
+  }
+
+  /**
+   * Ends any border walk when the rotor leaves the Neighbours unit.
+   *
+   * @param key - The active unit's key, or null
+   */
+  public override setRotorFilterUnit(key: string | null): void {
+    if (key !== NEIGHBOUR_ROTOR_KEY) {
+      this.borderWalk.end();
+    }
+  }
+
+  /**
+   * Where a region sits on the grid.
+   *
+   * By the region itself and not its name, which two regions can share: a
+   * reader who set out from the second has to come back to the second.
+   *
+   * @param region - The region
+   * @returns Its band, and its place in it
+   */
+  private cellOf(region: Region): Coordinate {
+    const row = this.regions.findIndex(band => band.includes(region));
+    return { row, col: this.regions[row].indexOf(region) };
   }
 
   public get description(): DescriptionState {
