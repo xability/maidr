@@ -34,7 +34,6 @@ import type {
   GanttPoint,
   GaugeBand,
   GaugePoint,
-  HeatmapData,
   LinePoint,
   Maidr,
   MaidrLayer,
@@ -62,6 +61,7 @@ import type { DeclarationContext } from '../shared/traceDeclaration';
 import type { ChartJsChart, ChartJsDataset, ChartJsDataValue, ChartJsGeoValue, ChartJsGraphValue, ChartJsParsedValue, ChartJsPointValue, ChartJsRangeBound, ChartJsSankeyValue, ChartJsTreemapValue, MaidrPluginOptions } from './types';
 import { Orientation, TraceType } from '../../type/grammar';
 import { legendText, MAX_SCATTER_VIEWS } from '../../util/scatterGroup';
+import { withHeatmapClusters } from '../shared/heatmapClusters';
 import { readTimesOfDay } from '../shared/timeOfDay';
 import { resolveFieldRef, validateDeclaration, warnUnresolvedRef } from '../shared/traceDeclaration';
 import { isJoinedSets } from '../shared/venn';
@@ -722,6 +722,7 @@ const DECLARED_TYPE_CONSTRUCTS: Partial<Record<TraceType, readonly string[]>> = 
   [TraceType.SCATTER]: ['scatter', 'bubble'],
   [TraceType.VOLCANO]: ['scatter', 'bubble'],
   [TraceType.MANHATTAN]: ['scatter', 'bubble'],
+  [TraceType.HEATMAP]: ['matrix'],
 };
 
 /**
@@ -940,7 +941,7 @@ function extractLayers(
     case 'ohlc':
       return extractCandlestickLayers(chart, pluginOptions);
     case 'matrix':
-      return extractHeatmapLayers(chart, pluginOptions);
+      return extractHeatmapLayers(chart, declarations, pluginOptions);
     case 'treemap':
       return extractTreemapLayers(chart, pluginOptions);
     case 'sankey':
@@ -4866,8 +4867,20 @@ export function drawnGeoRows(chart: ChartJsChart, datasetIndex: number): DrawnGe
   return drawn;
 }
 
+/**
+ * Extracts a matrix chart as one heatmap layer.
+ *
+ * Every dataset's cells go into the one grid, so the grid has one declaration:
+ * the first dataset's that carries one. A later one is reported.
+ *
+ * @param chart - The matrix chart
+ * @param declarations - Every dataset's validated block, in chart order
+ * @param pluginOptions - Optional per-chart plugin options
+ * @returns The heatmap layer
+ */
 function extractHeatmapLayers(
   chart: ChartJsChart,
+  declarations: DatasetDeclarations,
   pluginOptions?: MaidrPluginOptions,
 ): MaidrLayer[] {
   const xLabels: string[] = [];
@@ -4910,13 +4923,23 @@ function extractHeatmapLayers(
     finalX.map(x => valueMap.get(`${x}\0${y}`) ?? 0),
   );
 
-  const heatmapData: HeatmapData = { x: finalX, y: finalY, points };
+  const blocks = declarations.filter(one => one?.type === TraceType.HEATMAP);
+  if (blocks.length > 1) {
+    warn(
+      'several datasets of this matrix chart declare "heat"; its datasets are read as one '
+      + 'heatmap, so only the first declaration is used.',
+    );
+  }
+  const declared = blocks[0];
+  const heatmapData = withHeatmapClusters({ x: finalX, y: finalY, points }, declared);
   const valueLabel = heatmapValueLabel(chart, pluginOptions);
 
   return [
     {
       id: '0',
       type: TraceType.HEATMAP,
+      ...(declared?.title !== undefined ? { title: declared.title } : {}),
+      ...(declared?.name !== undefined ? { name: declared.name } : {}),
       axes: {
         x: { label: getAxisLabel(chart, 'x', pluginOptions) },
         y: { label: getAxisLabel(chart, 'y', pluginOptions) },

@@ -32,6 +32,7 @@ import type {
   ChoroplethDeclaration,
   ErrorBarDeclaration,
   ForestDeclaration,
+  HeatDeclaration,
   MaidrTraceDeclaration,
   ManhattanDeclaration,
   PercentileBandDeclaration,
@@ -293,6 +294,21 @@ function readDeclaration(series: AmXYSeries): MaidrTraceDeclaration | null {
   });
   validated.set(slot, declaration);
   return declaration;
+}
+
+/**
+ * The `heat` declaration on a series the adapter reads as a heatmap.
+ *
+ * A heatmap is told from its two category axes, so the declaration changes
+ * neither its layer nor its highlight; it only adds the clusters, and stays
+ * out of {@link planDeclarations}' plan.
+ *
+ * @param series - The heatmap series.
+ * @returns The declaration, or `null` when it carries none.
+ */
+export function heatDeclarationOf(series: AmXYSeries): HeatDeclaration | null {
+  const declaration = readDeclaration(series);
+  return declaration?.type === TraceType.HEATMAP ? declaration : null;
 }
 
 /** Whether a validated declaration is one an amCharts series can back. */
@@ -747,6 +763,19 @@ export function planDeclarations(chart: AmChart): AmDeclarationPlan {
   for (const series of seriesList) {
     const declaration = readDeclaration(series);
     if (declaration === null) {
+      continue;
+    }
+    if (declaration.type === TraceType.HEATMAP) {
+      // Read where the undeclared heatmap is; see `heatDeclarationOf`.
+      if (classifySeriesKind(series) !== 'heatmap') {
+        warnOnce(
+          declaration,
+          'unbacked',
+          `maidr declaration on ${describeSeries(series)} declares "${declaration.type}", `
+          + `but it is not a column series on two category axes; reading it as the `
+          + `undeclared chart.`,
+        );
+      }
       continue;
     }
     if (!isDeclarable(declaration)) {

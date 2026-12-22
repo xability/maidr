@@ -280,7 +280,7 @@ Two rules decide how a field is written. **A fact that differs per point names a
 
 The block is checked when it is read and never throws. A `type` that names no trace type, a key the declared type does not accept, and a value of the wrong kind are each warned about on the console with the series named, and the reading degrades to the undeclared chart rather than to a confident wrong one. Companion series are named by `id`, never by index — an index into a series list goes stale the moment a series is filtered or reordered.
 
-This adapter reads a co-located block for `survival`, `pr_curve`, `forest` and `choropleth`. A block naming any other trace type is warned about by name and the series is read as the undeclared chart it is drawn as — so declaring `volcano` or `manhattan` on a series does nothing but log. `significancePlot` remains the way to declare those two here, and it is chart-level: it names the scatters through `seriesIndices`, not through a block on any one of them.
+This adapter reads a co-located block for `survival`, `pr_curve`, `percentile_band`, `forest`, `choropleth` and `heat` (see [Clustered heatmap](#clustered-heatmap)). A block naming any other trace type is warned about by name and the series is read as the undeclared chart it is drawn as — so declaring `volcano` or `manhattan` on a series does nothing but log. `significancePlot` remains the way to declare those two here, and it is chart-level: it names the scatters through `seriesIndices`, not through a block on any one of them.
 
 ## Multi-Panel Charts
 
@@ -480,6 +480,26 @@ const chart = Highcharts.chart('heatmap-chart', {
   }],
 });
 ```
+
+### Clustered heatmap
+
+Highcharts draws a clustered heatmap as a plain grid whose rows and columns are already in order, so the clusters are declared on the series:
+
+```js
+series: [{
+  name: 'Expression',
+  custom: { maidr: {
+    type: 'heat',
+    xClusters: { s1: 'Control', s2: 'Control', s3: 'Treated' },
+    yClusters: { BRCA1: 'DNA repair', TP53: 'DNA repair', MYC: 'Growth' },
+  } },
+  data: [/* … */],
+}]
+```
+
+An object goes from label to cluster name; a list gives one name per label in the order they are drawn, columns left to right and rows top to bottom, with `null` for none. On an inverted chart `xClusters` are those of the columns as drawn, which are the y axis' categories. MAIDR then names the clusters with each cell and adds **Clusters** to the rotor, which jumps from one to the next. The block also takes `title` and `name`.
+
+An axis nested by the [grouped-categories plugin](https://www.npmjs.com/package/highcharts-grouped-categories), `categories: [{ name: 'Control', categories: ['s1', 's2'] }, …]`, needs no declaration: its groups are read as the clusters and its inner categories as the labels. A declared `xClusters` or `yClusters` is used in place of the groups.
 
 ### Histogram
 

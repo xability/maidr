@@ -240,6 +240,22 @@ datasets: [
 
 The dataset it fills to is the band's other edge, and which edge is the high one is read from the values; a pair that crosses is no band. The levels are fractions, each `lower` below 0.5 and each `upper` above it, and the bands must nest — a band in percentages or bands that cross are refused and the chart reads as the undeclared one. A band naming no dataset, one that fills to the axis or a constant rather than another dataset, or one whose datasets another band already reads, is reported and left out, and the layer keeps the rest. Every edge is matched to the median by position on a category axis and by `x` for `{x, y}` data, and an edge that draws nothing at one of the median's positions is a gap there. The layer takes only the datasets it names; every other dataset — the history a forecast's fan continues, say — keeps its own reading. The highlight outlines the quantile the reader is on as the point its own dataset draws there.
 
+**Clustered heatmap** (`type: 'heat'`) names the clusters the rows and columns of a `'matrix'` dataset are grouped into. The matrix plugin draws only the grid, so nothing in the chart says where one cluster ends:
+
+```js
+datasets: [{
+  label: 'Expression',
+  data, // { x: 's1', y: 'BRCA1', v: 2.4 }, …
+  maidr: {
+    type: 'heat',
+    xClusters: { s1: 'Control', s2: 'Control', s3: 'Treated' },
+    yClusters: { BRCA1: 'DNA repair', TP53: 'DNA repair', MYC: 'Growth' },
+  },
+}]
+```
+
+An object goes from label to cluster name; a list gives one name per label in the order they are drawn, columns left to right and rows top to bottom, with `null` for none. MAIDR then names the clusters with each cell and adds **Clusters** to the rotor, which jumps from one to the next. The block also takes `title` and `name`. The datasets of a matrix chart are read as one heatmap, so one block, on any of them, covers it.
+
 A block whose type this adapter has no construct for (a `hexbin` on a scatter, a `volcano` on a bar chart) is reported and ignored. `type: 'survival'` on a `'line'` dataset reaches exactly the same reading `plugins.maidr.traceType: 'survival'` does, and `type: 'pr_curve'` the same as `plugins.maidr.traceType: 'pr_curve'`.
 
 The readings that take the whole chart at once — a survival curve, a precision-recall figure, a dumbbell, a waterfall, a gantt, a gauge — are one figure, so they take one answer. Several datasets may carry a block (a survival curve's arms each say what they are), but where two name *different* types the first in chart order wins and MAIDR names every type it found, the same way it does when a block and `plugins.maidr.traceType` disagree. Volcano, Manhattan and scatter are read per dataset instead, so each block there is honoured on its own dataset.

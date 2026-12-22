@@ -12,6 +12,7 @@
  */
 
 import type { Maidr } from '../../type/grammar';
+import type { HeatmapClusterOptions } from '../shared/heatmapClusters';
 import type { PercentileBandOption } from '../shared/percentileBandOption';
 
 /**
@@ -145,6 +146,11 @@ export interface ApexAxisOption {
   labels?: {
     /** Whether datetime labels are shown in UTC (ApexCharts' default). */
     datetimeUTC?: boolean;
+  };
+  /** The groups drawn under the labels of a category x axis, left to right. */
+  group?: {
+    /** Each group's label, and how many categories it spans. */
+    groups?: { title: string; cols: number }[];
   };
 }
 
@@ -280,7 +286,7 @@ export interface ApexChartsInstance {
  *
  * Each overrides what the chart's own configuration says.
  */
-export interface ApexChartsAdapterOptions {
+export interface ApexChartsAdapterOptions extends HeatmapClusterOptions {
   /** The MAIDR figure id. Defaults to `maidr-apexcharts-<chartID>`. */
   id?: string;
   /** The chart title. Defaults to `title.text`. */

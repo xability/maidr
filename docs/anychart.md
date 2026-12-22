@@ -330,6 +330,19 @@ Each `chart.bar(...)` call adds one series. The adapter walks every series via `
 </script>
 ```
 
+### Clustered heatmap
+
+Name the cluster of each column and row in the binder's options:
+
+```js
+bindAnyChart(chart, {
+  xClusters: { s1: 'Control', s2: 'Control', s3: 'Treated' },
+  yClusters: { BRCA1: 'DNA repair', TP53: 'DNA repair', MYC: 'Growth' },
+});
+```
+
+An object goes from label to cluster name; a list gives one name per label in the order they are drawn, columns left to right and rows top to bottom, with `null` for none. MAIDR then names the clusters with each cell and adds **Clusters** to the rotor, which jumps from one to the next. `bindAnyCharts` takes the same two options and applies them to every heat map of the figure.
+
 ### Candlestick
 
 ```html
@@ -390,6 +403,7 @@ bindAnyChart(chart, {
   title?: string;                                  // defaults to chart.title().text(), when the chart draws it
   axes?: { x?: string; y?: string };               // override axis labels (default: the axis titles the chart draws)
   selectors?: Array<string | string[] | undefined>; // per-series CSS selectors for SVG highlighting
+  xClusters?, yClusters?                           // a heat map's clusters; see Clustered heatmap
 });
 ```
 

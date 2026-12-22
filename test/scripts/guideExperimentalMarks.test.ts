@@ -81,6 +81,7 @@ const VOCABULARY: Record<string, string[]> = {
   'box plot': ['box'],
   'violin plot': ['violin_kde', 'violin_box'],
   'heatmap': ['heat'],
+  'clustered heatmap': ['heat'],
   'candlestick': ['candlestick'],
   'candlestick chart': ['candlestick'],
   'pie': ['pie'],

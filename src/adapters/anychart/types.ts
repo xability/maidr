@@ -7,6 +7,8 @@
  * library while still providing type safety for the adapter code.
  */
 
+import type { HeatmapClusterOptions } from '@adapters/shared/heatmapClusters';
+
 /** Iterator for traversing data rows in an AnyChart data view. */
 export interface AnyChartIterator {
   advance: () => boolean;
@@ -377,7 +379,7 @@ export interface AnyChartInstance {
 /**
  * Options the consumer can pass when binding an AnyChart chart to MAIDR.
  */
-export interface AnyChartBinderOptions {
+export interface AnyChartBinderOptions extends HeatmapClusterOptions {
   /**
    * Override the chart ID used in the MAIDR schema.
    * Defaults to the chart container element's `id` attribute.
@@ -475,8 +477,9 @@ export interface AnyChartsLayout {
  * figure-level overrides: `title` becomes the whole figure's title, and
  * `axes` (when set) replaces the per-panel axis titles extracted from each
  * chart. Each panel's display name always comes from its own chart title.
+ * `xClusters` and `yClusters` apply to every heat map of the figure.
  */
-export interface AnyChartsBinderOptions {
+export interface AnyChartsBinderOptions extends HeatmapClusterOptions {
   /** Override the figure ID used in the MAIDR schema. */
   id?: string;
 

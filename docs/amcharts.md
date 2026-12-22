@@ -220,8 +220,9 @@ A field you leave out falls back to its canonical name and then to a short list 
 | `"point"` | `label`, `merge` (default `false`) — note the value is `"point"`, not `"scatter"`. With `merge: true` the series become the scatter's categories — see [Scatter categories and sizes](#scatter-categories-and-sizes) |
 | `"alluvial"` | nothing — the block is the whole declaration |
 | `"choropleth"` | `region`, `value`, `lon`, `lat` |
+| `"heat"` | `xClusters`, `yClusters` — see [Clustered heatmap](#clustered-heatmap) |
 
-`"choropleth"` is the one declared type the adapter also detects on its own. A `MapPolygonSeries` bound to a `valueField` needs no block; the block is for a map whose region name, shaded value or centroid pair lives in a column amCharts was never told about — which is also the only way to get the centroids, and so the arrow keys walking north and south, out of a table that spells them `east`/`north` or keeps them beside the value. It is accepted only on a `MapPolygonSeries`; a block on anything else is reported and the chart is read as what it was drawn as.
+`"choropleth"` and `"heat"` are the declared types the adapter also detects on its own; a `"heat"` block only adds the clusters. A `MapPolygonSeries` bound to a `valueField` needs no block; the block is for a map whose region name, shaded value or centroid pair lives in a column amCharts was never told about — which is also the only way to get the centroids, and so the arrow keys walking north and south, out of a table that spells them `east`/`north` or keeps them beside the value. It is accepted only on a `MapPolygonSeries`; a block on anything else is reported and the chart is read as what it was drawn as.
 
 `"alluvial"` takes no fields at all, and that is the point: an alluvial is the same weighted flow a sankey carries, drawn without a left-to-right budget, so the nodes, the links and their weights are already in the drawing and the only thing missing is which of the two readings it stands for. It is accepted only on an `am5flow` series that carries at least one readable link — a block on anything else is reported and the chart is read as what it was drawn as.
 
@@ -412,6 +413,20 @@ var series = chart.series.push(am5xy.ColumnSeries.new(root, {
   categoryXField: "weekday", categoryYField: "hour", valueField: "value",
 }));
 ```
+
+#### Clustered heatmap
+
+amCharts draws only the grid of a clustered heatmap, so its clusters are declared on the series:
+
+```js
+series.set("userData", { maidr: {
+  type: "heat",
+  xClusters: { s1: "Control", s2: "Control", s3: "Treated" },
+  yClusters: { BRCA1: "DNA repair", TP53: "DNA repair", MYC: "Growth" },
+} });
+```
+
+An object goes from label to cluster name; a list gives one name per label in the order they are drawn, columns left to right and rows top to bottom, with `null` for none. MAIDR then names the clusters with each cell and adds **Clusters** to the rotor, which jumps from one to the next. Axis ranges that label a run of categories are not read as clusters, since a range may mark anything.
 
 #### Pie / Doughnut
 
