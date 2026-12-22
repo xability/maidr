@@ -71,6 +71,10 @@ describe('heatmapClusters', () => {
       .toEqual(['A', null, 'B']);
   });
 
+  test('finds a numeric label by its text', () => {
+    expect(heatmapClusters({ 1: 'A', 2.5: 'B' }, [2.5, 1], 'yClusters')).toEqual(['B', 'A']);
+  });
+
   test('takes no name from the object prototype', () => {
     expect(heatmapClusters({ a: 'A' }, ['a', 'constructor'], 'xClusters')).toEqual(['A', null]);
   });
