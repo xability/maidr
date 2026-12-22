@@ -1,7 +1,6 @@
 import type { LanguageSetting } from '@util/i18n';
 import type { Llm, LlmVersion } from './llm';
 import { DEFAULT_OLLAMA_BASE_URL } from './llm';
-import modelCatalog from './modelCatalog.json';
 
 /**
  * Default number of characters rendered per braille row when no user setting
@@ -342,24 +341,27 @@ export const DEFAULT_SETTINGS: Settings = {
   llm: {
     expertiseLevel: 'basic',
     customInstruction: '',
+    // A blank version is the provider's default in the model catalog, resolved
+    // when it is used (`getValidVersion`). So a reader who never picks a model
+    // moves on with the catalog instead of staying on the one saved first.
     models: {
       OPENAI: {
         enabled: false,
         apiKey: '',
         name: 'OpenAI',
-        version: modelCatalog.OPENAI.default,
+        version: '',
       },
       ANTHROPIC_CLAUDE: {
         enabled: false,
         apiKey: '',
         name: 'Anthropic Claude',
-        version: modelCatalog.ANTHROPIC_CLAUDE.default,
+        version: '',
       },
       GOOGLE_GEMINI: {
         enabled: false,
         apiKey: '',
         name: 'Google Gemini',
-        version: modelCatalog.GOOGLE_GEMINI.default,
+        version: '',
       },
       // Ollama runs locally and needs no API key; the apiKey field holds the
       // server base URL instead, so the shared "enabled + non-empty key"
@@ -368,7 +370,7 @@ export const DEFAULT_SETTINGS: Settings = {
         enabled: false,
         apiKey: DEFAULT_OLLAMA_BASE_URL,
         name: 'Ollama',
-        version: modelCatalog.OLLAMA.default,
+        version: '',
       },
     },
   },

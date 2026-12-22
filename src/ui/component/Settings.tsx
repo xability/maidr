@@ -454,8 +454,8 @@ const LlmModelSettingRow: React.FC<LlmModelSettingRowProps> = ({
       validVersion,
     );
     return options.map((version) => {
-      const label = config.labels[version as keyof typeof config.labels] ?? version;
-      const isSelected = modelSettings.version === version;
+      const label = config.labels[version] ?? version;
+      const isSelected = validVersion === version;
       return (
         <MenuItem
           key={version}

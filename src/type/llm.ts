@@ -142,5 +142,6 @@ export interface LlmModelSettings {
   /** API key for cloud providers; server base URL for Ollama. */
   apiKey: string;
   enabled: boolean;
+  /** The model the user picked; blank for the provider's default. */
   version: LlmVersion;
 }
