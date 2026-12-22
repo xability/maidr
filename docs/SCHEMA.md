@@ -1247,6 +1247,30 @@ individual layers can set `scatterGroups.views` to `false` on all of them.
 Place those layers together, combined first, with the same label and ordered
 levels. Each authored layer has its own selectors and data indices.
 
+#### Declared clusters
+
+A scatter plot's rotor offers its clusters. MAIDR finds them from where the
+points lie unless the chart says which cluster each point is in, and then it
+reads the chart's, by name, however much they overlap. A chart says so in any
+of these ways, the first that applies being used:
+
+- `cluster` on the points, a name or a number. Use it when the legend shows
+  something else, such as the species; the reader then also hears which groups
+  each cluster holds.
+- A category (`zGroup`, or a string `z`) whose legend title is called cluster,
+  such as `cluster`, `cluster_id`, `k-means cluster` or `factor(km$cluster)`,
+  or whose values all are, such as `Cluster 1`.
+- A numeric `z` of up to 50 whole numbers under an `axes.z.label` called
+  cluster.
+
+```json
+{ "x": 1, "y": 16, "zGroup": "setosa", "cluster": "A" }
+```
+
+A point with no `cluster`, or whose cluster is `-1`, `"Noise"`, `"Outlier"` or
+`"Unassigned"`, is in none. At least two clusters are needed. A title that
+measures clusters, such as `cluster size`, declares none.
+
 ### Volcano and Manhattan plots (`volcano`, `manhattan`) [experimental]
 
 Scatter plots read through a significance threshold. A volcano puts effect

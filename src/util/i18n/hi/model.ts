@@ -353,6 +353,7 @@ export const model = {
   'model.clusterUpperRight': 'ऊपर दाएँ',
   'model.clusterMostly': 'ज़्यादातर {category} ({total} में से {count})',
   'model.statScatterClusters': 'क्लस्टर',
+  'model.clusterNamed': 'क्लस्टर {name}',
   'model.clusterItem': '{index} {where}, {count} बिंदु',
   'model.statOutsideClusters': 'किसी क्लस्टर में नहीं आने वाले बिंदु',
   'model.noExtremaClusters': 'क्लस्टर नेविगेशन बिंदुओं के बीच नहीं, क्लस्टर के बीच चलता है',

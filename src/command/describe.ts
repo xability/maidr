@@ -10,6 +10,7 @@ import type { Command } from './command';
 import { focusedSubplotTitle } from '@model/plot';
 import { Scope } from '@type/event';
 import { TraceType } from '@type/grammar';
+import { clusterPosition } from '@util/declaredClusters';
 import { listSeparator, percentText } from '@util/format';
 import { t } from '@util/i18n';
 
@@ -832,8 +833,7 @@ export class AnnouncePositionCommand extends AnnounceCommand {
     }
 
     if (state.text.cluster) {
-      const { index, total, where } = state.text.cluster;
-      this.answer(`${t('text.clusterPosition', { index, total })}, ${where}`);
+      this.answer(`${clusterPosition(state.text.cluster)}, ${state.text.cluster.where}`);
       return;
     }
 

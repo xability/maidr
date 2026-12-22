@@ -8,6 +8,7 @@ import { focusedSubplotTitle } from '@model/plot';
 import { Emitter } from '@type/event';
 import { isLayerSwitchTraceState } from '@type/state';
 import { Constant } from '@util/constant';
+import { clusterPosition } from '@util/declaredClusters';
 import { defaultFormat, fixedText, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { plotTypeLabel } from '@util/plotTypeLabel';
@@ -1049,7 +1050,7 @@ export class TextService implements Observer<PlotState>, Disposable {
     verbose: boolean,
   ): string {
     const parts = [
-      t('text.clusterPosition', { index: cluster.index, total: cluster.total }),
+      clusterPosition(cluster),
       cluster.where,
       t('text.scatterPointCount', { count: cluster.size }),
       ...(state.asides ?? []).map(aside => (verbose ? TextService.asideClause(aside) : aside.terse ?? aside.value)),

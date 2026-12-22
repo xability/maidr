@@ -359,6 +359,7 @@ export const model = {
   'model.clusterUpperRight': '오른쪽 위',
   'model.clusterMostly': '대부분 {category} ({total}개 중 {count}개)',
   'model.statScatterClusters': '군집',
+  'model.clusterNamed': '군집 {name}',
   'model.clusterItem': '{index} {where}, 점 {count}개',
   'model.statOutsideClusters': '군집에 속하지 않은 점',
   'model.noExtremaClusters': '군집 탐색은 점이 아니라 군집 사이를 이동합니다',

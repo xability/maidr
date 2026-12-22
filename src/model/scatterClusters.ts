@@ -7,6 +7,8 @@ import { gridPosition, gridSpan } from './scatterGrid';
 
 /** One clump of points a sighted reader would see. */
 export interface ScatterCluster {
+  /** What the chart calls it, when it is one the chart declares. */
+  readonly name?: string;
   /** Its points, as indices into the layer's `data`, by x and then y. */
   readonly indices: readonly number[];
   /** The point nearest its middle, which stands for it elsewhere. */
@@ -62,11 +64,13 @@ export function placeOnPlot(point: PlanePoint, axes: PlotAxes): PlanePoint {
  *
  * @param points - The layer's points
  * @param axes - The plot's axes; the clusters are those seen on them
+ * @param declared - The clusters the chart declares, to be taken as they are
  * @returns The clusters, none when the points do not fall into two or more
  */
 export function scatterClusters(
   points: readonly PlanePoint[],
   axes: PlotAxes,
+  declared: ReadonlyMap<string, readonly number[]> | null = null,
 ): ScatterClusters {
   if (!(gridSpan(axes.x) > 0) || !(gridSpan(axes.y) > 0)) {
     return NO_CLUSTERS;
@@ -75,8 +79,14 @@ export function scatterClusters(
   const drawn = [...points.keys()].filter(index =>
     Number.isFinite(places[index].x) && Number.isFinite(places[index].y));
   const placed = drawn.map(index => places[index]);
+  const clumps: { name?: string; members: readonly number[] }[] = declared
+    ? declaredClumps(declared, drawn)
+    : pointClusters(placed).map(members => ({ members }));
+  if (clumps.length < 2) {
+    return NO_CLUSTERS;
+  }
 
-  const found = pointClusters(placed).map((members) => {
+  const found = clumps.map(({ name, members }) => {
     const mean = (axis: 'x' | 'y'): number =>
       members.reduce((sum, member) => sum + placed[member][axis], 0) / members.length;
     const middle = { x: mean('x'), y: mean('y') };
@@ -88,6 +98,7 @@ export function scatterClusters(
     return {
       middle,
       cluster: {
+        ...(name === undefined ? {} : { name }),
         indices,
         center: drawn[members.reduce((best, member) => (fromMiddle(member) < fromMiddle(best) ? member : best))],
         where: WHERE[third(middle.y)][third(middle.x)],
@@ -102,6 +113,20 @@ export function scatterClusters(
     upward: [...found.keys()].sort((a, b) => found[a].middle.y - found[b].middle.y || a - b),
     ofPoint: new Map(found.flatMap(({ cluster }, at) => cluster.indices.map((index): [number, number] => [index, at]))),
   };
+}
+
+/** Declared clusters as positions in `drawn`, without the points not drawn. */
+function declaredClumps(
+  declared: ReadonlyMap<string, readonly number[]>,
+  drawn: readonly number[],
+): { name: string; members: readonly number[] }[] {
+  const position = new Map(drawn.map((index, at) => [index, at]));
+  return [...declared]
+    .map(([name, indices]) => ({
+      name,
+      members: indices.map(index => position.get(index)).filter(at => at !== undefined),
+    }))
+    .filter(({ members }) => members.length > 0);
 }
 
 /** Which third of an axis a place between 0 and 1 is in. */
