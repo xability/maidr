@@ -211,15 +211,19 @@ export function quadrant(context: DiagramContext): DiagramConversion {
     return { x: round(x), y: round(y), label: plain(point.text) };
   });
 
-  const axisLabels = rows(built?.axisLabels).map(one => plain(one.text));
-  // Mermaid lays the labels out left, right, bottom, top -- but omits the
-  // ones the chart did not declare.
-  const axisLabel = (ends: string[], fallback: string): string => {
-    const [from, to] = ends.filter(Boolean);
+  // Mermaid lists the labels left, right, bottom, top and omits the ones the
+  // chart did not declare, so an axis's are told by how they are turned: the
+  // y axis's run up the side.
+  const axisLabels = rows(built?.axisLabels);
+  const axisLabel = (vertical: boolean, fallback: string): string => {
+    const [from, to] = axisLabels
+      .filter(one => ((num(one.rotation) ?? 0) !== 0) === vertical)
+      .map(one => plain(one.text))
+      .filter(Boolean);
     return to === undefined ? from || fallback : context.say('quadrant.axis', { from, to });
   };
-  const xLabel = axisLabel(axisLabels.slice(0, 2), 'x');
-  const yLabel = axisLabel(axisLabels.slice(2, 4), 'y');
+  const xLabel = axisLabel(false, 'x');
+  const yLabel = axisLabel(true, 'y');
   const marks = all(context.svg, 'g.data-point');
   // A step of one half makes the scatter's grid the four quadrants, which is
   // how the chart is read. Without a step there is no grid, and so no braille:

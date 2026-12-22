@@ -106,6 +106,12 @@ describe('findById', () => {
     expect(result).toEqual([null]);
   });
 
+  it('should match the ids of a diagram drawn with no prefix, as Mermaid 11 draws one', () => {
+    const result = pair(['classId-Animal-0', 'classId-Duck-1'], 'm', [['classId-Duck-5', 'Duck'], ['classId-Animal-4', 'Animal']]);
+
+    expect(result).toEqual(['classId-Duck-1', 'classId-Animal-0']);
+  });
+
   it('should skip absent and empty keys', () => {
     const result = pair(['m-A-3'], 'm', [[undefined, '', 'A']]);
 

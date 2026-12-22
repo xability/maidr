@@ -15,7 +15,7 @@ import type { DiagramContext, DiagramConversion } from '../types';
 import type { Say, WordKey } from '../words';
 import { DiagramType } from '@type/grammar';
 import { directedGraphLayer } from '../graph';
-import { all, call, findById, plain, rows, str } from '../read';
+import { all, boxed, call, findById, formatted, plain, rows, str } from '../read';
 import { sayKnown } from '../words';
 
 /** Shapes every box of a diagram has, which are not worth announcing. */
@@ -37,6 +37,8 @@ const PLAIN_SHAPES = new Set([
   'note',
   'stateStart',
   'stateEnd',
+  // A state with more than one line of description, not a shape of its own.
+  'rectWithTitle',
 ]);
 
 /**
@@ -286,6 +288,57 @@ function pairLeftovers(nodes: GraphNode[], leftovers: Element[]): void {
 }
 
 /**
+ * The text of a row's label, read as Mermaid draws it.
+ *
+ * Every box `getData()` describes is drawn as Markdown, except in a flowchart
+ * of Mermaid 12, which draws a label as Markdown only when its author put it
+ * in backticks and says so in `labelType`, and the titles of composite states
+ * and namespaces. State and class rows can carry a `labelType` too, but are
+ * drawn as Markdown whatever it says.
+ *
+ * @param row - A node, group or edge of `getData()`
+ * @param declared - Whether the diagram's `labelType` is to be believed
+ * @returns The plain text, or an empty string
+ */
+function labelOf(row: Row, declared: boolean): string {
+  const shape = str(row.shape);
+  if (row.isGroup === true && (shape === 'roundedWithTitle' || shape === 'namespace')) {
+    return plain(row.label);
+  }
+  const type = str(row.labelType);
+  return declared && type !== undefined && type !== 'markdown' ? boxed(row.label) : formatted(row.label);
+}
+
+/**
+ * Whether an edge is there only to place its boxes: a flowchart's `~~~`,
+ * which Mermaid lays out and does not draw.
+ *
+ * @param row - An edge of `getData()`
+ * @returns True when the reader of the drawing sees no line
+ */
+function invisible(row: Row): boolean {
+  return str(row.thickness) === 'invisible' || str(row.pattern) === 'invisible';
+}
+
+/**
+ * Edges with each one drawn with a head at both ends -- `A <--> B`,
+ * `A o--o B` -- read in both directions, as the one line it is.
+ *
+ * @param edges - The edges as written
+ * @returns The edges to read
+ */
+function bothWays(edges: (GraphEdge & { row: Row })[]): (GraphEdge & { row: Row })[] {
+  const headed = (arrow: unknown): boolean => !['', 'none', 'arrow_open'].includes(str(arrow) ?? '');
+  return edges.flatMap((edge, at) => {
+    if (!headed(edge.row.arrowTypeStart) || !headed(edge.row.arrowTypeEnd) || edge.from === edge.to) {
+      return [edge];
+    }
+    const drawn = `both-${at}`;
+    return [{ ...edge, drawn }, { ...edge, from: edge.to, to: edge.from, drawn }];
+  });
+}
+
+/**
  * Reads `getData()` into nodes, groups and edges.
  *
  * Notes are folded into the node they are attached to, as a `Note`
@@ -294,9 +347,11 @@ function pairLeftovers(nodes: GraphNode[], leftovers: Element[]): void {
  * though it were a step.
  *
  * @param context - The diagram
+ * @param declared - Whether its rows' `labelType` is to be believed, as a
+ * flowchart's is (see {@link labelOf})
  * @returns The parts, before any diagram adds its own details
  */
-function readData(context: DiagramContext): {
+function readData(context: DiagramContext, declared = false): {
   nodes: GraphNode[];
   groups: GraphGroup[];
   edges: (GraphEdge & { row: Row })[];
@@ -316,11 +371,12 @@ function readData(context: DiagramContext): {
   const nodes: GraphNode[] = [];
   const raw = new Map<string, Row>();
   const notes = new Map<string, string>();
+  const noteElements = new Map<string, Element | null>();
   for (const { row, id } of dataNodes) {
     raw.set(id, row);
     if (row.isGroup === true) {
       const parent = str(row.parentId);
-      let label = plain(row.label);
+      let label = labelOf(row, declared);
       if (str(row.shape) === 'divider' && label === '') {
         // A concurrent region of a state has no name of its own.
         const count = (regions.get(parent ?? '') ?? 0) + 1;
@@ -331,13 +387,16 @@ function readData(context: DiagramContext): {
       continue;
     }
     if (str(row.shape) === 'note' || /^note\d*$/i.test(id)) {
-      notes.set(id, plain(row.label));
+      notes.set(id, labelOf(row, declared));
+      // Claimed even when it is folded into its node, or it would be left
+      // over and put the pairing of the boxes no id finds out of step.
+      noteElements.set(id, findById(candidates, context.svgId, [str(row.domId), id], used));
       continue;
     }
     const shape = shapeName(str(row.shape), context.say);
     nodes.push({
       id,
-      label: plain(row.label),
+      label: labelOf(row, declared),
       parent: str(row.parentId),
       attributes: shape ? { [context.say('attribute.shape')]: shape } : {},
       element: findById(candidates, context.svgId, [str(row.domId), id], used),
@@ -348,6 +407,9 @@ function readData(context: DiagramContext): {
 
   const edges: (GraphEdge & { row: Row })[] = [];
   for (const row of rows(data?.edges)) {
+    if (invisible(row)) {
+      continue;
+    }
     const from = str(row.start) ?? '';
     const to = str(row.end) ?? '';
     const noteEnd = notes.has(from) ? from : notes.has(to) ? to : undefined;
@@ -360,7 +422,7 @@ function readData(context: DiagramContext): {
       }
       continue;
     }
-    edges.push({ from, to, label: plain(row.label), row });
+    edges.push({ from, to, label: labelOf(row, declared), row });
   }
   // A note attached to nothing is still something the diagram says.
   for (const [id, text] of notes) {
@@ -369,7 +431,7 @@ function readData(context: DiagramContext): {
         id,
         label: text,
         attributes: { [context.say('attribute.kind')]: context.say('kind.note') },
-        element: findById(candidates, context.svgId, [id], used),
+        element: noteElements.get(id),
       });
     }
   }
@@ -435,8 +497,8 @@ function joinLabel(...parts: (string | undefined)[]): string | undefined {
  * @returns The conversion
  */
 function plainGraph(context: DiagramContext, nodeLabel: WordKey, diagram: DiagramType): DiagramConversion {
-  const { nodes, groups, edges } = readData(context);
-  const layer = directedGraphLayer(context, { nodes, groups, edges, nodeLabel: context.say(nodeLabel), diagram });
+  const { nodes, groups, edges } = readData(context, true);
+  const layer = directedGraphLayer(context, { nodes, groups, edges: bothWays(edges), nodeLabel: context.say(nodeLabel), diagram });
   return { layers: layer ? [layer] : [] };
 }
 
@@ -485,7 +547,7 @@ const AGENT_FLOW_KINDS: Record<string, WordKey> = {
  * @returns The conversion
  */
 export function agentflow(context: DiagramContext): DiagramConversion {
-  const { nodes, groups, edges } = readData(context);
+  const { nodes, groups, edges } = readData(context, true);
   const model = call(context.db, 'getSemanticModel') as Row | undefined;
   const kinds = new Map<string, string>();
   for (const vertex of rows(model?.vertices)) {
@@ -512,7 +574,7 @@ export function agentflow(context: DiagramContext): DiagramConversion {
   const layer = directedGraphLayer(context, {
     nodes,
     groups,
-    edges,
+    edges: bothWays(edges),
     nodeLabel: context.say('node.step'),
     diagram: DiagramType.AGENT_FLOW,
   });
@@ -521,7 +583,9 @@ export function agentflow(context: DiagramContext): DiagramConversion {
 
 /**
  * State diagrams: states joined by transitions labelled with their events,
- * composite states as groups, and the start and end pseudo-states named.
+ * composite states as groups, and the start and end pseudo-states named. A
+ * state described in several lines is named by the first, which Mermaid draws
+ * as its title, and has the rest as its description.
  *
  * @param context - The diagram
  * @returns The conversion
@@ -537,6 +601,11 @@ export function state(context: DiagramContext): DiagramConversion {
     }
     if (!node.label) {
       node.label = node.id;
+    }
+    const lines = raw.get(node.id)?.description;
+    const description = shape === 'rectWithTitle' && Array.isArray(lines) ? lines.map(formatted).filter(Boolean).join(', ') : '';
+    if (description) {
+      node.attributes = { [context.say('attribute.description')]: description, ...node.attributes };
     }
   }
   const layer = directedGraphLayer(context, { nodes, groups, edges, nodeLabel: context.say('node.state'), diagram: DiagramType.STATE });
@@ -559,7 +628,7 @@ const VISIBILITY: Record<string, string> = {
  */
 function memberText(member: Row): string {
   const visibility = VISIBILITY[str(member.visibility) ?? ''];
-  let text = plain(member.text);
+  let text = formatted(member.text);
   if (visibility && /^[+\-#~]/.test(text)) {
     text = `${visibility} ${text.slice(1).trim()}`;
   }
@@ -598,7 +667,7 @@ export function classDiagram(context: DiagramContext): DiagramConversion {
     if (node === undefined) {
       continue;
     }
-    const annotations = (Array.isArray(one.annotations) ? one.annotations : []).map(plain).filter(Boolean);
+    const annotations = (Array.isArray(one.annotations) ? one.annotations : []).map(formatted).filter(Boolean);
     const attributes = rows(one.members).map(memberText).filter(Boolean);
     const methods = rows(one.methods).map(memberText).filter(Boolean);
     node.attributes = {
@@ -690,13 +759,13 @@ export function entityRelationship(context: DiagramContext): DiagramConversion {
     if (node === undefined) {
       continue;
     }
-    const alias = plain(entity.alias);
+    const alias = formatted(entity.alias);
     if (alias) {
       node.label = alias;
     }
     const attributes = rows(entity.attributes).map((attribute) => {
       const keys = Array.isArray(attribute.keys) ? attribute.keys.map(String).join(' ') : '';
-      return [plain(attribute.type), plain(attribute.name), keys, plain(attribute.comment)]
+      return [formatted(attribute.type), formatted(attribute.name), keys, formatted(attribute.comment)]
         .filter(Boolean)
         .join(' ');
     }).filter(Boolean);
@@ -781,17 +850,17 @@ export function requirement(context: DiagramContext): DiagramConversion {
     }
     const element = elements.has(node.id);
     anyElement ||= element;
-    node.label = plain(row.name) || node.label;
+    node.label = formatted(row.name) || node.label;
     // A requirement's type is its kind; an element's is a type of its own.
     const say = context.say;
     const fields: [WordKey, string][] = [
       ['attribute.kind', element ? say('kind.element') : sayKnown(plain(row.type), REQUIREMENT_TYPES, say)],
-      ['attribute.type', element ? plain(row.type) : ''],
-      ['attribute.id', plain(row.requirementId)],
-      ['attribute.text', plain(row.text)],
+      ['attribute.type', element ? formatted(row.type) : ''],
+      ['attribute.id', formatted(row.requirementId)],
+      ['attribute.text', formatted(row.text)],
       ['attribute.risk', sayKnown(plain(row.risk), RISKS, say)],
       ['attribute.verification', sayKnown(plain(row.verifyMethod), VERIFICATIONS, say)],
-      ['attribute.document', plain(row.docRef)],
+      ['attribute.document', formatted(row.docRef)],
     ];
     node.attributes = {
       ...node.attributes,

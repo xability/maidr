@@ -15,7 +15,11 @@ import { expect, test } from '@playwright/test';
  * (`node scripts/build.js core locales mermaid graphviz`).
  */
 
-const mermaidDist = path.resolve('node_modules/mermaid/dist');
+/**
+ * The Mermaid Quarto 1.10 and 1.11 bundle, which is not the one the examples
+ * run: Mermaid 11 names and draws its boxes differently.
+ */
+const mermaidDist = path.resolve('node_modules/mermaid-11/dist');
 
 /** Quarto's own `mermaid-init.js`, vendored unchanged and kept as data. */
 const quartoInit = path.resolve('e2e_tests/fixtures/quarto/libs/quarto-diagram/mermaid-init.js.txt');
@@ -69,16 +73,20 @@ function fileFor(pathname: string): string | null {
  * Opens the page and waits for every diagram to be bound.
  *
  * @param page - The page
+ * @param cell - A diagram to put in place of the page's pie, if any
  */
-async function openQuartoPage(page: Page): Promise<void> {
+async function openQuartoPage(page: Page, cell?: string): Promise<void> {
   await page.route(`${ORIGIN}/**`, async (route) => {
     const file = fileFor(decodeURIComponent(new URL(route.request().url()).pathname));
     if (file === null || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
       await route.fulfill({ status: 404, body: '' });
       return;
     }
+    const swapped = cell !== undefined && file.endsWith('diagrams.html');
     await route.fulfill({
-      body: fs.readFileSync(file),
+      body: swapped
+        ? fs.readFileSync(file, 'utf8').replace(/pie title Pets[^<]*/, () => cell.replace(/&/g, '&amp;').replace(/</g, '&lt;'))
+        : fs.readFileSync(file),
       contentType: CONTENT_TYPES[path.extname(file)] ?? 'application/octet-stream',
     });
   });
@@ -155,4 +163,44 @@ test.describe('Quarto diagrams', () => {
     await expect.poll(async () => (await page.locator(BRAILLE).first().inputValue()).trim())
       .toMatch(/^[\p{Script=Braille}\n]+$/u);
   });
+});
+
+/**
+ * Diagrams whose boxes Mermaid 11 identifies differently from Mermaid 12, by
+ * ids with no diagram prefix or by none, and what the first is read as.
+ */
+const QUARTO_CELLS = [
+  {
+    name: 'a class diagram with a note',
+    cell: 'classDiagram\n  class Animal\n  class Duck\n  Animal <|-- Duck\n  note for Duck "can swim"',
+    boxes: 2,
+    first: 'Animal',
+  },
+  {
+    name: 'a state diagram with a note and concurrent regions',
+    cell: 'stateDiagram-v2\n  Idle --> Busy\n  note right of Idle : waiting\n  state Busy {\n    [*] --> a\n    --\n    [*] --> b\n  }',
+    boxes: 5,
+    first: 'Idle',
+  },
+  {
+    name: 'a C4 diagram',
+    cell: 'C4Context\n  Person(u, "Reader")\n  System(s, "Library")\n  Rel(u, s, "Borrows from")',
+    boxes: 2,
+    first: 'Reader',
+  },
+];
+
+test.describe('Quarto diagrams Mermaid 11 draws its own way', () => {
+  for (const { name, cell, boxes, first } of QUARTO_CELLS) {
+    test(`outlines every box of ${name}`, async ({ page }) => {
+      await openQuartoPage(page, cell);
+
+      const selectors = await page.locator('svg[maidr]').nth(2).evaluate(svg =>
+        JSON.parse(svg.getAttribute('maidr') ?? '{}').subplots[0][0].layers[0].selectors as string[] | undefined);
+      expect(selectors).toHaveLength(boxes);
+
+      expect(await pressOn(page, 2, 'ArrowRight')).toContain(first);
+      await expect(page.locator(HIGHLIGHT).first()).toBeAttached();
+    });
+  }
 });
