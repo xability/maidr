@@ -12,7 +12,8 @@ name: Mermaid Latest Check
 #
 # mermaid.spec.ts serves every jsDelivr request for either package from
 # node_modules whatever version the page names, so installing the newest here
-# is all it takes for the example pages to run against it.
+# is all it takes for the example pages to run against it. It also takes off
+# their integrity hashes, which only the pinned version matches.
 
 on:
   schedule:
@@ -28,7 +29,7 @@ permissions:
 jobs:
   check-mermaid-latest:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -66,11 +67,16 @@ jobs:
       - name: Run the Mermaid e2e spec
         id: e2e
         continue-on-error: true
+        # Shorter than the job's: a job that runs out of time is cancelled,
+        # and a cancelled job opens no issue, so a release that made every
+        # test time out went unreported for weeks. A step that does has failed,
+        # and the steps below say so. --max-failures ends such a run sooner.
+        timeout-minutes: 25
         # pipefail is set explicitly; make the shell explicit too.
         shell: bash
         run: |
           set -o pipefail
-          npx playwright test --config=e2e_tests/config/test-config.ts --project=chromium e2e_tests/specs/mermaid.spec.ts 2>&1 | tee report.txt
+          npx playwright test --config=e2e_tests/config/test-config.ts --project=chromium --max-failures=25 e2e_tests/specs/mermaid.spec.ts 2>&1 | tee report.txt
         env:
           CI: true
           # The report is quoted in the issue; keep colour codes out of it.
