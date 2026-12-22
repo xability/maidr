@@ -279,6 +279,44 @@ nodes falls into parts more clearly than the same links dealt out at random
 would, and not where links have negative weights or
 number more than ten thousand.
 
+### Following connections and coming back
+
+Directed graphs, sankey, alluvial and chord diagrams, maps and schedules each
+have rotor units that work as a network's **Links** does. They go from the item
+you are on to the ones it is joined to, wherever on the chart those are.
+
+| Chart | Rotor unit | Steps through |
+| --- | --- | --- |
+| Directed graph (flowchart, git graph, model graph) | **Outputs**, **Inputs** | the nodes this one leads to, or comes from |
+| Sankey, alluvial, chord | **Outgoing**, **Incoming** | the flows leaving this node, or arriving at it |
+| Choropleth map | **Neighbours** | the regions that border this one |
+| Gantt chart | **Overlaps** | the tasks running at the same time as this one, in order of start |
+
+- **Left and Right** step through what the item is joined to. Each says which
+  one it is and whose, such as "2 of 5 from Nevada".
+- **Down** carries on from where you have reached, through what *that* is joined
+  to.
+- **Up** takes you back to where you came from, one step for each Down.
+
+On these units Up and Down do not mean up and down the drawing: on a map, Up
+goes back over the border you crossed, not north. Changing between Outputs and
+Inputs, or Outgoing and Incoming, keeps the way back. An ordinary arrow move, a
+jump or any other unit forgets it.
+
+On a schedule each step also says how long the two tasks run together. A task
+that starts as another ends does not overlap it.
+
+### Finding the shape of a long line
+
+On a line or fitted curve of 20 points or more, the rotor offers **Turning
+points** where the line has any. **Left and Right** jump to the previous or next
+peak or trough, and say how far the line moved to get there: "peak, up 34 since
+2006". The description (**D**) lists them on a chart with one line.
+
+Wiggles smaller than a tenth of the line's range are passed over, and larger ones
+too on a line that is mostly wiggle. The first and last points are not turning
+points, even when they are the highest or lowest. **]** and **[** find those.
+
 ### Exploring a scatter plot
 
 A scatter plot starts in **grid navigation**: the plot is cut into cells, 5 by

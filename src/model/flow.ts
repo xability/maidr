@@ -9,7 +9,7 @@ import type {
   ObjectMeasure,
   ObjectSortOption,
 } from '@type/objectList';
-import type { AudioState, BrailleState, DescriptionState, HighlightState, TextState } from '@type/state';
+import type { AudioState, BrailleState, DescriptionState, HighlightState, TextAside, TextState } from '@type/state';
 import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
 import { defaultFormat, percentText } from '@util/format';
 import { t } from '@util/i18n';
@@ -26,6 +26,7 @@ import { Svg } from '@util/svg';
 import { AbstractTrace, named } from './abstract';
 import { extremumAt } from './extremaTarget';
 import { MovableGraph } from './movable';
+import { NeighbourWalk } from './neighbourWalk';
 
 /** The two rotor units' keys, which the trace recognises a move request by. */
 const OUT_ROTOR_KEY = 'outgoing';
@@ -44,6 +45,7 @@ function outRotorUnit(): RotorFilterUnit {
     key: OUT_ROTOR_KEY,
     label: t('model.rotorUnitOutgoing'),
     noun: t('model.rotorNounOutgoingFlows'),
+    vertical: { up: t('model.walkNoWayBack'), down: t('model.walkNoFurther') },
   };
 }
 
@@ -57,6 +59,7 @@ function inRotorUnit(): RotorFilterUnit {
     key: IN_ROTOR_KEY,
     label: t('model.rotorUnitIncoming'),
     noun: t('model.rotorNounIncomingFlows'),
+    vertical: { up: t('model.walkNoWayBack'), down: t('model.walkNoFurther') },
   };
 }
 
@@ -613,7 +616,7 @@ export class FlowTrace extends AbstractTrace implements PointCloudHighlightable 
     // An arrow ends a flow walk, even one that comes back to the node the
     // walk stopped on: the walk's own check, that the cursor is still where
     // it left it, cannot tell that apart from not having moved.
-    this.flowWalk = null;
+    this.flowWalk.end();
     // Recorded before the move, because `super.moveOnce` notifies during the
     // call and the announcement is assembled from `text` at that moment.
     // The initial entry lands on the first node without following anything,
@@ -637,7 +640,7 @@ export class FlowTrace extends AbstractTrace implements PointCloudHighlightable 
     // would name an arbitrary hop of the path taken. It ends a flow walk as
     // an arrow does.
     this.arrivedVia = null;
-    this.flowWalk = null;
+    this.flowWalk.end();
     return super.moveToExtreme(direction);
   }
 
@@ -647,7 +650,7 @@ export class FlowTrace extends AbstractTrace implements PointCloudHighlightable 
     // walk last stepped to, and the walk would then carry on through the
     // flows of the node it started from rather than of the one chosen. The
     // walk's own steps move the cursor directly, so they are not affected.
-    this.flowWalk = null;
+    this.flowWalk.end();
     return super.moveToIndex(row, col);
   }
 
@@ -706,7 +709,7 @@ export class FlowTrace extends AbstractTrace implements PointCloudHighlightable 
       };
     }
 
-    const asides: { label: string; value: string }[] = [];
+    const asides: TextAside[] = [];
 
     const via = this.arrivedVia;
     if (via !== null) {
@@ -735,6 +738,16 @@ export class FlowTrace extends AbstractTrace implements PointCloudHighlightable 
           share,
         }),
       });
+    }
+
+    const walk = this.flowWalk.at(this.row, this.col);
+    if (walk !== null) {
+      // How far through that node's flows this one is, which a reader
+      // following flows otherwise has to keep count of. The clause before
+      // already said whose they are.
+      const label = t(walk.key === OUT_ROTOR_KEY ? 'model.asideOutgoingFlow' : 'model.asideIncomingFlow');
+      const value = t('model.networkGroupCell', { index: walk.index + 1, total: walk.total });
+      asides.push({ label, value, terse: `${label} ${value}` });
     }
 
     if (node.in.length > 0 && node.out.length > 0) {
@@ -794,122 +807,77 @@ export class FlowTrace extends AbstractTrace implements PointCloudHighlightable 
 
   public override moveToRotorFilter(
     key: string,
-    direction: 'left' | 'right',
+    direction: 'left' | 'right' | 'up' | 'down',
   ): boolean {
-    const along = key === OUT_ROTOR_KEY
-      ? 'out'
-      : key === IN_ROTOR_KEY ? 'in' : null;
-    if (along === null) {
+    if (key !== OUT_ROTOR_KEY && key !== IN_ROTOR_KEY) {
       return super.moveToRotorFilter(key, direction);
     }
 
-    if (this.isInitialEntry) {
+    // Up on a walk not yet begun has nowhere to go, so it does not enter the
+    // chart either.
+    if (this.isInitialEntry && direction !== 'up') {
       this.movable.handleInitialEntry();
     }
 
-    // Anchored on the node the walk started from, not on wherever the cursor
-    // now sits: a step along an edge lands on another node with edges of its
-    // own, so deriving the list from the cursor would enumerate a different
-    // node's flows on every press.
-    const anchor = this.rotorAnchor(along);
-    if (anchor === null) {
+    const node = this.current;
+    const at = node === null
+      ? null
+      : this.flowWalk.move(node, { row: this.row, col: this.col }, key, direction);
+    if (at === null) {
       this.notifyRotorBounds();
       return false;
     }
 
-    // Once the start node's flows run out this way, the walk carries on with
-    // the flows of the node it has reached. Refusing there said "No outgoing
-    // flows found to the right of the current value" about the start node
-    // while the reader was on another, often one with several. Only a press
-    // the way the walk runs carries it on; a press back past the flow it
-    // began with is refused, as on a fresh walk. Carrying that on as well
-    // began a reversed walk of the node reached, so Left straight after Right
-    // went on downstream and never back along the flow just taken.
-    const current = this.current;
-    const way = anchor.way ?? direction;
-    const step = FlowTrace.stepFrom(anchor, along, direction)
-      ?? (way === direction && current !== null && current !== anchor.node
-        ? FlowTrace.stepFrom({ node: current, index: -1 }, along, direction)
-        : null);
-    if (step === null) {
-      this.notifyRotorBounds();
-      return false;
-    }
-
-    const { from, index, edge } = step;
-    const to = this.nodes[along === 'out' ? edge.to : edge.from];
-    this.flowWalk = { from, along, index, way, at: { row: to.index, col: to.stage } };
-    this.arrivedVia = edge;
-    this.movable.moveToIndex(to.index, to.stage);
+    // Read off the walk rather than off the press: going back lands where an
+    // earlier step did, and the flow to name there is the one it took.
+    const step = this.flowWalk.at(at.row, at.col);
+    this.arrivedVia = step === null
+      ? null
+      : FlowTrace.edgesOf(step.from, step.key)[step.index] ?? null;
+    this.movable.moveToIndex(at.row, at.col);
     this.notifyStateUpdate();
     return true;
   }
 
   /**
-   * The walk in progress: whose flows, in which direction, and how far along.
+   * Ends any flow walk when the rotor leaves the two flow units. Changing from
+   * one to the other keeps it, so a reader who follows a flow and then looks
+   * at what else arrives there can still go back.
    *
-   * `way` is the press that began walking `from`'s flows: the walk carries on
-   * past their end only that way. `at` is how the walk notices it has been
-   * abandoned -- if the cursor is no longer where the last step left it, the
-   * reader moved some other way. An arrow, a jump to the end of a route and a
-   * jump to a node end it outright.
+   * @param key - The active unit's key, or null
    */
-  private flowWalk: {
-    from: FlowNode;
-    along: 'out' | 'in';
-    index: number;
-    way: 'left' | 'right';
-    at: Coordinate;
-  } | null = null;
-
-  /**
-   * The next flow of a walk, one press on.
-   *
-   * @param anchor - Where the walk is
-   * @param anchor.node - Whose flows it walks
-   * @param anchor.index - How far along them it is; -1 is a fresh walk
-   * @param along - Which side is being walked
-   * @param direction - Which way the press goes
-   * @returns The flow and its place in the list, or null past either end
-   */
-  private static stepFrom(
-    anchor: { node: FlowNode; index: number },
-    along: 'out' | 'in',
-    direction: 'left' | 'right',
-  ): { from: FlowNode; index: number; edge: Edge } | null {
-    const edges = anchor.node[along];
-    // A fresh walk has no position to step from, so it is seeded at whichever
-    // end the reader is entering from. A single "before the first element"
-    // sentinel only reads correctly rightwards: stepping back from it lands
-    // at -2, which is not a position, and the mode reports no flows on a node
-    // that plainly has several.
-    const index = anchor.index >= 0
-      ? anchor.index + (direction === 'right' ? 1 : -1)
-      : (direction === 'right' ? 0 : edges.length - 1);
-    const edge = edges[index];
-    return edge === undefined ? null : { from: anchor.node, index, edge };
+  public override setRotorFilterUnit(key: string | null): void {
+    if (key !== OUT_ROTOR_KEY && key !== IN_ROTOR_KEY) {
+      this.flowWalk.end();
+    }
   }
 
   /**
-   * The node whose flows the rotor is enumerating, and how far it has got.
+   * The flow walk in progress. An arrow, a jump to the end of a route and a
+   * jump to a node end it.
    *
-   * @param along - Which side is being walked
-   * @returns The anchor, with the way its walk runs (null on a fresh one), or
-   * null when the cursor is nowhere
+   * Once the start node's flows run out the way the walk runs, it carries on
+   * with those of the node it has reached. Refusing there said "No outgoing
+   * flows found to the right of the current value" about the start node while
+   * the reader was on another, often one with several.
    */
-  private rotorAnchor(
-    along: 'out' | 'in',
-  ): { node: FlowNode; index: number; way: 'left' | 'right' | null } | null {
-    const walk = this.flowWalk;
-    const continuing = walk !== null
-      && walk.along === along
-      && walk.at.row === this.row
-      && walk.at.col === this.col;
-    if (continuing && walk !== null) {
-      return { node: walk.from, index: walk.index, way: walk.way };
-    }
-    const node = this.current;
-    return node === null ? null : { node, index: -1, way: null };
+  private readonly flowWalk = new NeighbourWalk<FlowNode>({
+    neighbours: (node, key) => FlowTrace.edgesOf(node, key)
+      .map(edge => this.nodes[key === OUT_ROTOR_KEY ? edge.to : edge.from]),
+    place: node => ({ row: node.index, col: node.stage }),
+    carriesOn: true,
+    returns: () => true,
+  });
+
+  /**
+   * The flows a rotor unit walks from one node.
+   *
+   * @param node - The node
+   * @param key - The unit's key
+   * @returns Its flows on that side, largest first
+   */
+  private static edgesOf(node: FlowNode, key: string): readonly Edge[] {
+    return key === OUT_ROTOR_KEY ? node.out : node.in;
   }
 
   /**

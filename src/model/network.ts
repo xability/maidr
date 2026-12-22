@@ -1,6 +1,6 @@
 import type { ExtremaTarget } from '@type/extrema';
 import type { MaidrLayer, NetworkPoint } from '@type/grammar';
-import type { Coordinate, MovableDirection, Node } from '@type/movable';
+import type { MovableDirection, Node } from '@type/movable';
 import type { PointCloudHighlightable } from '@type/navigation';
 import type {
   ChartObject,
@@ -29,6 +29,7 @@ import { Svg } from '@util/svg';
 import { AbstractTrace, named } from './abstract';
 import { extremumAt } from './extremaTarget';
 import { MovableGraph } from './movable';
+import { NeighbourWalk } from './neighbourWalk';
 
 /** The rotor unit's key, which the trace recognises a move request by. */
 const LINK_ROTOR_KEY = 'links';
@@ -46,7 +47,7 @@ function linkRotorUnit(): RotorFilterUnit {
     key: LINK_ROTOR_KEY,
     label: t('model.rotorUnitLinks'),
     noun: t('model.rotorNounLinkedNodes'),
-    vertical: { up: t('model.networkNoWayBack'), down: t('model.networkNoFurther') },
+    vertical: { up: t('model.walkNoWayBack'), down: t('model.walkNoFurther') },
   };
 }
 
@@ -168,16 +169,6 @@ interface NetworkClusters {
   readonly members: readonly (readonly number[])[];
   /** Which cluster a node is in. A node linked to nobody is in none. */
   readonly of: ReadonlyMap<number, number>;
-}
-
-/** A walk along one node's links. */
-interface LinkWalk {
-  /** The node whose links are walked. */
-  readonly from: number;
-  /** How far along them the walk is. */
-  readonly index: number;
-  /** Where its last step left the cursor. */
-  readonly at: Coordinate;
 }
 
 /** One node of the network. */
@@ -312,13 +303,10 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    * The link walk in progress. Every move the walk did not make itself ends
    * it -- see {@link NetworkTrace.moveOnce}.
    */
-  private linkWalk: LinkWalk | null = null;
-
-  /**
-   * The walks the one in progress was entered from, outermost first, so that
-   * Up can retrace them. A null is a walk begun from where the reader stood.
-   */
-  private readonly linkTrail: (LinkWalk | null)[] = [];
+  private readonly linkWalk = new NeighbourWalk<NetworkNode>({
+    neighbours: node => node.links.map(id => this.nodes[id]),
+    place: node => ({ row: node.component, col: node.index }),
+  });
 
   /** The rotor unit in use, when it is one of this trace's. */
   private rotorUnit: string | null = null;
@@ -748,14 +736,14 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       });
     }
 
-    const walk = this.currentWalk();
+    const walk = this.linkWalk.at(this.row, this.col);
     if (walk !== null) {
       // How far along the links this is, and whose they are: the two things a
       // reader following links otherwise has to keep count of.
-      const position = t('model.networkWalkPosition', {
+      const position = t('model.walkPositionFrom', {
         index: walk.index + 1,
-        total: this.nodes[walk.from].links.length,
-        name: this.nodes[walk.from].name,
+        total: walk.total,
+        name: walk.from.name,
       });
       asides.push({
         label: t('model.nounLink'),
@@ -816,23 +804,13 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    *   no walk is in progress or the link declared no weight
    */
   private walkedWeight(): { weight: number; from: string } | null {
-    const walk = this.currentWalk();
+    const walk = this.linkWalk.at(this.row, this.col);
     if (walk === null) {
       return null;
     }
-    const from = this.nodes[walk.from];
+    const { from } = walk;
     const weight = from.weights[walk.index];
     return weight === null || weight === undefined ? null : { weight, from: from.name };
-  }
-
-  /**
-   * The link walk in progress, while the cursor is still where it left it.
-   *
-   * @returns The walk, or null when there is none
-   */
-  private currentWalk(): LinkWalk | null {
-    const walk = this.linkWalk;
-    return walk !== null && walk.at.row === this.row && walk.at.col === this.col ? walk : null;
   }
 
   /** Notes where the reader now is, as every move ends by notifying. */
@@ -856,12 +834,6 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     const { members, of } = this.clusters;
     return [...this.visited].reverse().find(node => of.get(node) === cluster)
       ?? members[cluster]?.[0];
-  }
-
-  /** Ends any link walk, and forgets the way back along it. */
-  private endLinkWalk(): void {
-    this.linkWalk = null;
-    this.linkTrail.length = 0;
   }
 
   /**
@@ -1034,7 +1006,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
   public override setRotorFilterUnit(key: string | null): void {
     this.rotorUnit = key;
     if (key !== LINK_ROTOR_KEY) {
-      this.endLinkWalk();
+      this.linkWalk.end();
     }
   }
 
@@ -1048,106 +1020,21 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     if (key !== LINK_ROTOR_KEY) {
       return super.moveToRotorFilter(key, direction);
     }
-    if (direction === 'up') {
-      return this.retraceLink();
-    }
-    if (direction === 'down') {
-      return this.followFromHere();
-    }
-
-    if (this.isInitialEntry) {
+    // Up on a walk not yet begun has nowhere to go, so it does not enter the
+    // chart either.
+    if (this.isInitialEntry && direction !== 'up') {
       this.movable.handleInitialEntry();
     }
 
     const node = this.current;
-    if (node === null) {
+    const at = node === null
+      ? null
+      : this.linkWalk.move(node, { row: this.row, col: this.col }, key, direction);
+    if (at === null) {
       this.notifyRotorBounds();
       return false;
     }
-
-    // Anchored on the node the walk started from: a step along a link lands
-    // on another node with links of its own, so deriving the list from the
-    // cursor would enumerate a different node's neighbours on every press.
-    const walk = this.currentWalk();
-    const from = walk !== null ? this.nodes[walk.from] : node;
-    // A fresh walk has no position to step from, so it is seeded at whichever
-    // end the reader is entering from. A single "before the first element"
-    // sentinel only reads correctly rightwards: stepping back from it lands
-    // at -2, which is not a position, and the mode reports no links on a node
-    // that plainly has several.
-    const index = walk !== null
-      ? walk.index + (direction === 'right' ? 1 : -1)
-      : (direction === 'right' ? 0 : from.links.length - 1);
-
-    if (from.links[index] === undefined) {
-      this.notifyRotorBounds();
-      return false;
-    }
-    if (walk === null) {
-      this.endLinkWalk();
-    }
-    return this.stepAlong(from, index);
-  }
-
-  /**
-   * Takes one step of a link walk.
-   *
-   * @param from - The node whose links are walked
-   * @param index - Which of them to land on the far end of
-   * @returns True, the cursor having moved
-   */
-  private stepAlong(from: NetworkNode, index: number): boolean {
-    const to = this.nodes[from.links[index]];
-    const at = { row: to.component, col: to.index };
-    this.linkWalk = { from: from.id, index, at };
     this.movable.moveToIndex(at.row, at.col);
-    this.notifyStateUpdate();
-    return true;
-  }
-
-  /**
-   * Down on the Links unit: carries on from the node the walk has reached,
-   * along that node's own links.
-   *
-   * Lands on the first of them that is not the node just come from, which on
-   * most charts is the hub and would be first: a reader going on from Ada to
-   * Grace does not mean to be back on Ada. Left and Right still reach it.
-   *
-   * @returns True when the cursor moved
-   */
-  private followFromHere(): boolean {
-    if (this.isInitialEntry) {
-      this.movable.handleInitialEntry();
-    }
-    const node = this.current;
-    const walk = this.currentWalk();
-    const index = node?.links.findIndex(other => other !== walk?.from) ?? -1;
-    if (node === null || index < 0) {
-      this.notifyRotorBounds();
-      return false;
-    }
-    if (walk === null) {
-      this.endLinkWalk();
-    }
-    this.linkTrail.push(walk);
-    return this.stepAlong(node, index);
-  }
-
-  /**
-   * Up on the Links unit: back to the node whose links are being walked, and
-   * to the walk that led there, so each Down is undone by one Up.
-   *
-   * @returns True when the cursor moved
-   */
-  private retraceLink(): boolean {
-    const walk = this.currentWalk();
-    if (walk === null) {
-      this.notifyRotorBounds();
-      return false;
-    }
-    const from = this.nodes[walk.from];
-    this.linkWalk = this.linkTrail.pop() ?? null;
-    this.movable.moveToIndex(from.component, from.index);
     this.notifyStateUpdate();
     return true;
   }
@@ -1163,7 +1050,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    * @returns True when the cursor moved
    */
   private moveByCluster(direction: 'left' | 'right' | 'up' | 'down'): boolean {
-    this.endLinkWalk();
+    this.linkWalk.end();
     if (this.isInitialEntry) {
       this.movable.handleInitialEntry();
       this.notifyStateUpdate();
@@ -1218,7 +1105,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    * @returns True when the cursor moved
    */
   public override moveToIndex(row: number, col: number): boolean {
-    this.endLinkWalk();
+    this.linkWalk.end();
     if (!this.isInitialEntry && row !== this.row) {
       this.leftAt.set(this.row, this.col);
     }
@@ -1243,7 +1130,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    * @returns True when the cursor moved
    */
   public override moveOnce(direction: MovableDirection): boolean {
-    this.endLinkWalk();
+    this.linkWalk.end();
     const vertical = direction === 'UPWARD' || direction === 'DOWNWARD';
     if (this.isInitialEntry || !vertical) {
       return super.moveOnce(direction);
@@ -1271,7 +1158,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    * @returns True when the cursor moved
    */
   public override moveToExtreme(direction: MovableDirection): boolean {
-    this.endLinkWalk();
+    this.linkWalk.end();
     const node = this.isInitialEntry ? null : this.current;
     const cluster = node === null || this.rotorUnit !== CLUSTER_ROTOR_KEY
       ? undefined
