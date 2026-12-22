@@ -56,6 +56,18 @@ export const dialogs = {
   'dialogs.extremaReturningTo': '이동 대상 목록으로 돌아갑니다, {label}',
   'dialogs.extremaReturning': '이동 대상 목록으로 돌아갑니다',
 
+  // Grid size dialog.
+  'dialogs.gridDivisionTitle': '격자 크기',
+  'dialogs.gridDivisionHelp': '4 6처럼 행과 열을 입력하거나 위아래 화살표로 크기를 고르세요. Enter로 적용하고 Escape로 닫습니다.',
+  'dialogs.gridDivisionInput': '행과 열',
+  'dialogs.gridDivisionOptions': '격자 크기 목록',
+  'dialogs.gridDivisionSize': '{rows} by {cols}',
+  'dialogs.gridDivisionChartDefault': '차트 기본값',
+  'dialogs.gridDivisionBraille': '점자 디스플레이에 맞춤',
+  'dialogs.gridDivisionInvalid': '1부터 {max}까지의 숫자를 하나 또는 둘 입력하세요. 앞이 행, 뒤가 열입니다. 예: 4 6은 4행 6열.',
+  'dialogs.gridDivisionCancel': '취소',
+  'dialogs.gridDivisionApply': '적용',
+
   // Object list dialog.
   'dialogs.objectListTitle': '오브젝트 목록',
   'dialogs.objectListClose': '오브젝트 목록 닫기',

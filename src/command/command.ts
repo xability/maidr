@@ -19,6 +19,7 @@ import type { ChatViewModel } from '@state/viewModel/chatViewModel';
 import type { CommandPaletteViewModel } from '@state/viewModel/commandPaletteViewModel';
 import type { DescriptionViewModel } from '@state/viewModel/descriptionViewModel';
 import type { GoToExtremaViewModel } from '@state/viewModel/goToExtremaViewModel';
+import type { GridDivisionViewModel } from '@state/viewModel/gridDivisionViewModel';
 import type { HelpViewModel } from '@state/viewModel/helpViewModel';
 import type { ObjectListViewModel } from '@state/viewModel/objectListViewModel';
 import type { ReviewViewModel } from '@state/viewModel/reviewViewModel';
@@ -86,6 +87,7 @@ export interface CommandContext {
   /** Help view model for help interface. */
   helpViewModel: HelpViewModel;
   /** Object list view model for the `o` list of a chart's objects. */
+  gridDivisionViewModel: GridDivisionViewModel;
   objectListViewModel: ObjectListViewModel;
   /** Review view model for review functionality. */
   reviewViewModel: ReviewViewModel;

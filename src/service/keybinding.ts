@@ -169,6 +169,9 @@ const BRAILLE_KEYMAP = {
   // The object list opens over braille the same way, and returns to it.
   OBJECT_LIST_TOGGLE: key(`o`, 'keybinding.openObjectList'),
 
+  // Grid size (scatter plots with a grid; says so anywhere else)
+  OPEN_GRID_DIVISION: key(`shift+g`, 'keybinding.openGridDivision', { helpKey: 'shift + g' }),
+
   // rotor functionality
   ROTOR_NEXT_NAV: key(`${Platform.alt}+shift+up`, 'keybinding.nextNavigationMode', { helpKey: `${Platform.alt} + shift + up` }),
   ROTOR_PREV_NAV: key(`${Platform.alt}+shift+down`, 'keybinding.previousNavigationMode', { helpKey: `${Platform.alt} + shift + down` }),
@@ -459,6 +462,9 @@ const TRACE_KEYMAP = {
   // no such list -- the key no longer reaches the unassigned-key warning.
   OBJECT_LIST_TOGGLE: key(`o`, 'keybinding.openObjectList'),
 
+  // Grid size (scatter plots with a grid; says so anywhere else)
+  OPEN_GRID_DIVISION: key(`shift+g`, 'keybinding.openGridDivision', { helpKey: 'shift + g' }),
+
   // Chart description
   TOGGLE_DESCRIPTION: key(`d`, 'keybinding.openChartDescription'),
 
@@ -573,6 +579,13 @@ const GRID_CELL_KEYMAP = {
 } as const;
 
 /**
+ * The grid size dialog's keys are its text field's own, and hotkeys-js leaves
+ * text fields alone, so the component handles them. The scope still exists to
+ * take the chart's keys out of force while the dialog is open.
+ */
+const GRID_DIVISION_KEYMAP = {} as const;
+
+/**
  * Maps each application scope to its corresponding keymap configuration.
  */
 export const SCOPED_KEYMAP = {
@@ -585,6 +598,7 @@ export const SCOPED_KEYMAP = {
   [Scope.FIGURE_LABEL]: FIGURE_LABEL_KEYMAP,
   [Scope.GO_TO_EXTREMA]: GO_TO_EXTREMA_KEYMAP,
   [Scope.GRID_CELL]: GRID_CELL_KEYMAP,
+  [Scope.GRID_DIVISION]: GRID_DIVISION_KEYMAP,
   [Scope.HELP]: HELP_KEYMAP,
   [Scope.OBJECT_LIST]: OBJECT_LIST_KEYMAP,
   [Scope.REVIEW]: REVIEW_KEYMAP,

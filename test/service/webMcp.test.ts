@@ -1116,6 +1116,7 @@ describe('the agent command table', () => {
       'open_command_palette',
       'open_description',
       'open_go_to_extrema',
+      'open_grid_size',
       'open_help',
       'open_object_list',
       'open_settings',

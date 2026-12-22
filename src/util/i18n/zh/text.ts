@@ -151,4 +151,5 @@ export const text = {
   'text.unavailableBecause': '{message}（{reason}）',
   'text.pointPosition': '{point}，第 {position} 个，共 {total} 个',
   'text.noObjectList': '此图层没有对象列表。请用方向键浏览。',
+  'text.noGrid': '此图层没有可划分的网格。',
 } satisfies Partial<Record<MessageKey, string>>;

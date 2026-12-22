@@ -123,6 +123,7 @@ export const keybinding = {
   'keybinding.commandPaletteSearchLabel': 'Befehle suchen',
   'keybinding.commandPaletteListLabel': 'Verfügbare Befehle',
   'keybinding.openObjectList': 'Objektliste öffnen',
+  'keybinding.openGridDivision': 'Rastergröße festlegen (Streudiagramm)',
   'keybinding.objectListFirst': 'Zum ersten Objekt',
   'keybinding.objectListLast': 'Zum letzten Objekt',
   'keybinding.objectListPageUp': 'Zehn Objekte nach oben',

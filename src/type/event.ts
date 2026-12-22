@@ -55,6 +55,8 @@ export enum Scope {
   DESCRIPTION = 'DESCRIPTION',
   GO_TO_EXTREMA = 'GO_TO_EXTREMA',
   GRID_CELL = 'GRID_CELL',
+  /** Sets how many rows and columns a scatter plot's grid is cut into (Shift+G). */
+  GRID_DIVISION = 'GRID_DIVISION',
   HELP = 'HELP',
   FIGURE_LABEL = 'FIGURE_LABEL',
   /** The `o` object list: every node, tile or region of a chart without axes. */
@@ -85,6 +87,7 @@ export const MODAL_SCOPES: ReadonlySet<Focus> = new Set<Focus>([
   Scope.COMMAND_PALETTE,
   Scope.DESCRIPTION,
   Scope.GO_TO_EXTREMA,
+  Scope.GRID_DIVISION,
   Scope.HELP,
   Scope.OBJECT_LIST,
   Scope.REVIEW,

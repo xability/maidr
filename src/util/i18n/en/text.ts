@@ -160,4 +160,5 @@ export const text = {
   'text.unavailableBecause': '{message}: {reason}',
   'text.pointPosition': '{point}, {position} of {total}',
   'text.noObjectList': 'No object list for this layer. Move through it with the arrow keys.',
+  'text.noGrid': 'This layer has no grid to divide.',
 } as const;

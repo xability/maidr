@@ -61,6 +61,18 @@ export const dialogs = {
   'dialogs.extremaReturningTo': 'Zurück zu den Extremwert-Optionen: {label}',
   'dialogs.extremaReturning': 'Zurück zu den Extremwert-Optionen',
 
+  // Grid size dialog.
+  'dialogs.gridDivisionTitle': 'Rastergröße',
+  'dialogs.gridDivisionHelp': 'Geben Sie Zeilen und Spalten ein, etwa 4 6, oder wählen Sie mit den Pfeiltasten nach oben und unten eine Größe. Die Eingabetaste übernimmt sie, Escape schließt.',
+  'dialogs.gridDivisionInput': 'Zeilen und Spalten',
+  'dialogs.gridDivisionOptions': 'Rastergrößen',
+  'dialogs.gridDivisionSize': '{rows} mal {cols}',
+  'dialogs.gridDivisionChartDefault': 'Vorgabe des Diagramms',
+  'dialogs.gridDivisionBraille': 'passend zu Ihrer Braillezeile',
+  'dialogs.gridDivisionInvalid': 'Geben Sie ein oder zwei Zahlen von 1 bis {max} ein, zuerst die Zeilen: 4 6 sind 4 Zeilen und 6 Spalten.',
+  'dialogs.gridDivisionCancel': 'Abbrechen',
+  'dialogs.gridDivisionApply': 'Übernehmen',
+
   // Object list dialog.
   'dialogs.objectListTitle': 'Objektliste',
   'dialogs.objectListClose': 'Objektliste schließen',

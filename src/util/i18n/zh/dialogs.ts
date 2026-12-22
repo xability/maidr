@@ -56,6 +56,18 @@ export const dialogs = {
   'dialogs.extremaReturningTo': '返回跳转选项：{label}',
   'dialogs.extremaReturning': '返回跳转选项',
 
+  // Grid size dialog.
+  'dialogs.gridDivisionTitle': '网格大小',
+  'dialogs.gridDivisionHelp': '输入行数和列数，例如 4 6，或用上下方向键选择大小。按 Enter 应用，按 Escape 关闭。',
+  'dialogs.gridDivisionInput': '行数和列数',
+  'dialogs.gridDivisionOptions': '网格大小列表',
+  'dialogs.gridDivisionSize': '{rows} 行 {cols} 列',
+  'dialogs.gridDivisionChartDefault': '图表默认',
+  'dialogs.gridDivisionBraille': '适合您的盲文显示器',
+  'dialogs.gridDivisionInvalid': '请输入一个或两个 1 到 {max} 之间的数字，行数在前：4 6 表示 4 行 6 列。',
+  'dialogs.gridDivisionCancel': '取消',
+  'dialogs.gridDivisionApply': '应用',
+
   // Object list dialog.
   'dialogs.objectListTitle': '对象列表',
   'dialogs.objectListClose': '关闭对象列表',

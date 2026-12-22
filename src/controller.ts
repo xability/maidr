@@ -4,6 +4,7 @@ import type { AppStore } from '@state/store';
 import type { Disposable } from '@type/disposable';
 import type { Keys } from '@type/event';
 import type { Maidr, NavigateCallback, NavigationTarget } from '@type/grammar';
+import type { GridDivision } from '@type/navigation';
 import { getPlotlyOverlayLayers } from '@adapters/plotly/normalizer';
 import { Context } from '@model/context';
 import { Figure } from '@model/plot';
@@ -19,6 +20,7 @@ import { DisplayService } from '@service/display';
 import { FormatterService } from '@service/formatter';
 import { FrameFocusService } from '@service/frameFocus';
 import { GoToExtremaService } from '@service/goToExtrema';
+import { GridDivisionService } from '@service/gridDivision';
 import { HelpService } from '@service/help';
 import { HighContrastService } from '@service/highContrast';
 import { HighlightService } from '@service/highlight';
@@ -43,6 +45,7 @@ import { CommandPaletteViewModel } from '@state/viewModel/commandPaletteViewMode
 import { DescriptionViewModel } from '@state/viewModel/descriptionViewModel';
 import { DisplayViewModel } from '@state/viewModel/displayViewModel';
 import { GoToExtremaViewModel } from '@state/viewModel/goToExtremaViewModel';
+import { GridDivisionViewModel } from '@state/viewModel/gridDivisionViewModel';
 import { HelpViewModel } from '@state/viewModel/helpViewModel';
 import { ObjectListViewModel } from '@state/viewModel/objectListViewModel';
 import { ViewModelRegistry } from '@state/viewModel/registry';
@@ -106,6 +109,8 @@ export interface ControllerSession {
   textMode: TextMode;
   soundOn: boolean;
   brailleOn: boolean;
+  /** The grid size the reader chose on each layer, null where they chose none. */
+  gridDivisions: (GridDivision | null)[];
 }
 
 /**
@@ -154,6 +159,7 @@ export class Controller implements Disposable {
   private readonly brailleService: BrailleService;
   private readonly candlestickDeltaService: CandlestickDeltaService;
   private readonly goToExtremaService: GoToExtremaService;
+  private readonly gridDivisionService: GridDivisionService;
   private readonly objectListService: ObjectListService;
   private readonly textService: TextService;
   private readonly reviewService: ReviewService;
@@ -172,6 +178,7 @@ export class Controller implements Disposable {
   private readonly brailleViewModel: BrailleViewModel;
   private readonly candlestickDeltaViewModel: CandlestickDeltaViewModel;
   private readonly goToExtremaViewModel: GoToExtremaViewModel;
+  private readonly gridDivisionViewModel: GridDivisionViewModel;
   private readonly objectListViewModel: ObjectListViewModel;
   private readonly reviewViewModel: ReviewViewModel;
   private readonly descriptionViewModel: DescriptionViewModel;
@@ -315,6 +322,15 @@ export class Controller implements Disposable {
       this.textService,
       this.notificationService,
     );
+    this.gridDivisionService = new GridDivisionService(
+      this.context,
+      this.displayService,
+      this.rotorNavigationService,
+      this.textService,
+      this.notificationService,
+      this.audioService,
+      this.settingsService,
+    );
     this.descriptionService = new DescriptionService(
       this.context,
       this.displayService,
@@ -343,6 +359,7 @@ export class Controller implements Disposable {
       this.context,
       this.formatterService,
     );
+    this.gridDivisionViewModel = new GridDivisionViewModel(store, this.gridDivisionService);
     this.objectListViewModel = new ObjectListViewModel(store, this.objectListService);
     this.reviewViewModel = new ReviewViewModel(store, this.reviewService);
     this.descriptionViewModel = new DescriptionViewModel(store, this.descriptionService);
@@ -415,6 +432,7 @@ export class Controller implements Disposable {
       commandPaletteViewModel: this.commandPaletteViewModel,
       descriptionViewModel: this.descriptionViewModel,
       goToExtremaViewModel: this.goToExtremaViewModel,
+      gridDivisionViewModel: this.gridDivisionViewModel,
       objectListViewModel: this.objectListViewModel,
       helpViewModel: this.helpViewModel,
       reviewViewModel: this.reviewViewModel,
@@ -448,6 +466,7 @@ export class Controller implements Disposable {
         commandPaletteViewModel: this.commandPaletteViewModel,
         descriptionViewModel: this.descriptionViewModel,
         goToExtremaViewModel: this.goToExtremaViewModel,
+        gridDivisionViewModel: this.gridDivisionViewModel,
         objectListViewModel: this.objectListViewModel,
         helpViewModel: this.helpViewModel,
         reviewViewModel: this.reviewViewModel,
@@ -485,6 +504,7 @@ export class Controller implements Disposable {
         commandPaletteViewModel: this.commandPaletteViewModel,
         descriptionViewModel: this.descriptionViewModel,
         goToExtremaViewModel: this.goToExtremaViewModel,
+        gridDivisionViewModel: this.gridDivisionViewModel,
         objectListViewModel: this.objectListViewModel,
         helpViewModel: this.helpViewModel,
         reviewViewModel: this.reviewViewModel,
@@ -524,6 +544,7 @@ export class Controller implements Disposable {
     if (session !== null) {
       this.textViewModel.restoreMode(session.textMode);
       this.audioService.setOn(session.soundOn);
+      this.context.restoreGridDivisions(session.gridDivisions);
     }
 
     // Last, because registering hands this chart the page's keyboard: a
@@ -549,6 +570,7 @@ export class Controller implements Disposable {
       && !(navigation.figureEntry && navigation.subplotEntry && navigation.traceEntry);
     return {
       navigation: moved ? navigation : null,
+      gridDivisions: this.context.captureGridDivisions(),
       textMode: this.textService.currentMode,
       soundOn: this.audioService.isOn,
       brailleOn: this.brailleService.isEnabled,
@@ -980,6 +1002,7 @@ export class Controller implements Disposable {
     this.descriptionViewModel.dispose();
     this.displayViewModel.dispose();
     this.goToExtremaViewModel.dispose();
+    this.gridDivisionViewModel.dispose();
     this.objectListViewModel.dispose();
     this.reviewViewModel.dispose();
     this.candlestickDeltaViewModel.dispose();
@@ -996,6 +1019,7 @@ export class Controller implements Disposable {
 
     this.chatService.dispose();
     this.candlestickDeltaService.dispose();
+    this.gridDivisionService.dispose();
     this.objectListService.dispose();
     this.textService.dispose();
     this.reviewService.dispose();
@@ -1031,6 +1055,7 @@ export class Controller implements Disposable {
     this.viewModelRegistry.register('braille', this.brailleViewModel);
     this.viewModelRegistry.register('candlestickDelta', this.candlestickDeltaViewModel);
     this.viewModelRegistry.register('goToExtrema', this.goToExtremaViewModel);
+    this.viewModelRegistry.register('gridDivision', this.gridDivisionViewModel);
     this.viewModelRegistry.register('objectList', this.objectListViewModel);
     this.viewModelRegistry.register('review', this.reviewViewModel);
     this.viewModelRegistry.register('description', this.descriptionViewModel);

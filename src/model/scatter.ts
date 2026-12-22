@@ -1,7 +1,7 @@
 import type { ExtremaTarget } from '@type/extrema';
 import type { MaidrLayer, ScatterPoint } from '@type/grammar';
 import type { MovableDirection } from '@type/movable';
-import type { GridNavigable, PointCloudAddressable, PointCloudHighlightable, PointNavigable, XValue } from '@type/navigation';
+import type { GridDivision, GridNavigable, PointCloudAddressable, PointCloudHighlightable, PointNavigable, XValue } from '@type/navigation';
 import type { AudioState, AxisType, BrailleState, DescriptionStat, DescriptionState, HighlightState, TextAside, TextState, TraceEmptyState, TraceState } from '@type/state';
 import type { MessageKey } from '@util/i18n';
 import type { Dimension, NearestPoint } from './abstract';
@@ -324,10 +324,17 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   private readonly maxZ: number;
 
   // Grid navigation state
-  private gridCells: GridCell[][] | null = null;
-  private buildDeferredGrid?: () => GridCell[][];
-  private readonly numGridRows: number;
-  private readonly numGridCols: number;
+  /** The grid as last built, or null before the first use and without one. */
+  private builtGrid: GridCell[][] | null = null;
+  /** The axes' own division, or null when they do not describe a grid. */
+  private readonly authoredGrid: GridDivision | null;
+  /** Cuts the axes' range into a division; absent without a grid and once disposed. */
+  private buildGrid?: (division: GridDivision) => GridCell[][];
+  /**
+   * The division the reader chose, or null for the axes' own. Kept on the
+   * whole cloud's trace, so its category views are cut the same way.
+   */
+  private chosenGrid: GridDivision | null = null;
   private gridRow: number;
   private gridCol: number;
   private isInGridMode: boolean;
@@ -342,10 +349,10 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    * thousand cell reads and a hundred allocations on a 100 x 100 grid.
    *
    * Once allocated, the grid is filled once by
-   * {@link buildGridCells}. The one thing that changes a count afterwards is
-   * {@link dispose}, which empties them, and which clears this so a disposed
-   * trace does not retain the matrix or report counts its cells no longer
-   * hold.
+   * {@link buildGridCells}. Two things change a count afterwards, and both
+   * clear this: a new division, which builds another grid, and
+   * {@link dispose}, which empties the cells, so a disposed trace does not
+   * retain the matrix or report counts its cells no longer hold.
    */
   private gridCounts: { values: number[][]; max: number } | null = null;
 
@@ -594,25 +601,24 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     const gridConfig = this.resolveGridConfig(layer);
     if (gridConfig) {
       const { xMin, xMax, xTickStep, yMin, yMax, yTickStep } = gridConfig;
-      this.numGridCols = Math.round((xMax - xMin) / xTickStep);
-      this.numGridRows = Math.round((yMax - yMin) / yTickStep);
-      const build = (): GridCell[][] => this.buildGridCells(
+      const authored = {
+        rows: Math.round((yMax - yMin) / yTickStep),
+        cols: Math.round((xMax - xMin) / xTickStep),
+      };
+      this.authoredGrid = authored;
+      // The axes' own division keeps their tick step, so its cells end on the
+      // ticks the chart draws; any other cuts the range evenly.
+      //
+      // Built on first use rather than here: a fine grid can dwarf the points
+      // it holds, and most readers never enter it.
+      this.buildGrid = ({ rows, cols }) => this.buildGridCells(
         data,
-        this.computeGridSteps(xMin, xMax, xTickStep),
-        this.computeGridSteps(yMin, yMax, yTickStep),
+        this.computeGridSteps(xMin, xMax, cols === authored.cols ? xTickStep : (xMax - xMin) / cols),
+        this.computeGridSteps(yMin, yMax, rows === authored.rows ? yTickStep : (yMax - yMin) / rows),
         allSvgClones,
       );
-      // A fine grid can dwarf the points it holds. Allocate category grids
-      // only on entering them, never once per legend entry on chart load.
-      if (view) {
-        this.buildDeferredGrid = build;
-      } else {
-        this.gridCells = build();
-      }
     } else {
-      this.gridCells = null;
-      this.numGridRows = 0;
-      this.numGridCols = 0;
+      this.authoredGrid = null;
     }
 
     // A point's slot inside its own column, for every column, in one pass.
@@ -750,7 +756,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     if (!this.view?.source) {
       this.svgClones.forEach(el => Svg.isOwned(el) && el.remove());
     }
-    this.buildDeferredGrid = undefined;
+    this.buildGrid = undefined;
     this.svgClones.length = 0;
     if (this.highlightXValues) {
       this.highlightXValues.length = 0;
@@ -761,7 +767,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     this.highlightCenters = null;
 
     // Grid and grid-cell navigation hold the same clones by another route.
-    this.gridCells?.forEach(row => row.forEach((cell) => {
+    this.builtGrid?.forEach(row => row.forEach((cell) => {
       cell.svgElements.length = 0;
       cell.points.length = 0;
     }));
@@ -2645,11 +2651,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    * @param enabled - Whether grid navigation is on
    */
   public setGridMode(enabled: boolean): void {
-    if (enabled && this.buildDeferredGrid) {
-      this.gridCells = this.buildDeferredGrid();
-      this.buildDeferredGrid = undefined;
-    }
-    if (!this.gridCells) {
+    if (!this.supportsGridMode()) {
       this.isInGridMode = false;
       return;
     }
@@ -2660,6 +2662,65 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       this.gridRow = cell?.row ?? 0;
       this.gridCol = cell?.col ?? 0;
       this.pointModeExitIndex = null;
+    }
+  }
+
+  /** The trace that holds the reader's division for the whole cloud. */
+  private get gridOwner(): ScatterTrace {
+    return this.scaleSource?.gridOwner ?? this;
+  }
+
+  private get gridDivision(): GridDivision {
+    return this.gridOwner.chosenGrid ?? this.authoredGrid ?? { rows: 0, cols: 0 };
+  }
+
+  private get numGridRows(): number {
+    return this.gridDivision.rows;
+  }
+
+  private get numGridCols(): number {
+    return this.gridDivision.cols;
+  }
+
+  /**
+   * The grid's cells, cut as the reader last asked. Rebuilt when the division
+   * has changed since, on this trace or on another view of the same cloud.
+   */
+  private get gridCells(): GridCell[][] | null {
+    const { rows, cols } = this.gridDivision;
+    const built = this.builtGrid;
+    if (this.buildGrid && (built === null || built.length !== rows || built[0].length !== cols)) {
+      this.builtGrid = this.buildGrid({ rows, cols });
+      this.gridCounts = null;
+    }
+    return this.builtGrid;
+  }
+
+  public getAuthoredGrid(): GridDivision | null {
+    return this.authoredGrid;
+  }
+
+  public getChosenGrid(): GridDivision | null {
+    return this.gridOwner.chosenGrid;
+  }
+
+  /**
+   * Cuts the grid into another number of rows and columns. A reader in grid
+   * navigation stays where they were: in the new cell that holds the middle
+   * of the one they were on.
+   *
+   * No notifyStateUpdate(), as for {@link setGridMode}: the caller announces.
+   *
+   * @param division - The rows and columns, or null for the axes' own
+   */
+  public setGridDivision(division: GridDivision | null): void {
+    const from = this.isInGridMode ? this.gridCells?.[this.gridRow][this.gridCol] : undefined;
+    this.gridOwner.chosenGrid = division;
+    const grid = from && this.gridCells;
+    if (grid) {
+      const middle = (range: { min: number; max: number }): number => (range.min + range.max) / 2;
+      this.gridRow = Math.max(0, this.findGridBin(middle(from.yRange), grid.map(row => row[0].yRange)));
+      this.gridCol = Math.max(0, this.findGridBin(middle(from.xRange), grid[0].map(cell => cell.xRange)));
     }
   }
 
@@ -2710,7 +2771,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   }
 
   public supportsGridMode(): boolean {
-    return this.gridCells !== null || !!this.buildDeferredGrid;
+    return this.authoredGrid !== null;
   }
 
   public isGridModeActive(): boolean {
@@ -3268,6 +3329,12 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
 
   /**
    * Computes bin boundaries for one axis.
+   *
+   * Inner edges are rounded to 14 significant digits, which clears the
+   * floating-point noise of the arithmetic (0.1 * 3) without moving an edge.
+   * Rounding to a fixed number of decimals collapsed the bins of an axis
+   * whose whole range is a few thousandths. The outer edges are the axis's
+   * own, so a point drawn at its end is never cut off.
    * @returns Array of { min, max } ranges. Last bin extends to axisMax.
    */
   private computeGridSteps(
@@ -3275,14 +3342,14 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     axisMax: number,
     tick: number,
   ): { min: number; max: number }[] {
-    const steps: { min: number; max: number }[] = [];
     const numBins = Math.round((axisMax - axisMin) / tick);
-    for (let i = 0; i < numBins; i++) {
-      const binMin = axisMin + i * tick;
-      const binMax = i === numBins - 1 ? axisMax : axisMin + (i + 1) * tick;
-      steps.push({ min: Math.round(binMin * 1000) / 1000, max: Math.round(binMax * 1000) / 1000 });
-    }
-    return steps;
+    const edge = (i: number): number => {
+      if (i === 0) {
+        return axisMin;
+      }
+      return i === numBins ? axisMax : Number((axisMin + i * tick).toPrecision(14));
+    };
+    return Array.from({ length: numBins }, (_, i) => ({ min: edge(i), max: edge(i + 1) }));
   }
 
   /**

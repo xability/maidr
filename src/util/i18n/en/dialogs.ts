@@ -63,6 +63,18 @@ export const dialogs = {
   'dialogs.extremaReturningTo': 'Returning to extrema options: {label}',
   'dialogs.extremaReturning': 'Returning to extrema options',
 
+  // Grid size dialog.
+  'dialogs.gridDivisionTitle': 'Grid size',
+  'dialogs.gridDivisionHelp': 'Type rows and columns, such as 4 6, or choose a size with the Up and Down arrows. Enter applies it, Escape closes.',
+  'dialogs.gridDivisionInput': 'Rows and columns',
+  'dialogs.gridDivisionOptions': 'Grid sizes',
+  'dialogs.gridDivisionSize': '{rows} by {cols}',
+  'dialogs.gridDivisionChartDefault': 'chart default',
+  'dialogs.gridDivisionBraille': 'fits your braille display',
+  'dialogs.gridDivisionInvalid': 'Type one or two numbers from 1 to {max}, rows first: 4 6 is 4 rows and 6 columns.',
+  'dialogs.gridDivisionCancel': 'Cancel',
+  'dialogs.gridDivisionApply': 'Apply',
+
   // Object list dialog.
   'dialogs.objectListTitle': 'Object list',
   'dialogs.objectListClose': 'Close object list',

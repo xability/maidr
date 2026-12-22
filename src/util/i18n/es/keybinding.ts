@@ -124,6 +124,7 @@ export const keybinding = {
   'keybinding.commandPaletteSearchLabel': 'Buscar comandos',
   'keybinding.commandPaletteListLabel': 'Comandos disponibles',
   'keybinding.openObjectList': 'Abrir la lista de objetos',
+  'keybinding.openGridDivision': 'Definir el tamaño de la cuadrícula (diagrama de dispersión)',
   'keybinding.objectListFirst': 'Ir al primer objeto',
   'keybinding.objectListLast': 'Ir al último objeto',
   'keybinding.objectListPageUp': 'Subir diez objetos',

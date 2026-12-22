@@ -152,4 +152,5 @@ export const text = {
   'text.unavailableBecause': '{message} : {reason}',
   'text.pointPosition': '{point}; {position} sur {total}',
   'text.noObjectList': 'Cette couche n\'a pas de liste des objets. Parcourez-la avec les flèches.',
+  'text.noGrid': 'Cette couche n\'a pas de grille à diviser.',
 } satisfies Partial<Record<MessageKey, string>>;

@@ -114,3 +114,55 @@ test('compare depth at a single position, then isolate each instrument at the sa
   await hear(page, 's', 'Sound is separate');
   await hear(page, 'Space', 'Station is 2', 'Bay, Cape, Inlet');
 });
+
+test('type a grid size, move between its cells, and find it again after leaving the chart', async ({ page }) => {
+  await new ScatterPage(page).open();
+  await hear(page, 'ArrowRight', '4 points');
+  await page.keyboard.press('Shift+G');
+  const dialog = page.getByRole('dialog', { name: 'Grid size' });
+  await expect(dialog.getByRole('combobox')).toBeFocused();
+
+  // X 0 to 10 in 10 columns, Y 0 to 10 in 5 rows: the column at x = 1 is the
+  // second, and its top point, y = 3, is in the second row.
+  await page.keyboard.type('5 10');
+  await hear(page, 'Enter', 'GRID NAVIGATION: 5 by 10 GRID', 'Cell [2,2]');
+  await expect(dialog).toBeHidden();
+  await hear(page, 'ArrowDown', 'Cell [1,2]');
+
+  await page.keyboard.press('Shift+G');
+  await expect(dialog.getByRole('option', { selected: true })).toHaveText('5 by 10, current');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await hear(page, 'ArrowRight', 'Cell [1,3]');
+
+  // Out to a control before the chart, and back with Tab.
+  await page.evaluate(() => {
+    const button = document.createElement('button');
+    button.id = 'before-chart';
+    document.body.prepend(button);
+    button.focus();
+  });
+  await expect(page.locator('#before-chart')).toBeFocused();
+  await hear(page, 'Tab', 'X is');
+  await page.keyboard.press('Shift+G');
+  await expect(dialog.getByRole('option', { selected: true })).toHaveText('5 by 10, current');
+});
+
+test('choose a grid size from braille with the arrows and return to the braille field', async ({ page }) => {
+  await new ScatterPage(page).open();
+  await page.keyboard.press('Alt+Shift+ArrowUp');
+  await page.keyboard.press('b');
+  const braille = page.locator(`textarea[id^="${TestConstants.BRAILLE_TEXTAREA}"]`);
+  await expect(braille).toBeFocused();
+  const before = await braille.inputValue();
+
+  await page.keyboard.press('Shift+G');
+  const dialog = page.getByRole('dialog', { name: 'Grid size' });
+  await expect(dialog.getByRole('option', { selected: true })).toHaveText('2 by 2, chart default, current');
+  await page.keyboard.press('ArrowDown');
+  await hear(page, 'Enter', 'Grid 3 by 3', 'Cell [1,1]');
+
+  await expect(braille).toBeFocused();
+  expect(await braille.inputValue()).not.toBe(before);
+  await hear(page, 'ArrowRight', 'Cell [1,2]');
+});

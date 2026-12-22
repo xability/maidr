@@ -106,6 +106,7 @@ const SECTION_ORDER: Readonly<Record<Exclude<HelpSectionId, 'other'>, readonly s
     'OBJECT_LIST_TOGGLE',
     'ROTOR_NEXT_NAV',
     'ROTOR_PREV_NAV',
+    'OPEN_GRID_DIVISION',
   ],
   tools: [
     'TOGGLE_HELP',

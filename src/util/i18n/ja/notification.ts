@@ -53,4 +53,6 @@ export const notification = {
   'notification.deltaPickerDescription': '各ローソク足と比較する基準線を選んでください。上下の矢印キーで移動し、Enter キーを押します。選択後は {alt} L キーで比較のオンとオフを切り替えられます。',
   'notification.deltaPickerListLabel': '基準線の一覧',
   'notification.objectListGone': '{label}はもうチャートにありません',
+  'notification.gridSize': 'グリッド {rows}行{cols}列',
+  'notification.gridDivided': '{grid}。{cell}',
 } satisfies Partial<Record<MessageKey, string>>;

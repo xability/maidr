@@ -6,6 +6,7 @@ import commandPaletteReducer from './viewModel/commandPaletteViewModel';
 import descriptionReducer from './viewModel/descriptionViewModel';
 import displayReducer from './viewModel/displayViewModel';
 import goToExtremaReducer from './viewModel/goToExtremaViewModel';
+import gridDivisionReducer from './viewModel/gridDivisionViewModel';
 import helpMenuReducer from './viewModel/helpViewModel';
 import objectListReducer from './viewModel/objectListViewModel';
 import reviewReducer from './viewModel/reviewViewModel';
@@ -23,6 +24,7 @@ const reducers = {
   display: displayReducer,
   goToExtrema: goToExtremaReducer,
   help: helpMenuReducer,
+  gridDivision: gridDivisionReducer,
   objectList: objectListReducer,
   review: reviewReducer,
   settings: settingsReducer,

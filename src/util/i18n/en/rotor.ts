@@ -8,7 +8,7 @@ export const rotor = {
   'rotor.gridMode': 'GRID NAVIGATION',
   'rotor.intersectionMode': 'INTERSECTING POINT NAVIGATION',
   'rotor.pointMode': 'POINT NAVIGATION',
-  'rotor.gridModeDimensions': 'GRID NAVIGATION: {rows}×{cols} GRID',
+  'rotor.gridModeDimensions': 'GRID NAVIGATION: {rows} by {cols} GRID',
 
   // Directions, and the nouns the boundary messages name.
   'rotor.directionAbove': 'above',
