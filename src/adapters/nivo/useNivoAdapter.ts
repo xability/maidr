@@ -59,7 +59,7 @@ export function buildNivoData(
   container: HTMLElement,
   config: NivoAdapterConfig,
   scope: string,
-  layers: NivoLayerInfo[] = extractNivoLayers(config.type, config.props),
+  layers: NivoLayerInfo[] = extractNivoLayers(config.type, config.props, config),
 ): { data: MaidrData; complete: boolean } {
   clearTaggedElements(container);
   const selectors = resolveNivoSelectors(container, layers, scope);
@@ -81,7 +81,7 @@ export function useNivoAdapter(
   config: NivoAdapterConfig,
   containerRef: RefObject<HTMLDivElement | null>,
 ): MaidrData {
-  const { id, title, subtitle, caption, type, props } = config;
+  const { id, title, subtitle, caption, type, props, xClusters, yClusters } = config;
   // Read on the first render without a DOM, so the chart announces from the
   // start; the layout effect adds the selectors before the first paint.
   const [maidrData, setMaidrData] = useState<MaidrData>(() => nivoToMaidr(config));
@@ -102,7 +102,7 @@ export function useNivoAdapter(
   // that, the observer was torn down and rebuilt on each render, dropping any
   // mutation records it had not yet delivered. The layers carry everything the
   // tagging depends on, so equal layers and metadata need no new pass.
-  const layers = extractNivoLayers(type, props);
+  const layers = extractNivoLayers(type, props, { xClusters, yClusters });
   const input = JSON.stringify([id, title, subtitle, caption, layers]);
   const latestRef = useRef<{ config: NivoAdapterConfig; layers: NivoLayerInfo[] }>({ config, layers });
   latestRef.current = { config: { id, title, subtitle, caption, type, props }, layers };

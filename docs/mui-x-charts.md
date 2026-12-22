@@ -54,6 +54,7 @@ Axis labels come from each axis' `label`, series names from each series' `label`
 | `caption` | `string` | No | Chart caption. |
 | `chartType` | `'bar' \| 'line' \| 'scatter' \| 'pie' \| 'sparkline' \| 'gauge' \| 'radar' \| 'heatmap' \| 'funnel' \| 'sankey'` | No | Which chart `children` is. Only needed when neither the component's name nor the rendered SVG says so. |
 | `percentileBands` | `{ median: string; bands: { series: string; lower: number; upper: number }[]; title?: string; name?: string }[]` | No | A `LineChart`'s fan charts: the median's series and each band's stacked `area` series, by `id` or `label`. See [Fan Chart](#fan-chart-experimental). |
+| `xClusters`, `yClusters` | `Record<string, string> \| (string \| null)[]` | No | The cluster of each column and row of a heatmap. See [Clustered heatmap](#clustered-heatmap). |
 
 The kind of chart is read from the component's name (`BarChart`, `LineChart`, `ScatterChart`, `PieChart`, `SparkLineChart`, `Gauge`, `RadarChart`, `Heatmap`, `FunnelChart`, `SankeyChart`, and their `Pro`/`Premium` variants). A production build that minifies the name away still works: the adapter then reads the kind from the class names MUI puts on the rendered plot.
 
@@ -304,6 +305,29 @@ import { Heatmap } from '@mui/x-charts-pro/Heatmap';
 ```
 
 Each entry is `[xIndex, yIndex, value]`.
+
+##### Clustered heatmap
+
+A clustered heatmap is a heatmap whose rows and columns are in the order of their clusters. Say which cluster each belongs to with `xClusters` and `yClusters`:
+
+```tsx
+<MaidrMuiCharts
+  id="genes"
+  title="Gene Expression"
+  xClusters={{ s1: 'Control', s2: 'Control', s3: 'Treated' }}
+  yClusters={{ BRCA1: 'Repair', TP53: 'Repair', MYC: 'Growth' }}
+>
+  <Heatmap
+    width={500}
+    height={300}
+    xAxis={[{ data: ['s1', 's2', 's3'] }]}
+    yAxis={[{ data: ['BRCA1', 'TP53', 'MYC'] }]}
+    series={[{ data: [[0, 0, 6], [1, 0, 5], [2, 0, 1], [0, 1, 5], [1, 1, 4], [2, 1, 2], [0, 2, 1], [1, 2, 2], [2, 2, 6]] }]}
+  />
+</MaidrMuiCharts>
+```
+
+Each is an object from label to cluster name, or a list with one name per column (left to right) or per row (top to bottom), with `null` for one in no cluster. MAIDR then reads each cell with its clusters, and the rotor can jump from one cluster to the next.
 
 ### Experimental chart types
 

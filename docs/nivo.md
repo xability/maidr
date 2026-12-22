@@ -64,6 +64,7 @@ Axis labels come from Nivo's axis `legend` fields: `axisBottom.legend` (or `axis
 | `title` | `string` | No | Chart title displayed in text descriptions. |
 | `subtitle` | `string` | No | Chart subtitle. |
 | `caption` | `string` | No | Chart caption. |
+| `xClusters`, `yClusters` | `Record<string, string> \| (string \| null)[]` | No | The cluster of each column and row of a heatmap. See [Clustered heatmap](#clustered-heatmap). |
 
 `<MaidrNivo>` reads the props of the first component element among its children. Put one chart in each `<MaidrNivo>`. If it finds no chart, it logs a console warning.
 
@@ -276,6 +277,32 @@ Each row is `{ id, data: [{ x, y }] }`, where `y` is the cell value. The columns
 
 A `null` value is read as an empty cell. Nivo still draws that cell in its `emptyColor`, so it is still highlighted. Nivo shows the column axis at the top by default, so the column label is taken from `axisTop.legend`, falling back to `axisBottom.legend`.
 
+#### Clustered heatmap
+
+A clustered heatmap is a heatmap whose rows and columns are in the order of their clusters. Say which cluster each belongs to with `xClusters` and `yClusters`:
+
+```tsx
+<MaidrNivo
+  id="genes"
+  title="Gene Expression"
+  type="heatmap"
+  xClusters={{ s1: 'Control', s2: 'Control', s3: 'Treated' }}
+  yClusters={{ BRCA1: 'Repair', TP53: 'Repair', MYC: 'Growth' }}
+>
+  <HeatMap
+    width={600}
+    height={400}
+    data={[
+      { id: 'BRCA1', data: [{ x: 's1', y: 6 }, { x: 's2', y: 5 }, { x: 's3', y: 1 }] },
+      { id: 'TP53', data: [{ x: 's1', y: 5 }, { x: 's2', y: 4 }, { x: 's3', y: 2 }] },
+      { id: 'MYC', data: [{ x: 's1', y: 1 }, { x: 's2', y: 2 }, { x: 's3', y: 6 }] },
+    ]}
+  />
+</MaidrNivo>
+```
+
+Each is an object from label to cluster name, or a list with one name per column (left to right) or per row (top to bottom), with `null` for one in no cluster. MAIDR then reads each cell with its clusters, and the rotor can jump from one cluster to the next.
+
 ### Box Plot
 
 `@nivo/boxplot` takes raw observations (`{ group, subGroup?, value }`) and computes each box itself. MAIDR repeats that computation the way Nivo does it, with the same grouping, sorting and interpolation, so the numbers you hear are the numbers drawn.
@@ -411,6 +438,8 @@ interface NivoAdapterConfig {
   caption?: string;
   type: NivoChartType;
   props: Readonly<Record<string, unknown>>; // the chart's props, read only
+  xClusters?: HeatmapClusters; // the cluster of each heatmap column
+  yClusters?: HeatmapClusters; // the cluster of each heatmap row
 }
 ```
 

@@ -33,7 +33,6 @@
 
 import type {
   AxisConfig,
-  HeatmapData,
   LinePoint,
   Maidr,
   MaidrLayer,
@@ -42,6 +41,7 @@ import type {
   ScatterPoint,
   SegmentedPoint,
 } from '../../type/grammar';
+import type { HeatmapClusterOptions } from '../shared/heatmapClusters';
 import type {
   TableauAdapterOptions,
   TableauClassifiedColumn,
@@ -55,6 +55,7 @@ import type {
   WorksheetSnapshot,
 } from './types';
 import { Orientation, TraceType } from '../../type/grammar';
+import { withHeatmapClusters } from '../shared/heatmapClusters';
 import { drawsPrCurves, namesRate } from '../shared/prCurveAxes';
 import { classifyColumns, toCategoryKey, toDateValue, toFiniteNumber } from './fields';
 
@@ -1157,6 +1158,7 @@ function buildScatterData(
  * @param group - The series dimension, laid along y.
  * @param value - The measure the cells are shaded by.
  * @param rows - The worksheet's rows, in view order.
+ * @param clusters - The clusters the page gave the columns and rows.
  * @returns The grid and its cell index — **row-reversed**, to match
  * `Heatmap`'s own constructor, which reverses `y` and `points` so that row 0 is
  * the bottom of the drawn grid. Without the reversal, arrow-key row N would
@@ -1167,6 +1169,7 @@ function buildHeatData(
   group: TableauDimensionColumn,
   value: TableauMeasureColumn,
   rows: readonly TableauRow[],
+  clusters: HeatmapClusterOptions,
 ): LayerBuild | null {
   const x = distinctKeys(rows, category.viewIndex);
   const y = distinctKeys(rows, group.viewIndex);
@@ -1207,7 +1210,7 @@ function buildHeatData(
     cells.push(bandCells);
   }
 
-  const data: HeatmapData = { x, y, points };
+  const data = withHeatmapClusters({ x, y, points }, clusters);
   return { data, cells: [...cells].reverse() };
 }
 
@@ -1220,6 +1223,7 @@ function buildHeatData(
  * @param horizontal - Whether the layer is horizontal. Only the bar families
  * are oriented, so only they read it; the rest ignore it.
  * @param legend - A point cloud's legend dimension; no other family reads it.
+ * @param clusters - A heatmap's clusters; no other family reads them.
  * @returns The built payload, or `null` when the worksheet yields no data.
  */
 function buildData(
@@ -1228,6 +1232,7 @@ function buildData(
   rows: readonly TableauRow[],
   horizontal: boolean,
   legend: TableauDimensionColumn | null,
+  clusters: HeatmapClusterOptions,
 ): LayerBuild | null {
   const { category, group, value, measures, dimensions } = plan;
 
@@ -1250,7 +1255,7 @@ function buildData(
     case 'heat':
       return category === null || group === null || value === null
         ? null
-        : buildHeatData(category, group, value, rows);
+        : buildHeatData(category, group, value, rows, clusters);
     default:
       return null;
   }
@@ -1600,7 +1605,7 @@ function buildLayer(
     && (family === 'bar' || family === 'segmented');
 
   const legend = family === 'scatter' ? scatterLegend(snapshot, plan, override) : null;
-  const build = buildData(type, plan, snapshot.rows, horizontal, legend);
+  const build = buildData(type, plan, snapshot.rows, horizontal, legend, override);
   if (build === null) {
     warnOnce(
       warned,

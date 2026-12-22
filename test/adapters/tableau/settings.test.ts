@@ -33,6 +33,7 @@ describe('parseTableauSettings', () => {
           axes: { x: 'Sales (USD)', y: 'Region' },
         },
         'Trend': { title: 'Sales over time', stepDirection: 'hv' },
+        'Genes': { traceType: 'heat', xClusters: { s1: 'Control' }, yClusters: ['K1', 2, null] },
         'Scratch': { skip: true },
       },
     };
@@ -54,6 +55,16 @@ describe('parseTableauSettings', () => {
   ])('refuses %s where an options object belongs', (_label, raw) => {
     expect(parseTableauSettings(raw).error).toBe(
       'The settings must be a JSON object, written between { and }.',
+    );
+  });
+
+  it.each([
+    ['a name alone', '"Control"'],
+    ['null', 'null'],
+    ['a list of objects', '[{"name":"Control"}]'],
+  ])('refuses clusters given as %s', (_label, clusters) => {
+    expect(parseTableauSettings(`{"overrides":{"Genes":{"xClusters":${clusters}}}}`).error).toBe(
+      'overrides["Genes"].xClusters must be an object from label to cluster name, or a list of cluster names.',
     );
   });
 

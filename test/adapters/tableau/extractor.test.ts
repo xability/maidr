@@ -709,6 +709,62 @@ describe('tableau extractor', () => {
       expect(data.points.every(row => row.length === data.x.length)).toBe(true);
     });
 
+    it('carries the clusters an override gives a heat map, and only there', () => {
+      const snapshot = fakeSnapshot({
+        columns: [category(), region(), measure()],
+        rows: [
+          ['Chairs', 'East', 1],
+          ['Tables', 'East', 2],
+          ['Chairs', 'West', 3],
+          ['Tables', 'West', 4],
+        ],
+      });
+      const clusters = { xClusters: { Chairs: 'Seating', Tables: 'Surfaces' }, yClusters: ['Coast', null] };
+      const read = (traceType: TraceType): unknown =>
+        layerOf(extractTableau([snapshot], { overrides: { [snapshot.name]: { traceType, ...clusters } } })).data;
+
+      expect(read(TraceType.HEATMAP)).toEqual({
+        x: ['Chairs', 'Tables'],
+        y: ['East', 'West'],
+        points: [[1, 2], [3, 4]],
+        ...clusters,
+      });
+      expect(JSON.stringify(read(TraceType.DODGED))).not.toContain('Seating');
+    });
+
+    it('reads a heat map whose clusters are a third dimension by the labels an override names', () => {
+      // As the guide says: `Coast` sits on Rows beside `Region`.
+      const extraction = extractTableau([
+        fakeSnapshot({
+          name: 'Nested',
+          columns: [
+            fakeColumn('Coast', 'string', 0),
+            fakeColumn('Region', 'string', 1),
+            fakeColumn('Category', 'string', 2),
+            fakeColumn('SUM(Sales)', 'float', 3),
+          ],
+          rows: [
+            ['Atlantic', 'East', 'Chairs', 1],
+            ['Atlantic', 'East', 'Tables', 2],
+            ['Pacific', 'West', 'Chairs', 3],
+            ['Pacific', 'West', 'Tables', 4],
+          ],
+        }),
+      ], { overrides: { Nested: {
+        traceType: TraceType.HEATMAP,
+        x: 'Category',
+        z: 'Region',
+        yClusters: { East: 'Atlantic', West: 'Pacific' },
+      } } });
+
+      expect(layerOf(extraction).data).toEqual({
+        x: ['Chairs', 'Tables'],
+        y: ['East', 'West'],
+        points: [[1, 2], [3, 4]],
+        yClusters: { East: 'Atlantic', West: 'Pacific' },
+      });
+    });
+
     it('leaves a cell Tableau drew no value at as a gap rather than a zero', () => {
       // A NULL measure arrives as a `null` nativeValue over a grid that is
       // otherwise complete, so `isCompleteGrid` does not stand in the way. A

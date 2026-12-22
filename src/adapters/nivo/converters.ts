@@ -1,3 +1,4 @@
+import type { HeatmapClusterOptions } from '@adapters/shared/heatmapClusters';
 import type {
   AxisConfig,
   AxisFormat,
@@ -12,6 +13,7 @@ import type {
   StepDirection,
 } from '@type/grammar';
 import type { NivoAdapterConfig, NivoChartType, NivoLayerInfo } from './types';
+import { withHeatmapClusters } from '@adapters/shared/heatmapClusters';
 import { pieGeometry } from '@adapters/shared/pieGeometry';
 import { drawsPrCurves } from '@adapters/shared/prCurveAxes';
 import { Orientation, TraceType } from '@type/grammar';
@@ -617,9 +619,10 @@ function pieLayers(props: Props): NivoLayerInfo[] {
  * neither.
  *
  * @param props - The chart's props
+ * @param clusters - The clusters the author gave the columns and rows
  * @returns The layer, or none when the grid is empty
  */
-function heatmapLayers(props: Props): NivoLayerInfo[] {
+function heatmapLayers(props: Props, clusters: HeatmapClusterOptions | undefined): NivoLayerInfo[] {
   const rows = records(props.data);
   // Each label's column, so placing a cell is a lookup rather than a scan.
   const columnOf = new Map<string, number>();
@@ -657,7 +660,7 @@ function heatmapLayers(props: Props): NivoLayerInfo[] {
     id: '0',
     data: {
       kind: 'heatmap',
-      points: { x: columns, y: rows.map(row => toLabel(row.id)), points: values },
+      points: withHeatmapClusters({ x: columns, y: rows.map(row => toLabel(row.id)), points: values }, clusters),
     },
     xAxisLabel: axisLegend(props, 'axisTop', 'axisBottom'),
     yAxisLabel: axisLegend(props, 'axisLeft', 'axisRight'),
@@ -901,10 +904,12 @@ function summarize(
  *
  * @param type - Which Nivo chart the props belong to
  * @param props - The chart's props
+ * @param clusters - The clusters the author gave a heatmap's columns and
+ *                   rows; no other chart reads them
  * @returns The layers, in the order they are navigated; empty when the
  *          props hold no data
  */
-export function extractNivoLayers(type: NivoChartType, props: Props): NivoLayerInfo[] {
+export function extractNivoLayers(type: NivoChartType, props: Props, clusters?: HeatmapClusterOptions): NivoLayerInfo[] {
   switch (type) {
     case 'bar':
       return barLayers(props);
@@ -915,7 +920,7 @@ export function extractNivoLayers(type: NivoChartType, props: Props): NivoLayerI
     case 'pie':
       return pieLayers(props);
     case 'heatmap':
-      return heatmapLayers(props);
+      return heatmapLayers(props, clusters);
     case 'boxplot':
       return boxLayers(props);
     default:
@@ -1043,7 +1048,7 @@ export function assembleNivoFigure(
  * @returns MaidrData ready to pass to `<Maidr data={...}>`
  */
 export function nivoToMaidr(config: NivoAdapterConfig, scope?: string): MaidrData {
-  const layers = extractNivoLayers(config.type, config.props);
+  const layers = extractNivoLayers(config.type, config.props, config);
   const selectors = scope === undefined
     ? []
     : layers.map(layer => stampedSelectors(layer.marks, scope));

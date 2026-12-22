@@ -462,6 +462,37 @@ for the median — measured on plotly.js 2.35.2, and emitted only when each
 resolves to exactly one element of the drawn chart. The highlight is a marker
 at the x being read, on the fill's edge or on the median's line.
 
+## Clustered heatmaps
+
+A clustered heatmap is drawn as an ordinary heatmap whose rows and columns are
+in the order of their clusters. Say which cluster each belongs to with
+`type: 'heat'` in the trace's `meta`:
+
+```javascript
+Plotly.newPlot('genes', [{
+  type: 'heatmap',
+  x: ['s1', 's2', 's3'],
+  y: ['MYC', 'TP53', 'BRCA1'],
+  z: [[1, 2, 6], [5, 4, 2], [6, 5, 1]],
+  meta: { maidr: {
+    type: 'heat',
+    xClusters: { s1: 'Control', s2: 'Control', s3: 'Treated' },
+    yClusters: { BRCA1: 'Repair', TP53: 'Repair', MYC: 'Growth' },
+  } },
+}]);
+```
+
+Each is an object from label to cluster name, or a list with one name per column (left to right) or per row (top to bottom), with `null` for one in no cluster.
+Plotly draws the first row at the bottom, so a list for the rows runs the other
+way from `y`. MAIDR then reads each cell with its clusters, and the rotor can jump from one cluster to the next.
+`title` and `name` name the layer.
+
+A heatmap on nested axes, where `x` or `y` is two lists such as
+`[['Control', 'Control', 'Treated'], ['s1', 's2', 's3']]`, needs no
+declaration: the outer names are read as the clusters and the inner names as the
+labels, in the order plotly draws them. Clusters in `meta` win over the axis. A
+`histogram2d` on nested axes is read by its bins, so declare its clusters.
+
 ## Code Examples
 
 ### Stable chart types

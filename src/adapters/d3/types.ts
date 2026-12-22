@@ -39,6 +39,7 @@ import type {
   WaterfallPoint,
   WordCloudPoint,
 } from '../../type/grammar';
+import type { HeatmapClusterOptions } from '../shared/heatmapClusters';
 
 /**
  * A single axis spec for D3 binder input. Accepts either a plain string
@@ -400,7 +401,7 @@ export interface D3VolcanoConfig extends D3ManhattanConfig {
 /**
  * Configuration for binding a D3 heatmap.
  */
-export interface D3HeatmapConfig extends D3BinderConfig {
+export interface D3HeatmapConfig extends D3BinderConfig, HeatmapClusterOptions {
   /** CSS selector for the cell elements (e.g., `'rect.cell'`, `'rect'`). */
   selector: string;
   /** Accessor for the x-axis category value. @default 'x' */

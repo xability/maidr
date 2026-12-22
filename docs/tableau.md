@@ -308,6 +308,26 @@ Two things the summary data never reveals, and which therefore have no default:
 - **`orientation`** — `'horz'` or `'vert'`, the grammar's own values rather than the words they abbreviate. Read only by the bar family; a line, scatter, heatmap or pie layer ignores it. Nothing in the summary data says whether Tableau drew the bars horizontally, so the field is emitted only when you set it. Setting `'horz'` transposes the payload the adapter builds — magnitude on `x`, category on `y`, which is what MAIDR's bar model reads for an oriented layer — and swaps the default axis captions with it, so an explicit `axes` caption still names the axis it is written for. A value outside those two strings is not the same as leaving it unset: the model compares it against `'vert'` and treats anything else as horizontal, so the payload and the flag disagree and every bar sonifies as a non-number.
 - **`stepDirection`** — likewise for a step chart's convention: `'hv'`, `'vh'` or `'mid'`.
 
+### Clustered heatmap
+
+Name a heatmap's clusters with `xClusters` and `yClusters` on the worksheet's override:
+
+```js
+overrides: {
+  'Gene expression': {
+    traceType: 'heat',
+    x: 'Sample',
+    z: 'Gene',
+    xClusters: { s1: 'Control', s2: 'Control', s3: 'Treated' },
+    yClusters: { BRCA1: 'Repair', TP53: 'Repair', MYC: 'Growth' },
+  },
+}
+```
+
+Each is an object from label to cluster name, or a list with one name per column (left to right) or per row (top to bottom), with `null` for one in no cluster. MAIDR then reads each cell with its clusters, and the rotor can jump from one cluster to the next.
+
+A cluster dimension placed on a shelf beside the labels is not read as clusters. With such a view, set `x` and `z` to the two dimensions that label the columns and rows, as above, and name the clusters here.
+
 ## Refresh and Filters
 
 The binder listens on the `<tableau-viz>` element, which is an ordinary DOM `EventTarget` (the Tableau payload arrives in `event.detail`):
@@ -442,6 +462,7 @@ Every field is JSON-serializable by design, so the same object is what the [dash
 | `orientation` | `Orientation?` — `'horz'` or `'vert'` | Emitted only when set — the summary data does not reveal it. Read only by the bar family. Any other string is treated as horizontal by the model, not ignored. |
 | `stepDirection` | `StepDirection?` — `'hv'`, `'vh'` or `'mid'` | Emitted only when set, for a step reading. |
 | `axes` | `{ x?: string; y?: string; z?: string }?` | Axis labels. Default to the resolved columns' captions — swapped along with the payload on a horizontal bar layer. An explicit caption always wins, and names the axis as the layer emits it. |
+| `xClusters`, `yClusters` | `HeatmapClusters?` | The cluster of each column and row, read only by a heatmap. See [Clustered heatmap](#clustered-heatmap). |
 
 ### `bindTableauExtension(options?)`
 

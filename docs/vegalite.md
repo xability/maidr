@@ -420,6 +420,28 @@ const spec = {
 
 See [`examples/vegalite-bindheatmap.html`](https://github.com/xability/maidr/blob/main/examples/vegalite-bindheatmap.html) for a runnable version.
 
+##### Clustered heatmap
+
+A clustered heatmap is a `rect` heatmap whose rows and columns are in the order of their clusters. Declare which cluster each belongs to in `usermeta.maidr`:
+
+```js
+{
+  mark: 'rect',
+  encoding: {
+    x: { field: 'sample', type: 'nominal', sort: null },
+    y: { field: 'gene', type: 'nominal', sort: null },
+    color: { field: 'expression', type: 'quantitative' },
+  },
+  usermeta: { maidr: {
+    type: 'heat',
+    xClusters: { s1: 'Control', s2: 'Control', s3: 'Treated' },
+    yClusters: { BRCA1: 'Repair', TP53: 'Repair', MYC: 'Growth' },
+  } },
+}
+```
+
+Each is an object from label to cluster name, or a list with one name per column (left to right) or per row (top to bottom), with `null` for one in no cluster. MAIDR then reads each cell with its clusters, and the rotor can jump from one cluster to the next. An Altair chart declares them the same way, with `.properties(usermeta={"maidr": {...}})`.
+
 #### Box plot
 
 Vega-Lite's `boxplot` is a compound mark — it computes the five-number summary (min, Q1, median, Q3, max) plus outliers internally from raw rows. MAIDR reads that summary back from the rendered SVG so you can navigate each box and its outliers with arrow keys.
