@@ -1412,7 +1412,7 @@ A node-link diagram: nodes joined by undirected links. `data` is one entry per
     { source: 'Design reasoning', target: 'Client requests', weight: 0.2 },
   ],
   nodes: [                                // optional: what the links do not say
-    { name: 'Data', attributes: { 'Times coded': 42 } },
+    { name: 'Data', attributes: { 'Times coded': 42 }, selector: '#data' },
     { name: 'Collaboration' },            // linked to nobody
   ],
 }
@@ -1431,12 +1431,14 @@ A node-link diagram: nodes joined by undirected links. `data` is one entry per
   keeps each distinct label. A label on a loop, a link from a node to itself,
   is not read.
 - `nodes`, beside `data`, is optional, and lists only the nodes the links do
-  not fully describe: one linked to nobody, or one with `attributes` to
-  announce. `name` is the name the links use. `attributes` is free-form and
+  not fully describe: one linked to nobody, one with `attributes` to
+  announce, or one whose own element is to be outlined. `name` is the name the links use. `attributes` is free-form and
   read as a directed graph's is: announced as clauses in declared order, a
   column each in the description's table, and a sort or a filter in the
   object list. It adds nothing to `selectors`, which stays one element per
-  link.
+  link: a node's own `selector` names the element drawn for it, outlined with
+  its links and drawn with them on a tactile display. Without it a node is
+  shown by its links alone, and one linked to nobody not at all.
 - `label` and `nodes` are read by maidr.js releases after 5.2.0; an earlier
   version ignores both, so a node linked to nobody is missing from its reading.
 

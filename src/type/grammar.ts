@@ -1531,6 +1531,18 @@ export interface NetworkNodePoint {
    * as {@link DirectedGraphPoint.attributes} is.
    */
   attributes?: Record<string, string | number | boolean>;
+  /**
+   * The element drawn for the node. Outlined with the node's links when the
+   * reader is on it, and drawn with them on a tactile display, where lines
+   * alone do not show the nodes they join. The first match is used.
+   *
+   * Without it a node is shown by its links alone, so one linked to nobody is
+   * not shown at all.
+   *
+   * @example
+   * { name: 'Ada', selector: '#ada' }
+   */
+  selector?: string;
 }
 
 /**
@@ -2266,8 +2278,9 @@ export interface MaidrLayer {
   diagramType?: DiagramType;
   /**
    * The nodes of a `network` layer that its links do not fully describe: one
-   * linked to nobody, or one with attributes to announce. Every other node is
-   * named by the links in `data` and need not be listed.
+   * linked to nobody, one with attributes to announce, or one whose own
+   * element is to be outlined. Every other node is named by the links in
+   * `data` and need not be listed.
    *
    * Beside `data` rather than in it, so `data` and `selectors` stay one entry
    * per link. Other layer types do not read it.

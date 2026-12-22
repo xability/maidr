@@ -57,7 +57,7 @@ An edge is read the way it is drawn, not the way it is written, since the arrow 
 | An arrow in a `graph` (`a -- b [dir=forward]`) | A directed graph, rather than a network |
 | An edge cut at a cluster (`lhead`, `ltail`) | An edge into the nodes the cluster starts on, or out of those it ends on, counted once |
 
-Each node of a directed graph, and each link of a network, is paired with its own group in the drawing, so what the reader is on is outlined: the shapes of its group are stroked in the highlight colour over the colour Graphviz drew them in, and its fill and label are left as drawn. Graphviz numbers its groups `node1`, `edge1`, ... afresh in every drawing, so the adapter marks each group with `data-maidr-graphviz-node` or `data-maidr-graphviz-edge` and gives the SVG an id when it has none: two graphs on one page are kept apart.
+Each node, and each link of a network, is paired with its own group in the drawing, so what the reader is on is outlined: the shapes of its group are stroked in the highlight colour over the colour Graphviz drew them in, and its fill and label are left as drawn. Graphviz numbers its groups `node1`, `edge1`, ... afresh in every drawing, so the adapter marks each group with `data-maidr-graphviz-node` or `data-maidr-graphviz-edge` and gives the SVG an id when it has none: two graphs on one page are kept apart.
 
 ## Supported Graph Types
 
@@ -146,7 +146,7 @@ The node the reader is on is outlined. On a cluster every node inside it is outl
 
 #### Network [experimental]
 
-An undirected `graph` becomes a `network`: one link per edge, and every link of the node the reader is on is outlined, so the person is where the outlined links meet; in a group of two, both people outline the one link between them. A link between two people is a fact about the pair, not a way to go, so the reader moves through each connected group by degree rather than along the edges. Up and Down move to the next and previous group, entering a group on its most connected person the first time and, after that, on the person the reader left there. The rotor's **Links** unit follows the links: each Left or Right press goes to the next person linked to the one the walk started from, and an arrow move ends the walk, so the next press follows the links of the person the reader is on. Below, Ana, Ben, Chloe and Dev form one group, with Chloe the most connected, and Eli and Fay another.
+An undirected `graph` becomes a `network`: one link per edge, and the person the reader is on is outlined with every link they have. A tactile display draws the people and the links between them. A link between two people is a fact about the pair, not a way to go, so the reader moves through each connected group by degree rather than along the edges. Up and Down move to the next and previous group, entering a group on its most connected person the first time and, after that, on the person the reader left there. The rotor's **Links** unit follows the links: each Left or Right press goes to the next person linked to the one the walk started from, and an arrow move ends the walk, so the next press follows the links of the person the reader is on. Below, Ana, Ben, Chloe and Dev form one group, with Chloe the most connected, and Eli and Fay another.
 
 ```dot
 graph Team {

@@ -120,6 +120,7 @@ describe('a network drawn in clusters', () => {
       nodes: [
         { name: 'ana', attributes: { Cluster: 'Red team' } },
         { name: 'ben', attributes: { Cluster: 'Red team' } },
+        { name: 'dee' },
         { name: 'cy', attributes: { Cluster: 'Blue team' } },
       ],
     });

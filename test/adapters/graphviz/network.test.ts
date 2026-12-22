@@ -54,7 +54,7 @@ describe('an undirected Graphviz graph', () => {
   test('lists a node no edge touches beside the links', () => {
     const layer = layerOf(mount(friends)[0]);
 
-    expect(layer.nodes).toEqual([{ name: 'Loner' }]);
+    expect(layer.nodes?.map(node => node.name)).toEqual(['Ada', 'Grace', 'Alan', 'Edsger', 'Barbara', 'Loner']);
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -69,8 +69,11 @@ describe('an undirected Graphviz graph', () => {
     expect(data[1]).not.toHaveProperty('label');
   });
 
-  test('lists no nodes when every node has an edge', () => {
-    expect(layerOf(mount(undirected)[0])).not.toHaveProperty('nodes');
+  test('pairs each node with its own group', () => {
+    const [svg] = mount(friends);
+    const drawn = layerOf(svg).nodes?.map(node => document.querySelector(node.selector ?? '')?.querySelector('text')?.textContent);
+
+    expect(drawn).toEqual(['Ada', 'Grace', 'Alan', 'Edsger', 'Barbara', 'Loner']);
   });
 
   test('names every node by its DOT name when two are drawn with the same text', () => {
