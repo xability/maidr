@@ -154,11 +154,14 @@ export interface CompareModeInfo {
  *   rotor asks it to move (see {@link AbstractTrace.moveToRotorFilter}).
  * - `label`: the rotor unit name announced when cycling with Alt+Shift+Up/Down.
  * - `noun`: the phrase used in "No {noun} found ..." boundary messages.
+ * - `vertical`: whether Up and Down move within the unit too. Left out for a
+ *   unit that walks one axis, where the rotor says they are unavailable.
  */
 export interface RotorFilterUnit {
   key: string;
   label: string;
   noun: string;
+  vertical?: boolean;
 }
 
 export interface NearestPoint {
@@ -1456,9 +1459,10 @@ export abstract class AbstractTrace extends AbstractPlot<TraceState> implements 
    * Moves within an active rotor filter unit along the filtered axis.
    *
    * Called by {@link RotorNavigationService} when the current rotor mode is
-   * one of this trace's {@link getRotorFilterUnits}. Filter units navigate a
-   * single axis, so only `left`/`right` are dispatched here — the service
-   * announces `up`/`down` as unavailable without calling the model (matching
+   * one of this trace's {@link getRotorFilterUnits}. Most filter units
+   * navigate a single axis, so `up`/`down` are dispatched here only for a unit
+   * marked {@link RotorFilterUnit.vertical} — for any other the service
+   * announces them as unavailable without calling the model (matching
    * intersection mode). Implementations should move to the nearest point
    * matching the unit identified by `key` and notify observers, returning
    * true; when no such point exists they should call {@link notifyRotorBounds}
@@ -1473,7 +1477,7 @@ export abstract class AbstractTrace extends AbstractPlot<TraceState> implements 
    */
   public moveToRotorFilter(
     _key: string,
-    _direction: 'left' | 'right',
+    _direction: 'up' | 'down' | 'left' | 'right',
   ): boolean {
     this.notifyRotorBounds();
     return false;

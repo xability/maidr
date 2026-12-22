@@ -2,11 +2,13 @@ import type { ExtremaTarget } from '@type/extrema';
 import type { HeatmapData, MaidrLayer } from '@type/grammar';
 import type { Movable } from '@type/movable';
 import type { XValue } from '@type/navigation';
-import type { AudioState, AxisType, BrailleState, DescriptionState, TextState } from '@type/state';
+import type { AudioState, AxisType, BrailleState, DescriptionState, TextAside, TextState } from '@type/state';
 import type { BinRange } from '@util/binEdges';
-import type { Dimension, NearestPoint } from './abstract';
+import type { ClusterRun } from '@util/clusters';
+import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
 import { heatmapBins } from '@util/binEdges';
-import { defaultFormat } from '@util/format';
+import { clusterRuns, heatmapClusters } from '@util/clusters';
+import { defaultFormat, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { joinSelectorList, legacyListProblem, warnSelectors } from '@util/selectors';
@@ -48,6 +50,9 @@ function missingCell(): string {
 function measuredRow(row: readonly (number | null)[]): number[] {
   return row.map(cell => toBarValue(cell));
 }
+
+/** The key of the rotor unit that jumps from cluster to cluster. */
+const CLUSTER_UNIT = 'clusters';
 
 export class Heatmap extends AbstractTrace {
   protected get values(): number[][] {
@@ -102,6 +107,13 @@ export class Heatmap extends AbstractTrace {
   private readonly xBins: BinRange[] | undefined;
   private readonly yBins: BinRange[] | undefined;
 
+  /**
+   * The clusters of the columns, left to right, and of the rows, bottom row
+   * first like {@link y}. Empty where the producer named none.
+   */
+  private readonly xClusters: ClusterRun[];
+  private readonly yClusters: ClusterRun[];
+
   private readonly min: number;
   private readonly max: number;
 
@@ -120,6 +132,8 @@ export class Heatmap extends AbstractTrace {
     this.y = [...data.y].reverse();
     this.xBins = Heatmap.binsOf(data.xEdges, data.x.length, 'xEdges');
     this.yBins = Heatmap.binsOf(data.yEdges, data.y.length, 'yEdges')?.reverse();
+    this.xClusters = clusterRuns(heatmapClusters(data.xClusters, data.x, 'xClusters') ?? []);
+    this.yClusters = clusterRuns(heatmapClusters(data.yClusters, data.y, 'yClusters')?.reverse() ?? []);
     this.heatmapValues = [...data.points].reverse().map(measuredRow);
 
     // Measured cells only. `MathUtil.minMax` seeds from the first element and
@@ -206,6 +220,7 @@ export class Heatmap extends AbstractTrace {
     // producer gives the edges, as a histogram's bar is.
     const xBin = this.xBins?.[this.col];
     const yBin = this.yBins?.[this.row];
+    const asides = this.clusterAsides();
     return {
       main: { label: this.xAxis, value: this.x[this.col] },
       cross: { label: this.yAxis, value: this.y[this.row] },
@@ -215,7 +230,122 @@ export class Heatmap extends AbstractTrace {
         label: this.z,
         value: this.heatmapValues[this.row][this.col],
       },
+      ...(asides.length === 0 ? {} : { asides }),
     };
+  }
+
+  /**
+   * The clusters the current cell is in: its column's, then its row's, the
+   * order the cell itself is named in.
+   *
+   * Terse mode keeps the word "column" or "row", since the two sides are
+   * often numbered alike and "Cluster 1, Cluster 2" does not say which is
+   * which.
+   *
+   * @returns One aside per side the cell has a cluster on
+   */
+  private clusterAsides(): TextAside[] {
+    const asides: TextAside[] = [];
+    const column = Heatmap.clusterAt(this.xClusters, this.col);
+    if (column !== undefined) {
+      asides.push({
+        label: t('model.asideColumnCluster'),
+        value: column.name,
+        terse: t('model.columnClusterTerse', { name: column.name }),
+      });
+    }
+    const row = Heatmap.clusterAt(this.yClusters, this.row);
+    if (row !== undefined) {
+      asides.push({
+        label: t('model.asideRowCluster'),
+        value: row.name,
+        terse: t('model.rowClusterTerse', { name: row.name }),
+      });
+    }
+    return asides;
+  }
+
+  /**
+   * The cluster a row or column is in.
+   *
+   * @param runs - The clusters of that side
+   * @param index - The row or column
+   * @returns Its cluster, or undefined when it is in none
+   */
+  private static clusterAt(runs: readonly ClusterRun[], index: number): ClusterRun | undefined {
+    return runs.find(run => run.start <= index && index <= run.end);
+  }
+
+  /**
+   * The clusters of one side as the description lists them, each with how
+   * many rows or columns it holds.
+   *
+   * @param runs - The clusters, in reading order
+   * @returns The list
+   */
+  private static clusterList(runs: readonly ClusterRun[]): string {
+    return runs
+      .map(run => t('model.clusterWithSize', { name: run.name, count: run.end - run.start + 1 }))
+      .join(listSeparator());
+  }
+
+  /**
+   * Offers cluster navigation when there is a cluster to go to.
+   *
+   * Withheld from a heatmap with no clusters, and from one whose only
+   * cluster covers its whole side, where the mode could never move.
+   *
+   * @returns The cluster unit alongside whatever else is offered
+   */
+  public override getRotorFilterUnits(): readonly RotorFilterUnit[] {
+    const inherited = super.getRotorFilterUnits();
+    const { rows, cols } = this.dimension;
+    const divides = (runs: readonly ClusterRun[], length: number): boolean =>
+      runs.length > 1 || (runs.length === 1 && runs[0].end - runs[0].start + 1 < length);
+    if (!divides(this.xClusters, cols) && !divides(this.yClusters, rows)) {
+      return inherited;
+    }
+    return [...inherited, {
+      key: CLUSTER_UNIT,
+      label: t('model.rotorUnitClusters'),
+      noun: t('model.rotorNounCluster'),
+      vertical: true,
+    }];
+  }
+
+  /**
+   * Moves to the next cluster in a direction, keeping the other coordinate.
+   *
+   * It lands on the cluster's first column, or its first row from the top,
+   * whichever way the reader came, so a cluster is always met at the same
+   * place and read on from there with the arrows.
+   *
+   * @param key - The active rotor unit
+   * @param direction - The arrow pressed
+   * @returns True when the cursor moved
+   */
+  public override moveToRotorFilter(
+    key: string,
+    direction: 'up' | 'down' | 'left' | 'right',
+  ): boolean {
+    if (key !== CLUSTER_UNIT) {
+      return super.moveToRotorFilter(key, direction);
+    }
+
+    const { row, col } = this.getSafeIndices();
+    const vertical = direction === 'up' || direction === 'down';
+    const runs = vertical ? this.yClusters : this.xClusters;
+    const from = vertical ? row : col;
+    // Rows are counted from the bottom, so up is forward through them.
+    const target = direction === 'up' || direction === 'right'
+      ? runs.find(run => run.start > from)
+      : runs.filter(run => run.end < from).at(-1);
+    if (target === undefined) {
+      this.notifyRotorBounds();
+      return false;
+    }
+    // The first row from the top is the run's last, counted from the bottom.
+    return vertical ? this.moveToIndex(target.end, col) : this.moveToIndex(row, target.start);
   }
 
   /**
@@ -244,6 +374,13 @@ export class Heatmap extends AbstractTrace {
       // walk.
       { label: t('model.statRows'), value: this.heatmapValues.length },
       { label: t('model.statColumns'), value: this.heatmapValues[0]?.length ?? 0 },
+      // Rows top first, as the table below reads them.
+      ...(this.yClusters.length === 0
+        ? []
+        : [{ label: t('model.statRowClusters'), value: Heatmap.clusterList([...this.yClusters].reverse()) }]),
+      ...(this.xClusters.length === 0
+        ? []
+        : [{ label: t('model.statColumnClusters'), value: Heatmap.clusterList(this.xClusters) }]),
       // A grid of nothing but holes has no range, and `-Infinity` is not one.
       { label: t('model.statMinValue'), value: isMeasured(this.min) ? reading(this.min) : missingCell() },
       { label: t('model.statMaxValue'), value: isMeasured(this.max) ? reading(this.max) : missingCell() },

@@ -988,7 +988,35 @@ export interface HeatmapData {
    * read in the y axis's format. See {@link HeatmapData.xEdges}.
    */
   yEdges?: number[];
+  /**
+   * The cluster each column belongs to, on a clustered heatmap: the groups a
+   * dendrogram was cut into, the slices a split heatmap is drawn in, or the
+   * outer level of a nested axis.
+   *
+   * Neighbouring columns with one name are one cluster. MAIDR then names the
+   * cluster of the cell the reader is on, offers the rotor's cluster
+   * navigation, which jumps from one cluster to the next, and lists the
+   * clusters in the description. Clusters that do not fit the labels are
+   * ignored with a warning.
+   */
+  xClusters?: HeatmapClusters;
+  /**
+   * The cluster each row belongs to; a list is in the order of `y`, **top row
+   * first**. See {@link HeatmapData.xClusters}.
+   */
+  yClusters?: HeatmapClusters;
 }
+
+/**
+ * The clusters of a heatmap's rows or columns.
+ *
+ * Either a list with one name per label, in the labels' order, `null` where
+ * the row or column belongs to no cluster; or an object from label to name,
+ * which holds whatever order the chart draws the labels in.
+ */
+export type HeatmapClusters
+  = | readonly (string | number | null)[]
+    | Readonly<Record<string, string | number | null>>;
 
 /**
  * One hexagonal bin: where its centre is, and how many points fell in it.

@@ -576,10 +576,11 @@ export class RotorNavigationService {
    * Return convention matches the sibling move methods: null on success
    * (nothing to announce), a message string when bounded/unavailable.
    *
-   * Filter units navigate along one axis only (e.g. candles left/right), so
-   * up/down are announced as unavailable-in-this-mode — phrasing distinct
+   * Most filter units navigate along one axis only (e.g. candles left/right),
+   * so up/down are announced as unavailable-in-this-mode — phrasing distinct
    * from a real positional boundary, mirroring intersection mode — without
-   * touching the model.
+   * touching the model. A unit marked `vertical` (a heatmap's clusters) moves
+   * on both axes.
    *
    * All messages route through notification.notify so the text announcement
    * re-mounts (it is keyed by a revision counter) and screen readers
@@ -594,24 +595,26 @@ export class RotorNavigationService {
     unit: RotorFilterUnit,
     direction: 'up' | 'down' | 'left' | 'right',
   ): string | null {
-    if (direction === 'up' || direction === 'down') {
+    const isVertical = direction === 'up' || direction === 'down';
+    if (isVertical && unit.vertical !== true) {
       return this.announceRotorMessage(this.getFilterVerticalUnavailableMessage(unit));
     }
+    const side = direction === 'up' ? 'above' : direction === 'down' ? 'below' : direction;
 
     const activeTrace = this.context.active;
     if (!(activeTrace instanceof AbstractTrace)) {
-      return this.announceRotorMessage(this.getMessage(unit.noun, direction));
+      return this.announceRotorMessage(this.getMessage(unit.noun, side));
     }
     const moved = activeTrace.moveToRotorFilter(unit.key, direction);
     if (!moved) {
-      return this.announceRotorMessage(this.getMessage(unit.noun, direction));
+      return this.announceRotorMessage(this.getMessage(unit.noun, side));
     }
     return null;
   }
 
   /**
-   * User-facing message when Up/Down is pressed inside a filter unit. Trend
-   * filtering is horizontal-only, so vertical directions are announced as
+   * User-facing message when Up/Down is pressed inside a filter unit that
+   * walks one axis. Trend filtering is horizontal-only, so vertical directions are announced as
    * unavailable rather than reusing the generic boundary message (which would
    * read as "No bullish point found above ..." and imply a real vertical
    * bound exists). Mirrors {@link getIntersectionVerticalUnavailableMessage}.

@@ -623,6 +623,24 @@ The data property is defined as a list of objects where each object is a record 
             }
    }
 
+   // Optional on a clustered heatmap: "xClusters" and "yClusters" say which
+   // cluster each column and row belongs to. Either is a list with one name
+   // per label, in the order of "x" or "y" (rows top first) and null where a
+   // row or column is in no cluster, or an object from label to name.
+   // Neighbours with one name are one cluster. MAIDR then names the clusters
+   // of the cell the reader is on, adds cluster navigation to the rotor and
+   // lists the clusters in the description. A list that is not one name per
+   // label, or an object naming no label, is ignored with a console warning.
+   maidr = {
+        "data": {
+              "points": [ [ 3, 1, 4 ], [ 5, 2, 6 ] ],
+              "x": [ "s1", "s2", "s3" ],
+              "y": [ "BRCA1", "MYC" ],
+              "xClusters": [ "Control", "Control", "Treated" ],
+              "yClusters": { "BRCA1": "Cluster 1", "MYC": "Cluster 2" }
+            }
+   }
+
     //histogram
     //
     //A binned axis that declares `"format": { "type": "date" }` carries epoch

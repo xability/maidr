@@ -230,6 +230,17 @@ to the next point below or above the current value (a diagram such as a
 flowchart, whose nodes carry none, goes straight to its own). Some charts
 also offer ways to find points of interest, such as where two lines cross.
 
+### Exploring a clustered heatmap
+
+When a heatmap's rows or columns are grouped into clusters, each cell is read
+with the cluster its column and its row belong to, and the description
+(**D**) lists the clusters with how many rows or columns each holds.
+
+The rotor then offers **Clusters**. **Left and Right** jump to the first column
+of the previous or next cluster, staying on the same row. **Up and Down** jump
+to the top row of the cluster above or below, staying in the same column. Return
+to data navigation to read the cells of the cluster you landed in.
+
 ### Exploring a scatter plot
 
 **Left and Right** walk columns of points sharing an x value. **Up and Down**

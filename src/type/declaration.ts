@@ -65,7 +65,7 @@
  * `grammar.ts` is. They are read by chart authors, not only by contributors.
  */
 
-import type { Orientation, StepDirection, TraceType } from './grammar';
+import type { HeatmapClusters, Orientation, StepDirection, TraceType } from './grammar';
 
 /**
  * The name of a property on the author's own datum/row object.
@@ -150,6 +150,7 @@ export type MaidrTraceDeclaration
     | ParallelDeclaration
     | RidgelineDeclaration
     | HexbinDeclaration
+    | HeatDeclaration
     | BoxenDeclaration
     | GanttDeclaration
     | PrCurveDeclaration
@@ -868,6 +869,35 @@ export interface RidgelineDeclaration extends DeclarationBase {
    * @default 'density', falling back to `kde`, `width`, `p` or `estimate`
    */
   density?: FieldRef;
+}
+
+/**
+ * A heatmap whose rows or columns are grouped into clusters.
+ *
+ * A charting library draws a clustered heatmap as a plain grid whose rows and
+ * columns the author has already put in order, so the clusters the order came
+ * from are nowhere in the chart. Declared here, they are announced with each
+ * cell and can be moved between with the rotor.
+ *
+ * @example
+ * // Highcharts, genes on the y axis
+ * { custom: { maidr: { type: 'heat', yClusters: { BRCA1: 'A', TP53: 'A', MYC: 'B' } } } }
+ */
+export interface HeatDeclaration extends DeclarationBase {
+  /** `TraceType.HEATMAP` — the string `'heat'`. */
+  type: TraceType.HEATMAP;
+  /**
+   * The cluster of each column: an object from column label to cluster name,
+   * or a list of names in the order the columns are drawn, left to right.
+   * Maps to `HeatmapData.xClusters`.
+   */
+  xClusters?: HeatmapClusters;
+  /**
+   * The cluster of each row: an object from row label to cluster name, or a
+   * list of names in the order the rows are drawn, top to bottom. Maps to
+   * `HeatmapData.yClusters`.
+   */
+  yClusters?: HeatmapClusters;
 }
 
 /**
