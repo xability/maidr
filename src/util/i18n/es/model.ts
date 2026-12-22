@@ -306,6 +306,8 @@ export const model = {
   'model.scatterCategory': '{label}: {category}',
   'model.scatterGroupHint': 'Usa Re Pág y Av Pág para alternar entre todos los puntos y cada grupo por separado.',
   'model.scatterMissingGroup': 'Sin especificar',
+  'model.scatterSome': '{count} de {total} grupos',
+  'model.scatterSomeGroups': '{count} de {total} grupos de {label}',
   'model.statTotalPoints': 'Total de puntos',
   'model.statUniqueAxisValues': 'Valores únicos de {axis}',
   'model.statAxisCategories': 'Categorías de {axis}',

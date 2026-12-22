@@ -1,4 +1,6 @@
 import type { NavigationSnapshot } from '@model/context';
+import type { Trace } from '@model/plot';
+import type { ScatterExclusion } from '@model/scatterGroups';
 import type { AppendedPointInfo, LiveReaderModes } from '@service/liveData';
 import type { AppStore } from '@state/store';
 import type { Disposable } from '@type/disposable';
@@ -32,6 +34,7 @@ import { NotificationService } from '@service/notification';
 import { ObjectListService } from '@service/objectList';
 import { ReviewService } from '@service/review';
 import { RotorNavigationService } from '@service/rotor';
+import { ScatterFilterService } from '@service/scatterFilter';
 import { loadStoredGeneralSettings, SettingsService } from '@service/settings';
 import { LocalStorageService } from '@service/storage';
 import { TactileService } from '@service/tactile';
@@ -51,6 +54,7 @@ import { ObjectListViewModel } from '@state/viewModel/objectListViewModel';
 import { ViewModelRegistry } from '@state/viewModel/registry';
 import { ReviewViewModel } from '@state/viewModel/reviewViewModel';
 import { RotorNavigationViewModel } from '@state/viewModel/rotorNavigationViewModel';
+import { ScatterFilterViewModel } from '@state/viewModel/scatterFilterViewModel';
 import { SettingsViewModel } from '@state/viewModel/settingsViewModel';
 import { TactileConnectionViewModel } from '@state/viewModel/tactileConnectionViewModel';
 import { TextViewModel } from '@state/viewModel/textViewModel';
@@ -106,6 +110,8 @@ const MOVES_THAT_STOP_AUTOPLAY: ReadonlySet<string> = new Set<string>([
 export interface ControllerSession {
   /** The reader's position, or null when they never moved from the start. */
   navigation: NavigationSnapshot | null;
+  /** The categories they left out of each scatter plot. */
+  scatterExclusions: readonly ScatterExclusion[];
   textMode: TextMode;
   soundOn: boolean;
   brailleOn: boolean;
@@ -131,12 +137,14 @@ function chartRoots(plot: HTMLElement): Element[] {
  *
  * @param maidr - The chart's data
  * @param plot - The element MAIDR made focusable around the chart
+ * @param exclusions - What the reader had left out of its scatter plots
  * @returns The laid-out figure
  */
-function buildFigure(maidr: Maidr, plot: HTMLElement): Figure {
+function buildFigure(maidr: Maidr, plot: HTMLElement, exclusions: readonly ScatterExclusion[]): Figure {
   const roots = chartRoots(plot);
   const figure = Svg.withQueryRoots(roots, () => new Figure(maidr));
   figure.applyLayout(resolveSubplotLayout(figure.subplots, roots));
+  figure.restoreScatterExclusions(exclusions);
   return figure;
 }
 
@@ -161,6 +169,7 @@ export class Controller implements Disposable {
   private readonly goToExtremaService: GoToExtremaService;
   private readonly gridDivisionService: GridDivisionService;
   private readonly objectListService: ObjectListService;
+  private readonly scatterFilterService: ScatterFilterService;
   private readonly textService: TextService;
   private readonly reviewService: ReviewService;
   private readonly rotorNavigationService: RotorNavigationService;
@@ -187,7 +196,10 @@ export class Controller implements Disposable {
   private readonly tactileConnectionService: TactileConnectionService;
   private readonly tactileConnectionViewModel: TactileConnectionViewModel;
   private readonly chatViewModel: ChatViewModel;
+  private readonly scatterFilterViewModel: ScatterFilterViewModel;
   private readonly settingsViewModel: SettingsViewModel;
+  /** Hands a trace's moves to the host, when the chart asks for them. */
+  private navigateCallback: NavigateCallback | null = null;
   private readonly rotorNavigationViewModel: RotorNavigationViewModel;
   private readonly commandPaletteViewModel: CommandPaletteViewModel;
 
@@ -224,7 +236,7 @@ export class Controller implements Disposable {
     session: ControllerSession | null = null,
   ) {
     this.viewModelRegistry = new ViewModelRegistry();
-    this.figure = buildFigure(maidr, plot);
+    this.figure = buildFigure(maidr, plot, session?.scatterExclusions ?? []);
     this.context = new Context(this.figure);
     // Before any service reads the position: the audio mode and the display's
     // focus stack are both taken from the level the reader is on. A figure
@@ -393,6 +405,14 @@ export class Controller implements Disposable {
       this.candlestickDeltaService,
       this.notificationService,
     );
+    this.scatterFilterService = new ScatterFilterService(
+      this.context,
+      this.displayService,
+      this.rotorNavigationService,
+      this.notificationService,
+      trace => this.observeTrace(trace),
+    );
+    this.scatterFilterViewModel = new ScatterFilterViewModel(store, this.scatterFilterService);
     this.chatViewModel = new ChatViewModel(
       store,
       this.chatService,
@@ -436,6 +456,7 @@ export class Controller implements Disposable {
       objectListViewModel: this.objectListViewModel,
       helpViewModel: this.helpViewModel,
       reviewViewModel: this.reviewViewModel,
+      scatterFilterViewModel: this.scatterFilterViewModel,
       settingsViewModel: this.settingsViewModel,
       tactileConnectionViewModel: this.tactileConnectionViewModel,
       textViewModel: this.textViewModel,
@@ -470,6 +491,7 @@ export class Controller implements Disposable {
         objectListViewModel: this.objectListViewModel,
         helpViewModel: this.helpViewModel,
         reviewViewModel: this.reviewViewModel,
+        scatterFilterViewModel: this.scatterFilterViewModel,
         settingsViewModel: this.settingsViewModel,
         tactileConnectionViewModel: this.tactileConnectionViewModel,
         textViewModel: this.textViewModel,
@@ -508,6 +530,7 @@ export class Controller implements Disposable {
         objectListViewModel: this.objectListViewModel,
         helpViewModel: this.helpViewModel,
         reviewViewModel: this.reviewViewModel,
+        scatterFilterViewModel: this.scatterFilterViewModel,
         settingsViewModel: this.settingsViewModel,
         tactileConnectionViewModel: this.tactileConnectionViewModel,
         textViewModel: this.textViewModel,
@@ -521,10 +544,8 @@ export class Controller implements Disposable {
     );
 
     this.registerViewModels();
+    this.navigateCallback = maidr.onNavigate ?? null;
     this.registerObservers();
-    if (maidr.onNavigate) {
-      this.registerNavigateCallback(maidr.onNavigate);
-    }
     // The model decides which scope the reader is in; the keybinding service
     // applies it to hotkeys-js. Each chart's service owns its own bindings,
     // and the page's one hotkeys-js scope belongs to the chart the reader
@@ -571,6 +592,7 @@ export class Controller implements Disposable {
     return {
       navigation: moved ? navigation : null,
       gridDivisions: this.context.captureGridDivisions(),
+      scatterExclusions: this.figure.scatterExclusions,
       textMode: this.textService.currentMode,
       soundOn: this.audioService.isOn,
       brailleOn: this.brailleService.isEnabled,
@@ -863,8 +885,9 @@ export class Controller implements Disposable {
     // bars found thirteen and outlined none. Drawn again below.
     this.highlightService.clear();
 
+    const { scatterExclusions } = this.figure;
     this.figure = this.context.replaceFigure(
-      () => buildFigure(maidr, this.displayService.plot),
+      () => buildFigure(maidr, this.displayService.plot, scatterExclusions),
       { activeColShift, activeRowShift },
     );
 
@@ -873,10 +896,8 @@ export class Controller implements Disposable {
     this.formatterService.refresh(maidr);
     this.chatService.updateData(maidr);
     this.monitorService.setLive(maidr.live === true);
+    this.navigateCallback = maidr.onNavigate ?? null;
     this.registerObservers();
-    if (maidr.onNavigate) {
-      this.registerNavigateCallback(maidr.onNavigate);
-    }
 
     // `traceEntry` stays true until the reader's first move: before it no
     // point is outlined, and none is drawn here.
@@ -996,6 +1017,7 @@ export class Controller implements Disposable {
 
     this.viewModelRegistry.dispose();
     this.settingsViewModel.dispose();
+    this.scatterFilterViewModel.dispose();
     this.chatViewModel.dispose();
     this.helpViewModel.dispose();
     this.tactileConnectionViewModel.dispose();
@@ -1021,6 +1043,7 @@ export class Controller implements Disposable {
     this.candlestickDeltaService.dispose();
     this.gridDivisionService.dispose();
     this.objectListService.dispose();
+    this.scatterFilterService.dispose();
     this.textService.dispose();
     this.reviewService.dispose();
     this.brailleService.dispose();
@@ -1063,6 +1086,7 @@ export class Controller implements Disposable {
     this.viewModelRegistry.register('help', this.helpViewModel);
     this.viewModelRegistry.register('tactileConnection', this.tactileConnectionViewModel);
     this.viewModelRegistry.register('chat', this.chatViewModel);
+    this.viewModelRegistry.register('scatterFilter', this.scatterFilterViewModel);
     this.viewModelRegistry.register('settings', this.settingsViewModel);
     this.viewModelRegistry.register('commandPalette', this.commandPaletteViewModel);
     this.viewModelRegistry.register('commandExecutor', this.commandExecutor);
@@ -1085,32 +1109,30 @@ export class Controller implements Disposable {
       subplot.addObserver(this.highlightService);
       subplot.addObserver(this.tactileService);
       subplot.addObserver(this.reviewService);
-      subplot.traces.forEach(traceRow => traceRow.forEach((trace) => {
-        trace.addObserver(this.audioService);
-        trace.addObserver(this.brailleService);
-        trace.addObserver(this.textService);
-        trace.addObserver(this.reviewService);
-        trace.addObserver(this.highlightService);
-        trace.addObserver(this.tactileService);
-      }));
+      subplot.allTraces.forEach(trace => this.observeTrace(trace));
     }));
+    if (this.navigateCallback) {
+      // Leaving a subplot makes the figure active rather than a trace, so the
+      // figure is what reports the selection ending, and which subplot the
+      // lobby is on (see createLobbyObserver).
+      this.figure.addObserver(createLobbyObserver(this.figure, this.navigateCallback));
+    }
   }
 
   /**
-   * Registers a navigate callback observer on all traces.
-   * Used by canvas-based charting libraries (e.g., Chart.js) for visual highlighting.
+   * Registers the observers of one trace. The navigate callback is how
+   * canvas-based charting libraries (e.g., Chart.js) highlight a point.
    */
-  private registerNavigateCallback(callback: NavigateCallback): void {
-    this.figure.subplots.forEach(subplotRow => subplotRow.forEach((subplot) => {
-      subplot.traces.forEach(traceRow => traceRow.forEach((trace) => {
-        trace.addObserver(createNavigateObserver(trace, callback));
-      }));
-    }));
-
-    // Leaving a subplot makes the figure active rather than a trace, so the
-    // figure is what reports the selection ending, and which subplot the
-    // lobby is on (see createLobbyObserver).
-    this.figure.addObserver(createLobbyObserver(this.figure, callback));
+  private observeTrace(trace: Trace): void {
+    trace.addObserver(this.audioService);
+    trace.addObserver(this.brailleService);
+    trace.addObserver(this.textService);
+    trace.addObserver(this.reviewService);
+    trace.addObserver(this.highlightService);
+    trace.addObserver(this.tactileService);
+    if (this.navigateCallback) {
+      trace.addObserver(createNavigateObserver(trace, this.navigateCallback));
+    }
   }
 }
 

@@ -55,4 +55,5 @@ export const notification = {
   'notification.objectListGone': '{label} 已不在图表中',
   'notification.gridSize': '网格 {rows} 行 {cols} 列',
   'notification.gridDivided': '{grid}。{cell}',
+  'notification.scatterFilterUnavailable': '此图层没有可选择的组',
 } satisfies Partial<Record<MessageKey, string>>;

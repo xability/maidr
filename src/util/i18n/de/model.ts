@@ -309,6 +309,8 @@ export const model = {
   'model.scatterCategory': '{label}: {category}',
   'model.scatterGroupHint': 'Mit Bild auf und Bild ab wechseln Sie zwischen allen Punkten und einzelnen Gruppen.',
   'model.scatterMissingGroup': 'Nicht angegeben',
+  'model.scatterSome': '{count} von {total} Gruppen',
+  'model.scatterSomeGroups': '{count} von {total} Gruppen für {label}',
   'model.statTotalPoints': 'Punkte gesamt',
   'model.statUniqueAxisValues': 'Eindeutige {axis}-Werte',
   'model.statAxisCategories': '{axis}-Kategorien',

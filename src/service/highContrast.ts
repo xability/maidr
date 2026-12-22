@@ -1608,14 +1608,12 @@ export class HighContrastService implements Disposable {
 
     for (const subplotRow of this.figure.subplots) {
       for (const subplot of subplotRow) {
-        for (const traceRow of subplot.traces) {
-          for (const trace of traceRow) {
-            const traceType = String(trace.traceType);
-            const traceElements = trace.getAllOriginalElements();
-            for (const el of traceElements) {
-              if (!elements.has(el) || BAR_LIKE_TRACE_TYPES.has(traceType)) {
-                elements.set(el, traceType);
-              }
+        for (const trace of subplot.allTraces) {
+          const traceType = String(trace.traceType);
+          const traceElements = trace.getAllOriginalElements();
+          for (const el of traceElements) {
+            if (!elements.has(el) || BAR_LIKE_TRACE_TYPES.has(traceType)) {
+              elements.set(el, traceType);
             }
           }
         }

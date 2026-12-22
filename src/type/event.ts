@@ -61,6 +61,8 @@ export enum Scope {
   FIGURE_LABEL = 'FIGURE_LABEL',
   /** The `o` object list: every node, tile or region of a chart without axes. */
   OBJECT_LIST = 'OBJECT_LIST',
+  /** Choosing which categories of a scatter plot to include (Shift+Z). */
+  SCATTER_FILTER = 'SCATTER_FILTER',
   SUBPLOT = 'SUBPLOT',
   /** Asks the reader to confirm disconnecting the tactile display (Ctrl+D). */
   TACTILE_DISCONNECT = 'TACTILE_DISCONNECT',
@@ -91,6 +93,7 @@ export const MODAL_SCOPES: ReadonlySet<Focus> = new Set<Focus>([
   Scope.HELP,
   Scope.OBJECT_LIST,
   Scope.REVIEW,
+  Scope.SCATTER_FILTER,
   Scope.SETTINGS,
   Scope.TACTILE_DISCONNECT,
 ]);

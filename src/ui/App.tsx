@@ -18,6 +18,7 @@ import Help from './component/Help';
 import ObjectList from './component/ObjectList';
 import Review from './component/Review';
 import RotorDial from './component/RotorDial';
+import ScatterFilter from './component/ScatterFilter';
 import Settings from './component/Settings';
 import TactileDisconnect from './component/TactileDisconnect';
 import Text from './component/Text';
@@ -74,6 +75,9 @@ const App: FC<AppProps> = ({ plot, announcer }) => {
 
       case 'REVIEW':
         return <Review />;
+
+      case 'SCATTER_FILTER':
+        return <ScatterFilter />;
 
       case 'SETTINGS':
         return <Settings />;

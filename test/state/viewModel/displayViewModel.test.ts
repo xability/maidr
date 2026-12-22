@@ -65,6 +65,7 @@ const EXPECTED_DIALOG_SCOPES: Focus[] = [
   Scope.GRID_DIVISION,
   Scope.HELP,
   Scope.OBJECT_LIST,
+  Scope.SCATTER_FILTER,
   Scope.SETTINGS,
   Scope.TACTILE_DISCONNECT,
 ];

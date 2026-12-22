@@ -300,6 +300,8 @@ export const model = {
   'model.scatterCategory': '{label}: {category}',
   'model.scatterGroupHint': 'सभी बिंदुओं और अलग-अलग समूहों के बीच जाने के लिए Page Up और Page Down दबाएँ।',
   'model.scatterMissingGroup': 'निर्दिष्ट नहीं',
+  'model.scatterSome': '{total} में से {count} समूह',
+  'model.scatterSomeGroups': '{label} के {total} में से {count} समूह',
   'model.statTotalPoints': 'कुल बिंदु',
   'model.statUniqueAxisValues': 'अद्वितीय {axis} मान',
   'model.statAxisCategories': '{axis} श्रेणियाँ',

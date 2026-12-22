@@ -1112,6 +1112,7 @@ describe('the agent command table', () => {
     expect(notRunnable).toEqual([
       'access_labels',
       'choose_candlestick_reference',
+      'choose_scatter_groups',
       'open_chat',
       'open_command_palette',
       'open_description',

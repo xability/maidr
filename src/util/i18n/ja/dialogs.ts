@@ -91,4 +91,13 @@ export const dialogs = {
   'dialogs.objectSortNameAscending': '名前順',
   'dialogs.objectSortHighest': '{measure}、高い順',
   'dialogs.objectSortLowest': '{measure}、低い順',
+
+  // Choosing a scatter plot's categories
+  'dialogs.scatterFilterTitle': 'グループを選択',
+  'dialogs.scatterFilterHint': 'Space キーでグループのオンとオフを切り替え、Enter キーで適用、Escape キーでキャンセルします。少なくとも1つのグループを選択してください。',
+  'dialogs.scatterFilterGroups': 'グループ',
+  'dialogs.scatterFilterAll': 'すべてのグループ',
+  'dialogs.scatterFilterApply': '適用',
+  'dialogs.scatterFilterCancel': 'キャンセル',
+  'dialogs.scatterFilterNone': 'グループを1つ以上選択してください',
 } satisfies Partial<Record<MessageKey, string>>;

@@ -48,4 +48,5 @@ export const notification = {
   'notification.objectListGone': '{label} अब चार्ट में नहीं है',
   'notification.gridSize': 'ग्रिड {rows} गुणा {cols}',
   'notification.gridDivided': '{grid}। {cell}',
+  'notification.scatterFilterUnavailable': 'इस परत में चुनने के लिए समूह नहीं हैं',
 } satisfies Partial<Record<MessageKey, string>>;

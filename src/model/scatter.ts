@@ -934,6 +934,11 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     return { x: this.cellPan.get(x) ?? 0, y: 0, rows: 1, cols: this.cellPan.size };
   }
 
+  /** Whether this trace shows only a selection of another layer's points. */
+  public get isSelection(): boolean {
+    return this.view?.source !== undefined;
+  }
+
   private marksForView(indices: readonly number[]): SVGElement[] {
     return this.svgClones.length === this.flatPoints.length
       ? indices.map(i => this.svgClones[i])

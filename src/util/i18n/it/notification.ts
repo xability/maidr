@@ -48,4 +48,5 @@ export const notification = {
   'notification.objectListGone': '{label} non è più nel grafico',
   'notification.gridSize': 'Griglia {rows} per {cols}',
   'notification.gridDivided': '{grid}. {cell}',
+  'notification.scatterFilterUnavailable': 'Questo livello non ha gruppi da scegliere',
 } satisfies Partial<Record<MessageKey, string>>;

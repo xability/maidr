@@ -91,4 +91,13 @@ export const dialogs = {
   'dialogs.objectSortNameAscending': '이름순',
   'dialogs.objectSortHighest': '{measure}, 높은 순',
   'dialogs.objectSortLowest': '{measure}, 낮은 순',
+
+  // Choosing a scatter plot's categories
+  'dialogs.scatterFilterTitle': '그룹 선택',
+  'dialogs.scatterFilterHint': 'Space 키로 그룹을 켜거나 끄고, Enter 키로 적용하고, Escape 키로 취소합니다. 그룹을 하나 이상 선택해야 합니다.',
+  'dialogs.scatterFilterGroups': '그룹',
+  'dialogs.scatterFilterAll': '모든 그룹',
+  'dialogs.scatterFilterApply': '적용',
+  'dialogs.scatterFilterCancel': '취소',
+  'dialogs.scatterFilterNone': '그룹을 하나 이상 선택하세요',
 } satisfies Partial<Record<MessageKey, string>>;

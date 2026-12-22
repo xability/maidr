@@ -23,6 +23,7 @@ import type { HelpViewModel } from '@state/viewModel/helpViewModel';
 import type { ObjectListViewModel } from '@state/viewModel/objectListViewModel';
 import type { ReviewViewModel } from '@state/viewModel/reviewViewModel';
 import type { RotorNavigationViewModel } from '@state/viewModel/rotorNavigationViewModel';
+import type { ScatterFilterViewModel } from '@state/viewModel/scatterFilterViewModel';
 import type { SettingsViewModel } from '@state/viewModel/settingsViewModel';
 import type { TactileConnectionViewModel } from '@state/viewModel/tactileConnectionViewModel';
 import type { TextViewModel } from '@state/viewModel/textViewModel';
@@ -103,6 +104,7 @@ import {
   RotorNavigationNextNavUnitCommand,
   RotorNavigationPrevNavUnitCommand,
 } from './rotorNavigation';
+import { OpenScatterFilterCommand } from './scatterFilter';
 import { SubplotCue } from './subplotCue';
 import { TactileResetZoomCommand, TactileZoomInCommand, TactileZoomOutCommand, ToggleTactileConnectionCommand } from './tactile';
 import {
@@ -157,6 +159,7 @@ export class CommandFactory {
   private readonly descriptionViewModel: DescriptionViewModel;
   private readonly goToExtremaViewModel: GoToExtremaViewModel;
   private readonly helpViewModel: HelpViewModel;
+  private readonly scatterFilterViewModel: ScatterFilterViewModel;
   private readonly tactileConnectionViewModel: TactileConnectionViewModel;
   private readonly gridDivisionViewModel: GridDivisionViewModel;
   private readonly objectListViewModel: ObjectListViewModel;
@@ -197,6 +200,7 @@ export class CommandFactory {
     this.descriptionViewModel = commandContext.descriptionViewModel;
     this.goToExtremaViewModel = commandContext.goToExtremaViewModel;
     this.helpViewModel = commandContext.helpViewModel;
+    this.scatterFilterViewModel = commandContext.scatterFilterViewModel;
     this.tactileConnectionViewModel = commandContext.tactileConnectionViewModel;
     this.gridDivisionViewModel = commandContext.gridDivisionViewModel;
     this.objectListViewModel = commandContext.objectListViewModel;
@@ -349,6 +353,13 @@ export class CommandFactory {
       case 'OBJECT_LIST_TOGGLE':
         return new ObjectListToggleCommand(
           this.objectListViewModel,
+          this.notificationService,
+          this.audioService,
+          this.autoplayService,
+        );
+      case 'SCATTER_FILTER_OPEN':
+        return new OpenScatterFilterCommand(
+          this.scatterFilterViewModel,
           this.notificationService,
           this.audioService,
           this.autoplayService,

@@ -24,6 +24,7 @@ import type { HelpViewModel } from '@state/viewModel/helpViewModel';
 import type { ObjectListViewModel } from '@state/viewModel/objectListViewModel';
 import type { ReviewViewModel } from '@state/viewModel/reviewViewModel';
 import type { RotorNavigationViewModel } from '@state/viewModel/rotorNavigationViewModel';
+import type { ScatterFilterViewModel } from '@state/viewModel/scatterFilterViewModel';
 import type { SettingsViewModel } from '@state/viewModel/settingsViewModel';
 import type { TactileConnectionViewModel } from '@state/viewModel/tactileConnectionViewModel';
 import type { TextViewModel } from '@state/viewModel/textViewModel';
@@ -91,6 +92,8 @@ export interface CommandContext {
   objectListViewModel: ObjectListViewModel;
   /** Review view model for review functionality. */
   reviewViewModel: ReviewViewModel;
+  /** Scatter filter view model for choosing a scatter plot's categories. */
+  scatterFilterViewModel: ScatterFilterViewModel;
   /** Description view model for chart description modal. */
   descriptionViewModel: DescriptionViewModel;
   /** Settings view model for application settings. */

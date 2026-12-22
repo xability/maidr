@@ -55,4 +55,5 @@ export const notification = {
   'notification.objectListGone': '{label}はもうチャートにありません',
   'notification.gridSize': 'グリッド {rows}行{cols}列',
   'notification.gridDivided': '{grid}。{cell}',
+  'notification.scatterFilterUnavailable': 'このレイヤーには選択できるグループがありません',
 } satisfies Partial<Record<MessageKey, string>>;

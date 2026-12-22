@@ -57,4 +57,5 @@ export const notification = {
   'notification.objectListGone': '{label} ya no está en el gráfico',
   'notification.gridSize': 'Cuadrícula de {rows} por {cols}',
   'notification.gridDivided': '{grid}. {cell}',
+  'notification.scatterFilterUnavailable': 'Esta capa no tiene grupos para elegir',
 } satisfies Partial<Record<MessageKey, string>>;

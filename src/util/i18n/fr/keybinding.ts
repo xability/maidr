@@ -124,6 +124,7 @@ export const keybinding = {
   'keybinding.commandPaletteListLabel': 'Commandes disponibles',
   'keybinding.openObjectList': 'Ouvrir la liste des objets',
   'keybinding.openGridDivision': 'Définir la taille de la grille (nuage de points)',
+  'keybinding.openScatterFilter': 'Choisir les groupes du nuage de points',
   'keybinding.objectListFirst': 'Aller au premier objet',
   'keybinding.objectListLast': 'Aller au dernier objet',
   'keybinding.objectListPageUp': 'Remonter de dix objets',

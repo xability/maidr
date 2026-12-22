@@ -124,6 +124,7 @@ export const keybinding = {
   'keybinding.commandPaletteListLabel': 'Verfügbare Befehle',
   'keybinding.openObjectList': 'Objektliste öffnen',
   'keybinding.openGridDivision': 'Rastergröße festlegen (Streudiagramm)',
+  'keybinding.openScatterFilter': 'Gruppen des Streudiagramms auswählen',
   'keybinding.objectListFirst': 'Zum ersten Objekt',
   'keybinding.objectListLast': 'Zum letzten Objekt',
   'keybinding.objectListPageUp': 'Zehn Objekte nach oben',

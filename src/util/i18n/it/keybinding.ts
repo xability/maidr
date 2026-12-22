@@ -123,6 +123,7 @@ export const keybinding = {
   'keybinding.commandPaletteListLabel': 'Comandi disponibili',
   'keybinding.openObjectList': 'Apri l\'elenco degli oggetti',
   'keybinding.openGridDivision': 'Imposta la dimensione della griglia (grafico a dispersione)',
+  'keybinding.openScatterFilter': 'Scegli i gruppi del grafico a dispersione',
   'keybinding.objectListFirst': 'Vai al primo oggetto',
   'keybinding.objectListLast': 'Vai all\'ultimo oggetto',
   'keybinding.objectListPageUp': 'Sali di dieci oggetti',

@@ -104,6 +104,7 @@ const SECTION_ORDER: Readonly<Record<Exclude<HelpSectionId, 'other'>, readonly s
     'GO_TO_MIN_VALUE',
     'GO_TO_MAX_VALUE',
     'OBJECT_LIST_TOGGLE',
+    'SCATTER_FILTER_OPEN',
     'ROTOR_NEXT_NAV',
     'ROTOR_PREV_NAV',
     'OPEN_GRID_DIVISION',

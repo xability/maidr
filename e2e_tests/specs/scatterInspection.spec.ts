@@ -41,6 +41,15 @@ class ScatterPage extends BasePage {
   }
 }
 
+/** Three teams, one instrument each, over a numeric depth. */
+class ReefPage extends BasePage {
+  public async open(): Promise<void> {
+    await this.navigateTo('examples/scatter-depth.html');
+    const id = await this.page.locator('svg[id]').first().getAttribute('id');
+    await this.activateMaidr(`#${id}`, id!);
+  }
+}
+
 /** Each press must add a fresh live-region announcement, including replay. */
 async function hear(page: Page, key: string, ...fragments: string[]): Promise<void> {
   const before = await installAnnouncementRecorder(page);
@@ -165,4 +174,57 @@ test('choose a grid size from braille with the arrows and return to the braille 
   await expect(braille).toBeFocused();
   expect(await braille.inputValue()).not.toBe(before);
   await hear(page, 'ArrowRight', 'Cell [1,2]');
+});
+
+test('choose which groups to include, and never none of them', async ({ page }) => {
+  await new ReefPage(page).open();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Shift+Z');
+
+  const dialog = page.getByRole('dialog');
+  const boxes = dialog.getByRole('checkbox');
+  await expect(boxes.first()).toBeFocused();
+  for (const box of await boxes.all()) {
+    await expect(box).toBeChecked();
+  }
+
+  // None at all is refused, in the dialog.
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('alert')).toHaveText('Select at least one group');
+
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  await hear(page, 'Enter', '2 of 3');
+  await expect(dialog).toBeHidden();
+  await hear(page, 'PageUp', 'Layer 2 of 3');
+
+  // The choice is there to change again, and Escape leaves it alone.
+  await page.keyboard.press('Shift+Z');
+  await expect(boxes.last()).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await hear(page, 'PageDown', 'Layer 1 of 3');
+});
+
+test('leave a group out from braille, and read the grid of the rest there', async ({ page }) => {
+  await new ReefPage(page).open();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Alt+Shift+ArrowUp');
+  await page.keyboard.press('b');
+  const braille = page.locator(`textarea[id^="${TestConstants.BRAILLE_TEXTAREA}"]`);
+  await expect(braille).toBeFocused();
+  const before = await braille.inputValue();
+
+  await page.keyboard.press('Shift+Z');
+  await expect(page.getByRole('dialog').getByRole('checkbox').first()).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  await hear(page, 'Enter', '2 of 3', 'Cell');
+
+  await expect(braille).toBeFocused();
+  expect(await braille.inputValue()).not.toBe(before);
+  await hear(page, 'ArrowRight', 'Cell');
 });

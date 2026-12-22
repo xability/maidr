@@ -56,4 +56,5 @@ export const notification = {
   'notification.objectListGone': '{label} ist nicht mehr im Diagramm',
   'notification.gridSize': 'Raster {rows} mal {cols}',
   'notification.gridDivided': '{grid}. {cell}',
+  'notification.scatterFilterUnavailable': 'Diese Ebene hat keine Gruppen zur Auswahl',
 } satisfies Partial<Record<MessageKey, string>>;

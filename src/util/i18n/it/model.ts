@@ -306,6 +306,8 @@ export const model = {
   'model.scatterCategory': '{label}: {category}',
   'model.scatterGroupHint': 'Usa Pagina su e Pagina giù per passare da tutti i punti ai singoli gruppi e viceversa.',
   'model.scatterMissingGroup': 'Non specificato',
+  'model.scatterSome': '{count} gruppi su {total}',
+  'model.scatterSomeGroups': '{count} gruppi di {label} su {total}',
   'model.statTotalPoints': 'Punti totali',
   'model.statUniqueAxisValues': 'Valori distinti di {axis}',
   'model.statAxisCategories': 'Categorie di {axis}',

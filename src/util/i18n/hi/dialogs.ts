@@ -91,4 +91,13 @@ export const dialogs = {
   'dialogs.objectSortNameAscending': 'नाम, A से Z',
   'dialogs.objectSortHighest': '{measure}, सबसे अधिक पहले',
   'dialogs.objectSortLowest': '{measure}, सबसे कम पहले',
+
+  // Choosing a scatter plot's categories
+  'dialogs.scatterFilterTitle': 'समूह चुनें',
+  'dialogs.scatterFilterHint': 'Space से समूह चालू या बंद करें, Enter से लागू करें, Escape से रद्द करें। कम से कम एक समूह चुना रहना चाहिए।',
+  'dialogs.scatterFilterGroups': 'समूह',
+  'dialogs.scatterFilterAll': 'सभी समूह',
+  'dialogs.scatterFilterApply': 'लागू करें',
+  'dialogs.scatterFilterCancel': 'रद्द करें',
+  'dialogs.scatterFilterNone': 'कम से कम एक समूह चुनें',
 } satisfies Partial<Record<MessageKey, string>>;

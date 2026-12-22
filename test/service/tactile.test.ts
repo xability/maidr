@@ -361,6 +361,7 @@ interface FakeTrace {
 interface FakeSubplot {
   axesElement: SVGElement | null;
   traces: FakeTrace[][];
+  allTraces: FakeTrace[];
   activeTrace: FakeTrace | null;
 }
 
@@ -399,6 +400,7 @@ function createFigure(
   const subplot: FakeSubplot = {
     axesElement,
     traces,
+    allTraces: traces.flat(),
     activeTrace: traces[0]?.[0] ?? null,
   };
   return { activeSubplot: subplot } as unknown as Figure;

@@ -11,6 +11,7 @@ import helpMenuReducer from './viewModel/helpViewModel';
 import objectListReducer from './viewModel/objectListViewModel';
 import reviewReducer from './viewModel/reviewViewModel';
 import rotorReducer from './viewModel/rotorNavigationViewModel';
+import scatterFilterReducer from './viewModel/scatterFilterViewModel';
 import settingsReducer from './viewModel/settingsViewModel';
 import tactileConnectionReducer from './viewModel/tactileConnectionViewModel';
 import textReducer from './viewModel/textViewModel';
@@ -27,6 +28,7 @@ const reducers = {
   gridDivision: gridDivisionReducer,
   objectList: objectListReducer,
   review: reviewReducer,
+  scatterFilter: scatterFilterReducer,
   settings: settingsReducer,
   tactileConnection: tactileConnectionReducer,
   text: textReducer,

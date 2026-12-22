@@ -125,7 +125,7 @@ function createFigure(layers: LayerSpec[] = []): Figure {
     getAllOriginalElements: (): SVGElement[] => layer.elements,
     getGeometryElements: (): SVGElement[] => layer.geometry ?? [],
   }));
-  const figure = { subplots: [[{ traces: [traces] }]] };
+  const figure = { subplots: [[{ traces: [traces], allTraces: traces }]] };
   return figure as unknown as Figure;
 }
 
@@ -942,9 +942,10 @@ describe('highContrastService', () => {
 
     it('keeps a near-white bar a bar in each of several panels', () => {
       rebuild([{ fill: '#ececff', stroke: 'none' }, { fill: '#f4f4ff', stroke: 'none' }]);
-      const panels = harness.marks.map(mark => ({
-        traces: [[{ traceType: 'bar', getAllOriginalElements: (): SVGElement[] => [mark] }]],
-      }));
+      const panels = harness.marks.map((mark) => {
+        const trace = { traceType: 'bar', getAllOriginalElements: (): SVGElement[] => [mark] };
+        return { traces: [[trace]], allTraces: [trace] };
+      });
       serviceFor({ subplots: [panels] } as unknown as Figure);
 
       harness.service.initializeHighContrast();

@@ -98,4 +98,13 @@ export const dialogs = {
   'dialogs.objectSortNameAscending': 'Name, A to Z',
   'dialogs.objectSortHighest': '{measure}, highest first',
   'dialogs.objectSortLowest': '{measure}, lowest first',
+
+  // Choosing a scatter plot's categories
+  'dialogs.scatterFilterTitle': 'Choose groups',
+  'dialogs.scatterFilterHint': 'Space turns a group on or off, Enter applies, Escape cancels. Keep at least one group.',
+  'dialogs.scatterFilterGroups': 'Groups',
+  'dialogs.scatterFilterAll': 'All groups',
+  'dialogs.scatterFilterApply': 'Apply',
+  'dialogs.scatterFilterCancel': 'Cancel',
+  'dialogs.scatterFilterNone': 'Select at least one group',
 } as const;

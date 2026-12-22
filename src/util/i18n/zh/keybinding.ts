@@ -124,6 +124,7 @@ export const keybinding = {
   'keybinding.commandPaletteListLabel': '可用命令',
   'keybinding.openObjectList': '打开对象列表',
   'keybinding.openGridDivision': '设置网格大小（散点图）',
+  'keybinding.openScatterFilter': '选择散点图中包含的组',
   'keybinding.objectListFirst': '转到第一个对象',
   'keybinding.objectListLast': '转到最后一个对象',
   'keybinding.objectListPageUp': '向上移动十个对象',
