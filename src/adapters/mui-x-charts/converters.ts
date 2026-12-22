@@ -37,6 +37,7 @@ import {
 } from '@adapters/shared/percentileBandOption';
 import { isAngle, pieGeometry } from '@adapters/shared/pieGeometry';
 import { drawsPrCurves } from '@adapters/shared/prCurveAxes';
+import { clusterOf } from '@adapters/shared/scatterCluster';
 import { readTimesOfDay } from '@adapters/shared/timeOfDay';
 import { Orientation, TraceType } from '@type/grammar';
 import { Children, cloneElement, isValidElement } from 'react';
@@ -954,6 +955,8 @@ interface RawScatterPoint {
   /** What a colour axis colours the marker by; `z` is MUI's older name for it. */
   colorValue?: unknown;
   z?: unknown;
+  /** The cluster the author's own datum puts the point in. */
+  cluster?: unknown;
 }
 
 /**
@@ -963,7 +966,7 @@ interface RawScatterPoint {
 function scatterRawPoints(series: MuiSeriesConfig, dataset: MuiChartProps['dataset']): RawScatterPoint[] {
   const fromDatum = (d: unknown): RawScatterPoint => {
     const datum = (d ?? {}) as Record<string, unknown>;
-    return { x: datum.x, y: datum.y, sizeValue: datum.sizeValue, colorValue: datum.colorValue, z: datum.z };
+    return { x: datum.x, y: datum.y, sizeValue: datum.sizeValue, colorValue: datum.colorValue, z: datum.z, cluster: datum.cluster };
   };
   if (series.valueGetter && Array.isArray(dataset))
     return dataset.map(row => fromDatum(callGetter(series.valueGetter as (row: never) => unknown, row)));
@@ -1142,7 +1145,7 @@ function convertScatter(props: MuiChartProps, scope: string): MuiConvertedChart 
   const grouped = nameEach && scatterSeriesShareOneCloud(all, measures, props);
 
   const pointsOf = (index: number): ScatterPoint[] =>
-    raws[index].flatMap(({ x, y }, at) => {
+    raws[index].flatMap(({ x, y, cluster }, at) => {
       const px = toValue(x instanceof Date ? x.getTime() : x);
       const py = toValue(y instanceof Date ? y.getTime() : y);
       if (px === null || py === null || !inside(px, xMin, xMax) || !inside(py, yMin, yMax))
@@ -1153,6 +1156,7 @@ function convertScatter(props: MuiChartProps, scope: string): MuiConvertedChart 
         y: py,
         ...(z === undefined ? {} : { z }),
         ...(grouped ? { zGroup: seriesLabel(all[index], index) } : {}),
+        ...clusterOf(cluster),
       }];
     });
   const axesOf = (measure: ScatterMeasure | undefined): MaidrLayer['axes'] => withLogScale({

@@ -34,6 +34,7 @@ import {
 } from '@adapters/shared/percentileBandOption';
 import { clockFromCounterclockwiseOf3, isAngle, pieGeometry } from '@adapters/shared/pieGeometry';
 import { drawsPrCurves } from '@adapters/shared/prCurveAxes';
+import { clusterOf } from '@adapters/shared/scatterCluster';
 import { Orientation, TraceType } from '@type/grammar';
 import { Children, isValidElement } from 'react';
 import { stackByCategory, stackLayout, stackReadByCategory } from './stackLayout';
@@ -563,6 +564,7 @@ function extractScatterData(
       x: Number(getX(d)),
       y: Number(getY(d)),
       ...(typeof z === 'number' && Number.isFinite(z) ? { z } : {}),
+      ...clusterOf(d.cluster),
     };
   });
   // `Number` of a `Date` is its instant, which is what the point carries.

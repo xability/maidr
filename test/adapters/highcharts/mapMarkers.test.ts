@@ -65,6 +65,14 @@ describe('highcharts mappoint series', () => {
     ]);
   });
 
+  it('keeps the cluster a marker names', () => {
+    const [layer] = layersOf('mappoint', [
+      marker({ x: 0, name: 'London', lat: 51.5, lon: -0.13, options: { cluster: 'West' } }),
+    ]);
+
+    expect(layer.data).toStrictEqual([{ x: -0.13, y: 51.5, label: 'London', cluster: 'West' }]);
+  });
+
   it('names the axes for what the numbers are', () => {
     // A `mappoint` is bound to no axis a title could be read from, and "X"
     // against "Values" would describe a scatter of two unnamed quantities

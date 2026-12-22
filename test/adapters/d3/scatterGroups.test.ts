@@ -151,9 +151,28 @@ describe('bindD3Scatter with a measurement accessor', () => {
   });
 });
 
+describe('bindD3Scatter with a cluster accessor', () => {
+  test('gives each point its cluster beside its category', () => {
+    const birds = BIRDS.map((bird, k) => ({ ...bird, km: k % 2 }));
+
+    const { layer } = bindD3Scatter(buildScatterSvg(birds), { ...POSITIONS, zGroup: 'species', cluster: 'km' });
+
+    expect(layer.data).toEqual(birds.map(bird => ({ x: bird.height, y: bird.wingspan, zGroup: bird.species, cluster: bird.km })));
+  });
+
+  test('gives a point no cluster where its value is missing, blank or not a name or number', () => {
+    const values = ['A', null, undefined, ' ', Number.NaN, { id: 1 }, 0];
+    const birds = values.map((km, k) => ({ height: k, wingspan: k, km }));
+
+    const { layer } = bindD3Scatter(buildScatterSvg(birds), { ...POSITIONS, cluster: datum => (datum as { km: string }).km });
+
+    expect((layer.data as ScatterPoint[]).map(point => 'cluster' in point)).toEqual([true, false, false, false, false, false, true]);
+  });
+});
+
 describe('a d3 scatter bound without depth accessors', () => {
   test('reads x and y only, whatever the datum and the drawing hold', () => {
-    const birds = BIRDS.map(bird => ({ ...bird, z: 5, r: 9, zGroup: 'a', group: 'b' }));
+    const birds = BIRDS.map(bird => ({ ...bird, z: 5, r: 9, zGroup: 'a', group: 'b', cluster: 'c' }));
 
     const { layer } = bindD3Scatter(buildScatterSvg(birds), POSITIONS);
 

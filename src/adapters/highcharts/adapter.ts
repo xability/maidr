@@ -73,6 +73,7 @@ import { legendText } from '../../util/scatterGroup';
 import { withHeatmapClusters } from '../shared/heatmapClusters';
 import { withLogScale } from '../shared/logScale';
 import { isAngle, pieGeometry } from '../shared/pieGeometry';
+import { clusterOf } from '../shared/scatterCluster';
 import { readTimesOfDay } from '../shared/timeOfDay';
 import {
   isFlagValue,
@@ -5227,6 +5228,9 @@ function scatterAxes(series: HighchartsSeries, data: ScatterPoint[]): MaidrLayer
  * area was computed from, and a point that carries none simply has no third
  * quantity -- nothing is read back from how large the marker came out.
  *
+ * `cluster` is the author's own, which Highcharts keeps on the point's
+ * options; the marker-clusters module writes nothing under that name there.
+ *
  * @param series - The scatter or bubble series
  * @returns Its points, in `series.data` order
  */
@@ -5241,6 +5245,7 @@ function scatterPoints(series: HighchartsSeries): ScatterPoint[] {
     y: p.y as number,
     ...(typeof p.z === 'number' && Number.isFinite(p.z) ? { z: p.z } : {}),
     ...(named ? { xLabel: String(pointLabel(p)) } : {}),
+    ...clusterOf(p.options?.cluster),
   }));
 }
 
@@ -6327,6 +6332,7 @@ function convertMapPointSeries(
       x: placed.lon,
       y: placed.lat,
       ...(typeof name === 'string' && name !== '' ? { label: name } : {}),
+      ...clusterOf(point.options?.cluster),
     });
   });
 

@@ -63,6 +63,7 @@ import { Orientation, TraceType } from '../../type/grammar';
 import { legendText, MAX_SCATTER_VIEWS } from '../../util/scatterGroup';
 import { withHeatmapClusters } from '../shared/heatmapClusters';
 import { withLogScale } from '../shared/logScale';
+import { clusterOf } from '../shared/scatterCluster';
 import { readTimesOfDay } from '../shared/timeOfDay';
 import { resolveFieldRef, validateDeclaration, warnUnresolvedRef } from '../shared/traceDeclaration';
 import { isJoinedSets } from '../shared/venn';
@@ -3208,6 +3209,8 @@ function reportPointGaps(
  * it does not know through untouched, so the gene name rides on the datum the
  * same way a survival curve's censoring mark does, and the declaration says
  * which property it is. Neither field is fabricated when nothing resolves.
+ * A plain scatter's point says which cluster it is in the same way, as its own
+ * `cluster`.
  *
  * @param dataset - The dataset to read
  * @param declaration - The layer's declaration, when its points carry an identity
@@ -3233,7 +3236,7 @@ function datasetToScatterPoints(
       ? { x, y, z: point.r }
       : { x, y };
     if (declaration === undefined) {
-      points.push(position);
+      points.push({ ...position, ...clusterOf(point.cluster) });
       continue;
     }
 

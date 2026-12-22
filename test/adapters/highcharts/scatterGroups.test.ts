@@ -234,3 +234,19 @@ describe('a scatter on a logarithmic axis', () => {
     }
   });
 });
+
+describe('a highcharts scatter whose points name clusters', () => {
+  it('keeps the name or number on a point\'s options, beside its series', () => {
+    const [layer] = layersOf(chartOf([
+      { name: 'Bay', data: [{ x: 1, y: 2, options: { cluster: 1 } }, { x: 3, y: 4, options: {} }] },
+      { name: 'Cape', data: [{ x: 5, y: 6, options: { cluster: 'B' } }, { x: 7, y: 8, options: { cluster: { enabled: true } } }] },
+    ]));
+
+    expect(layer.data).toStrictEqual([
+      { x: 1, y: 2, cluster: 1, zGroup: 'Bay' },
+      { x: 3, y: 4, zGroup: 'Bay' },
+      { x: 5, y: 6, cluster: 'B', zGroup: 'Cape' },
+      { x: 7, y: 8, zGroup: 'Cape' },
+    ]);
+  });
+});

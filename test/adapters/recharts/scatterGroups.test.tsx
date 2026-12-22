@@ -102,6 +102,31 @@ function rank(values: number[]): number[] {
   return values.map(value => [...values].sort((a, b) => a - b).indexOf(value));
 }
 
+describe('a recharts scatter whose rows are clustered', () => {
+  it('gives each point the cluster under clusterKey, and none where a row has none', () => {
+    const data = LONG.map((row, k) => ({ ...row, km: [1, 'B', null, ' '][k] }));
+
+    const [layer] = layersOf({ data, yKeys: ['temp'], scatterConfig: { groupKey: 'team', clusterKey: 'km' } });
+
+    expect(layer.data).toStrictEqual([
+      { x: 1, y: 16, zGroup: 'Bay', cluster: 1 },
+      { x: 3, y: 14, zGroup: 'Bay', cluster: 'B' },
+      { x: 2, y: 13, zGroup: 'Cape' },
+      { x: 4, y: 12, zGroup: 'Cape' },
+    ]);
+  });
+
+  it('carries the cluster into every series of a joined cloud, and reads none unasked', () => {
+    const data = WIDE.map(row => ({ ...row, cluster: 'A' }));
+
+    const [named] = layersOf({ data, scatterConfig: { clusterKey: 'cluster' } });
+    const [unnamed] = layersOf({ data });
+
+    expect((named.data as ScatterPoint[]).map(point => point.cluster)).toEqual(Array.from({ length: 6 }, () => 'A'));
+    expect((unnamed.data as ScatterPoint[]).some(point => 'cluster' in point)).toBe(false);
+  });
+});
+
 describe('a recharts scatter of several series', () => {
   it('is one layer whose points name their series, series by series', () => {
     const layers = layersOf({});

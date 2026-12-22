@@ -93,7 +93,7 @@ function AccessibleBarChart() {
 | `parallelConfig` | `ParallelAxesConfig` | Parallel only | The axes in draw order, naming the raw fields, and the observation's label key. |
 | `ridgelineConfig` | `RidgelineCurveConfig` | Ridgeline only | Group key, value key, and the density key — the density BEFORE the ridge offset. |
 | `hexbinConfig` | `HexbinLatticeConfig` | Hexbin | Bin centre, count and lattice row keys. |
-| `scatterConfig` | `ScatterSeriesConfig` | Scatter | The key of a bubble chart's third value and its name, the key naming each row's group, and which axes are drawn with `scale="log"`. |
+| `scatterConfig` | `ScatterSeriesConfig` | Scatter | The key of a bubble chart's third value and its name, the keys naming each row's group and its cluster, and which axes are drawn with `scale="log"`. |
 | `boxenConfig` | `BoxenLadderConfig` | Boxen | Median, ladder and outlier keys, and the class names the ladder's segments and the outliers' `<Scatter>` carry. |
 | `selectorOverride` | `string` | No | Custom CSS selector for SVG highlighting (see Advanced section). |
 
@@ -535,6 +535,8 @@ Where each `<Scatter>` draws rows of its own, pass every row in `data`, a group'
 ```
 
 Either way highlighting pairs the symbols with the points by position: Recharts draws each `<Scatter>` in the order it is declared and its symbols in row order, and writes nothing on a symbol that says which series drew it. A chart of several `yKeys` in which some row has no value under one of them draws fewer symbols than it has points, and is read without a highlight. So is one whose `<Scatter>` elements carry their `dataKey` and are declared in another order than `yKeys`: `<MaidrRecharts>` reads that order off `children` and warns in the console. Two series under one name (the same entry twice in `fillKeys`) stay one layer each, as do the scatter layers of a composed chart (`layers`), which are drawn among bars and lines and named one by one.
+
+When an analysis has put the rows in clusters and the legend shows something else, name the field that holds the assignment: `scatterConfig={{ clusterKey: 'kmeans' }}`. MAIDR's cluster navigation then walks those clusters by name, and says which groups each holds, instead of finding its own; see [declared clusters](SCHEMA.md#declared-clusters). A row with nothing there is in no cluster.
 
 ##### Bubble chart
 
@@ -1836,6 +1838,7 @@ interface ScatterSeriesConfig {
   xScale?: 'linear' | 'log'; // 'log' where <XAxis scale="log"> is, for the cells of grid navigation
   yScale?: 'linear' | 'log'; // 'log' where <YAxis scale="log"> is
   groupLabel?: string; // What the groups are, as a legend's title would say
+  clusterKey?: string; // Key for the cluster an analysis put a row in
 }
 ```
 
