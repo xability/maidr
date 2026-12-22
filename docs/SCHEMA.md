@@ -627,6 +627,8 @@ The data property is defined as a list of objects where each object is a record 
    // cluster each column and row belongs to. Either is a list with one name
    // per label, in the order of "x" or "y" (rows top first) and null where a
    // row or column is in no cluster, or an object from label to name.
+   // The object gives every row or column of one label the same cluster, so
+   // use a list where labels repeat.
    // Neighbours with one name are one cluster. MAIDR then names the clusters
    // of the cell the reader is on, adds cluster navigation to the rotor and
    // lists the clusters in the description. A list that is not one name per
