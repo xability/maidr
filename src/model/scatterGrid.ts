@@ -6,7 +6,16 @@ import { ownTypeLabel } from '@util/chartTypeLabel';
 export interface GridAxis {
   readonly min: number;
   readonly max: number;
+  /** The width of a cell: in value, or on a log axis in powers of ten. */
   readonly step: number;
+  /** Whether the axis is logarithmic, and so cut evenly in powers of ten. */
+  readonly log?: boolean;
+}
+
+/** The values one cell covers along an axis. */
+export interface GridRange {
+  min: number;
+  max: number;
 }
 
 /** The axes a scatter layer's grid is cut from. */
@@ -34,14 +43,80 @@ const MAX_GRID_BINS = 10_000;
 const MAX_GRID_CELLS = 100_000;
 
 /** How many cells an axis is cut into; a step a hair off still counts whole. */
-export function gridCount({ min, max, step }: GridAxis): number {
-  return Math.round((max - min) / step);
+export function gridCount(axis: GridAxis): number {
+  return Math.round(gridSpan(axis) / axis.step);
+}
+
+/** Where a value is along an axis: itself, or its power of ten on a log one. */
+export function gridPosition(axis: GridAxis, value: number): number {
+  return axis.log ? Math.log10(value) : value;
+}
+
+/** How long an axis is, in the units of its step. */
+export function gridSpan(axis: GridAxis): number {
+  return gridPosition(axis, axis.max) - gridPosition(axis, axis.min);
+}
+
+/** The value in the middle of a cell, as the axis is drawn. */
+export function gridMiddle(axis: GridAxis, { min, max }: GridRange): number {
+  const middle = (gridPosition(axis, min) + gridPosition(axis, max)) / 2;
+  return axis.log ? 10 ** middle : middle;
+}
+
+/** The significant digits past which an edge is only floating-point noise. */
+const EXACT_DIGITS = 14;
+
+/** The fewest significant digits an edge on a log axis is given. */
+const LOG_EDGE_DIGITS = 3;
+
+/**
+ * Cuts an axis into cells.
+ *
+ * The axis's own number of cells keeps its step, so they end on the ticks the
+ * chart draws; any other cuts the range evenly.
+ *
+ * Inner edges are rounded to 14 significant digits, which clears the
+ * floating-point noise of the arithmetic (0.1 * 3) without moving an edge.
+ * Rounding to a fixed number of decimals collapsed the bins of an axis whose
+ * whole range is a few thousandths. A log axis's edges are powers that end
+ * nowhere (3.98107...), so they take the fewest digits, three or more, that
+ * keep them apart: the cell is cut where it is announced. The outer edges are
+ * the axis's own, so a point drawn at its end is never cut off.
+ *
+ * @param axis - The axis
+ * @param count - How many cells to cut it into
+ * @returns The cells' ranges, lowest first
+ */
+export function gridBins(axis: GridAxis, count: number): GridRange[] {
+  const step = count === gridCount(axis) ? axis.step : gridSpan(axis) / count;
+  const start = gridPosition(axis, axis.min);
+  const edgesTo = (digits: number): number[] => Array.from({ length: count + 1 }, (_, i) => {
+    if (i === 0) {
+      return axis.min;
+    }
+    if (i === count) {
+      return axis.max;
+    }
+    const edge = start + i * step;
+    return Number((axis.log ? 10 ** edge : edge).toPrecision(digits));
+  });
+
+  let digits = axis.log ? LOG_EDGE_DIGITS : EXACT_DIGITS;
+  let edges = edgesTo(digits);
+  while (digits < EXACT_DIGITS && edges.some((edge, i) => i > 0 && edge <= edges[i - 1])) {
+    edges = edgesTo(++digits);
+  }
+  return edges.slice(1).map((max, i) => ({ min: edges[i], max }));
 }
 
 /**
  * The grid a scatter layer is read by: the axes' own `min`, `max` and
  * `tickStep` when both describe one, else, for a plain scatter plot, five by
  * five cells over the range of its points.
+ *
+ * An axis declared logarithmic is always cut five ways, evenly as it is
+ * drawn: a step in value says nothing there, and cells even in value would
+ * put most of the points in the first.
  *
  * Most charts say nothing of their ticks -- every adapter but Plotly's, and
  * a py-maidr or r-maidr chart whose ticks are uneven -- and the points are
@@ -52,17 +127,20 @@ export function gridCount({ min, max, step }: GridAxis): number {
  * @returns The grid's axes, or null when the layer has none
  */
 export function scatterGrid(layer: MaidrLayer): ScatterGrid | null {
-  const x = authoredAxis(layer, 'x');
-  const y = authoredAxis(layer, 'y');
+  const x = isLog(layer, 'x') ? null : authoredAxis(layer, 'x');
+  const y = isLog(layer, 'y') ? null : authoredAxis(layer, 'y');
   if (x && y && gridCount(x) * gridCount(y) <= MAX_GRID_CELLS) {
     return { x, y };
   }
   if (layer.type !== TraceType.SCATTER || hasNamedAxis(layer)) {
     return null;
   }
-  const fromX = pointsAxis(layer, 'x');
-  const fromY = pointsAxis(layer, 'y');
-  return fromX && fromY ? { x: fromX, y: fromY } : null;
+  // Beside a logarithmic axis, a linear one keeps the cells it declares.
+  const cutX = (isLog(layer, 'y') ? x : null) ?? pointsAxis(layer, 'x');
+  const cutY = (isLog(layer, 'x') ? y : null) ?? pointsAxis(layer, 'y');
+  return cutX && cutY && gridCount(cutX) * gridCount(cutY) <= MAX_GRID_CELLS
+    ? { x: cutX, y: cutY }
+    : null;
 }
 
 /**
@@ -78,6 +156,10 @@ export function scatterGrid(layer: MaidrLayer): ScatterGrid | null {
 export function startsInGrid(layer: MaidrLayer): boolean {
   return layer.type === TraceType.SCATTER && ownTypeLabel(layer) === undefined
     && !hasNamedAxis(layer) && scatterGrid(layer) !== null;
+}
+
+function isLog(layer: MaidrLayer, key: 'x' | 'y'): boolean {
+  return layer.axes?.[key]?.scale === 'log';
 }
 
 function hasNamedAxis(layer: MaidrLayer): boolean {
@@ -102,18 +184,23 @@ function authoredAxis(layer: MaidrLayer, key: 'x' | 'y'): GridAxis | null {
 
 /**
  * The range along an axis of the points that have both values, cut evenly;
- * null when it is a single value.
+ * null when it is a single value. A point with a value a logarithmic axis
+ * cannot draw, zero or less, is not counted.
  */
 function pointsAxis(layer: MaidrLayer, key: 'x' | 'y'): GridAxis | null {
+  const log = isLog(layer, key);
+  const drawn = (value: number, along: 'x' | 'y'): boolean =>
+    Number.isFinite(value) && (value > 0 || !isLog(layer, along));
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
   for (const point of layer.data as ScatterPoint[]) {
     const value = point[key];
-    if (Number.isFinite(point.x) && Number.isFinite(point.y)) {
+    if (drawn(point.x, 'x') && drawn(point.y, 'y')) {
       min = Math.min(min, value);
       max = Math.max(max, value);
     }
   }
-  const step = (max - min) / DEFAULT_DIVISION;
-  return Number.isFinite(step) && step > 0 ? { min, max, step } : null;
+  const range = { min, max, step: 1, ...(log ? { log } : {}) };
+  const step = gridSpan(range) / DEFAULT_DIVISION;
+  return Number.isFinite(step) && step > 0 ? { ...range, step } : null;
 }

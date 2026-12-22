@@ -23,6 +23,7 @@ import type {
 import { Orientation, TraceType } from '@type/grammar';
 import { legendText, MAX_SCATTER_VIEWS } from '@util/scatterGroup';
 import { withHeatmapClusters } from '../shared/heatmapClusters';
+import { withLogScale } from '../shared/logScale';
 import {
   percentileBandPoints,
   readPercentileBandOptions,
@@ -481,6 +482,8 @@ interface Axes {
    * the whole chart -- see {@link instant}.
    */
   utc: boolean;
+  /** Which of the two axes is `type: 'log'`. */
+  log: { x: boolean; y: boolean };
   /** Whether the x axis names categories rather than measuring anything. */
   categoricalX: boolean;
 }
@@ -512,6 +515,7 @@ function axisNames(model: EChartsModel, series: EChartsSeriesModel[]): Axes {
     // ECharts' own default is local time; a model that cannot say is read in
     // UTC, which is what both Superset and Metabase ask for.
     utc: model.get ? model.get('useUTC') === true : true,
+    log: { x: xType === 'log', y: yType === 'log' },
     categoricalX: xType === 'category',
   };
 }
@@ -1548,7 +1552,7 @@ function scatterCloud(
         ? { selectors: selectors.join(', ') }
         : {}),
       // The value axis is every series', so no one series names it.
-      axes: { ...axisConfig(axes), ...(parts[0].axes?.z ? { z: parts[0].axes.z } : {}) },
+      axes: withLogScale({ ...axisConfig(axes), ...(parts[0].axes?.z ? { z: parts[0].axes.z } : {}) }, axes.log),
       // An ECharts legend has no title, so the legend is named by MAIDR.
       scatterGroups: { levels },
       data: points,
@@ -1589,7 +1593,7 @@ function scatterLayer(
     type: TraceType.SCATTER,
     ...(name ? { name } : {}),
     ...(selectors ? { selectors } : {}),
-    axes: { ...axisConfig(axes, name), ...(magnitude ? { z: { label: magnitude } } : {}) },
+    axes: withLogScale({ ...axisConfig(axes, name), ...(magnitude ? { z: { label: magnitude } } : {}) }, axes.log),
     data: points,
   };
 }

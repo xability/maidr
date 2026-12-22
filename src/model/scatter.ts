@@ -5,7 +5,7 @@ import type { GridDivision, GridNavigable, PointCloudAddressable, PointCloudHigh
 import type { AudioState, AxisType, BrailleState, DescriptionStat, DescriptionState, HighlightState, TextAside, TextState, TraceEmptyState, TraceState } from '@type/state';
 import type { MessageKey } from '@util/i18n';
 import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
-import type { ScatterCluster, ScatterClusters } from './scatterClusters';
+import type { PlotAxes, ScatterCluster, ScatterClusters } from './scatterClusters';
 import type { ScatterGrid } from './scatterGrid';
 import type { ScatterView } from './scatterGroups';
 import { TraceType } from '@type/grammar';
@@ -20,8 +20,8 @@ import { watchViewport } from '@util/viewport';
 import { AbstractTrace, MAX_DESCRIPTION_TABLE_ROWS } from './abstract';
 import { extremumAt } from './extremaTarget';
 import { MovablePlane } from './movable';
-import { NO_CLUSTERS, scatterClusters } from './scatterClusters';
-import { gridCount, scatterGrid, startsInGrid } from './scatterGrid';
+import { NO_CLUSTERS, placeOnPlot, scatterClusters } from './scatterClusters';
+import { gridBins, gridCount, gridMiddle, gridPosition, gridSpan, scatterGrid, startsInGrid } from './scatterGrid';
 import { scatterCategory, scatterGroups } from './scatterGroups';
 
 /**
@@ -637,17 +637,13 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     this.grid = this.scaleSource ? this.scaleSource.grid : scatterGrid(layer);
     if (this.grid) {
       const { x, y } = this.grid;
-      const authored = { rows: gridCount(y), cols: gridCount(x) };
-      this.authoredGrid = authored;
-      // The axes' own division keeps their tick step, so its cells end on the
-      // ticks the chart draws; any other cuts the range evenly.
-      //
+      this.authoredGrid = { rows: gridCount(y), cols: gridCount(x) };
       // Built on first use rather than here: a fine grid can dwarf the points
       // it holds, and most readers never enter it.
       this.buildGrid = ({ rows, cols }) => this.buildGridCells(
         data,
-        this.computeGridSteps(x.min, x.max, cols === authored.cols ? x.step : (x.max - x.min) / cols),
-        this.computeGridSteps(y.min, y.max, rows === authored.rows ? y.step : (y.max - y.min) / rows),
+        gridBins(x, cols),
+        gridBins(y, rows),
         allSvgClones,
       );
     } else {
@@ -2831,11 +2827,11 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       return lowest(cell.indices, point => point.x);
     }
     const { x, y } = this.grid;
-    const middleX = (cell.xRange.min + cell.xRange.max) / 2;
-    const middleY = (cell.yRange.min + cell.yRange.max) / 2;
+    const middleX = gridPosition(x, gridMiddle(x, cell.xRange));
+    const middleY = gridPosition(y, gridMiddle(y, cell.yRange));
     return lowest(this.flatPoints.keys(), point => Math.hypot(
-      (point.x - middleX) / (x.max - x.min),
-      (point.y - middleY) / (y.max - y.min),
+      (gridPosition(x, point.x) - middleX) / gridSpan(x),
+      (gridPosition(y, point.y) - middleY) / gridSpan(y),
     ));
   }
 
@@ -2977,10 +2973,10 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     const grid = from && this.gridCells;
     if (grid && this.isInitialEntry) {
       this.resetToInitialEntry();
-    } else if (grid) {
-      const middle = (range: { min: number; max: number }): number => (range.min + range.max) / 2;
-      this.gridRow = Math.max(0, this.findGridBin(middle(from.yRange), grid.map(row => row[0].yRange)));
-      this.gridCol = Math.max(0, this.findGridBin(middle(from.xRange), grid[0].map(cell => cell.xRange)));
+    } else if (grid && this.grid) {
+      const { x, y } = this.grid;
+      this.gridRow = Math.max(0, this.findGridBin(gridMiddle(y, from.yRange), grid.map(row => row[0].yRange)));
+      this.gridCol = Math.max(0, this.findGridBin(gridMiddle(x, from.xRange), grid[0].map(cell => cell.xRange)));
     }
   }
 
@@ -3257,11 +3253,23 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    * distances to find clumps by.
    */
   private get clusters(): ScatterClusters {
-    const { minX, maxX, minY, maxY } = this.scaleSource ?? this;
     this.foundClusters ??= this.startsInGrid()
-      ? scatterClusters(this.flatPoints, { minX, maxX, minY, maxY })
+      ? scatterClusters(this.flatPoints, this.plotAxes)
       : NO_CLUSTERS;
     return this.foundClusters;
+  }
+
+  /**
+   * The axes the clusters are seen on: the whole plot's on one group's layer.
+   * A logarithmic one leaves out the points it cannot draw, as the grid does.
+   */
+  private get plotAxes(): PlotAxes {
+    const { minX, maxX, minY, maxY } = this.scaleSource ?? this;
+    const { x, y } = this.grid ?? {};
+    return {
+      x: x?.log ? x : { min: minX, max: maxX, step: maxX - minX },
+      y: y?.log ? y : { min: minY, max: maxY, step: maxY - minY },
+    };
   }
 
   /** The cluster the reader is on, or undefined outside cluster navigation. */
@@ -3362,13 +3370,12 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     if (own !== undefined) {
       return own;
     }
-    // The range the clusters were found on: a group's own is another shape.
-    const { minX, maxX, minY, maxY } = this.scaleSource ?? this;
-    const from = this.flatPoints[index];
-    const distances = list.map(({ center }) => Math.hypot(
-      (this.flatPoints[center].x - from.x) / (maxX - minX),
-      (this.flatPoints[center].y - from.y) / (maxY - minY),
-    ));
+    const axes = this.plotAxes;
+    const from = placeOnPlot(this.flatPoints[index], axes);
+    const distances = list.map(({ center }) => {
+      const to = placeOnPlot(this.flatPoints[center], axes);
+      return Math.hypot(to.x - from.x, to.y - from.y);
+    });
     return Math.max(0, distances.indexOf(Math.min(...distances)));
   }
 
@@ -3777,31 +3784,6 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   }
 
   // ── Grid construction helpers ─────────────────────────────────────────
-
-  /**
-   * Computes bin boundaries for one axis.
-   *
-   * Inner edges are rounded to 14 significant digits, which clears the
-   * floating-point noise of the arithmetic (0.1 * 3) without moving an edge.
-   * Rounding to a fixed number of decimals collapsed the bins of an axis
-   * whose whole range is a few thousandths. The outer edges are the axis's
-   * own, so a point drawn at its end is never cut off.
-   * @returns Array of { min, max } ranges. Last bin extends to axisMax.
-   */
-  private computeGridSteps(
-    axisMin: number,
-    axisMax: number,
-    tick: number,
-  ): { min: number; max: number }[] {
-    const numBins = Math.round((axisMax - axisMin) / tick);
-    const edge = (i: number): number => {
-      if (i === 0) {
-        return axisMin;
-      }
-      return i === numBins ? axisMax : Number((axisMin + i * tick).toPrecision(14));
-    };
-    return Array.from({ length: numBins }, (_, i) => ({ min: edge(i), max: edge(i + 1) }));
-  }
 
   /**
    * Finds which bin index a value belongs to.

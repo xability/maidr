@@ -140,6 +140,8 @@ export interface ApexAxisOption {
   title?: ApexTextOption;
   /** `'category'`, `'numeric'` or `'datetime'` (x axis only). */
   type?: string;
+  /** Whether the axis is logarithmic (y axis only). */
+  logarithmic?: boolean;
   /** Whether the axis runs backwards (y axis). */
   reversed?: boolean;
   /** The labels' options. */

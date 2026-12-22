@@ -94,6 +94,10 @@ export interface FakeChartData {
     secondaryValue?: FakeTitleData;
     series?: FakeTitleData;
   } | null;
+  /** The axes drawn on a logarithmic scale. */
+  logAxes?: ('category' | 'value' | 'secondaryValue')[];
+  /** Whether Excel refuses to say an axis's scale, as before ExcelApi 1.7. */
+  rejectsScaleType?: boolean;
   /** Properties this chart refuses to load; see {@link FakeSeriesData.rejects}. */
   rejects?: string[];
   series: FakeSeriesData[];
@@ -477,6 +481,16 @@ class FakeMissingTitle extends FakeTitle {
   }
 }
 
+class FakeAxis extends FakeLoadable implements ExcelChartAxis {
+  constructor(context: FakeContext, readonly title: FakeTitle, private readonly log: boolean, rejects: boolean) {
+    super(context, rejects ? ['scaleType'] : []);
+  }
+
+  get scaleType(): string {
+    return this.read('scaleType', () => (this.log ? 'Logarithmic' : 'Linear'));
+  }
+}
+
 class FakeChart extends FakeLoadable implements ExcelChart {
   readonly title: FakeTitle;
   readonly axes: ExcelChartAxes;
@@ -486,21 +500,21 @@ class FakeChart extends FakeLoadable implements ExcelChart {
   constructor(context: FakeContext, private readonly data: FakeChartData | null, sheet: FakeSheetData | null) {
     super(context, data?.rejects);
     this.title = new FakeTitle(context, () => this.chart.title ?? { text: '', visible: false });
-    const axis = (pick: (axes: NonNullable<FakeChartData['axes']>) => FakeTitleData | undefined): ExcelChartAxis => {
+    const axis = (name: keyof NonNullable<FakeChartData['axes']>): ExcelChartAxis => {
       const axes = this.data?.axes;
-      return {
-        title: axes === null
-          ? new FakeMissingTitle(context, () => ({ text: '', visible: false }))
-          : new FakeTitle(context, () => pick(axes ?? {}) ?? { text: '', visible: false }),
-      };
+      const title = axes === null
+        ? new FakeMissingTitle(context, () => ({ text: '', visible: false }))
+        : new FakeTitle(context, () => axes?.[name] ?? { text: '', visible: false });
+      const log = (this.data?.logAxes as string[] | undefined)?.includes(name) === true;
+      return new FakeAxis(context, title, log, this.data?.rejectsScaleType === true);
     };
     this.axes = {
-      categoryAxis: axis(axes => axes.category),
-      valueAxis: axis(axes => axes.value),
-      seriesAxis: axis(axes => axes.series),
+      categoryAxis: axis('category'),
+      valueAxis: axis('value'),
+      seriesAxis: axis('series'),
       getItem: (type, group) => type === 'Value' && group === 'Secondary'
-        ? axis(axes => axes.secondaryValue)
-        : axis(axes => (type === 'Value' ? axes.value : axes.category)),
+        ? axis('secondaryValue')
+        : axis(type === 'Value' ? 'value' : 'category'),
     };
     this.series = new FakeSeriesCollection(context, () => this.chart.series);
     this.worksheet = new FakeWorksheet(context, sheet);

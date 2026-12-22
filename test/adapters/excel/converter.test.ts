@@ -421,6 +421,16 @@ describe('convertExcelChart', () => {
     const HEIGHT = { name: 'Height', xValues: ['1', '2', '3', ''], yValues: ['10', '', '30', '40'] };
     const WEIGHT = { name: 'Weight', xValues: ['1', '2'], yValues: ['5', '6'] };
 
+    it('declares an axis logarithmic, one series or several', () => {
+      const axes = { category: { log: true }, value: {} };
+
+      for (const list of [[HEIGHT], [HEIGHT, WEIGHT]]) {
+        const layer = onlyLayer(convert(chart('XYScatter', list, { axes })));
+        expect(layer.axes?.x?.scale).toBe('log');
+        expect(layer.axes?.y?.scale).toBeUndefined();
+      }
+    });
+
     it('reads a scatter as points, dropping any missing a coordinate', () => {
       const layer = onlyLayer(convert(chart('XYScatter', [HEIGHT], {
         axes: { category: { title: { text: 'Age', visible: true } }, value: { title: { text: 'cm', visible: false } } },

@@ -1010,3 +1010,15 @@ describe('convertMuiChartsToMaidr', () => {
     });
   });
 });
+
+describe('a scatter chart on a log scale', () => {
+  it('declares the axis logarithmic', () => {
+    const [layer] = convertMuiChart('scatter', {
+      xAxis: [{ scaleType: 'log' }],
+      series: [{ data: [{ x: 1, y: 2 }, { x: 1000, y: 3 }] }],
+    }, SCOPE).layers;
+
+    expect(layer.axes?.x?.scale).toBe('log');
+    expect(layer.axes?.y?.scale).toBeUndefined();
+  });
+});

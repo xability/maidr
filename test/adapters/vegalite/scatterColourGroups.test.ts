@@ -512,3 +512,17 @@ describe('a vega-lite scatter that draws a third measurement', () => {
     expect(layers[0].scatterGroups).toBeUndefined();
   });
 });
+
+describe('a Vega-Lite scatter on a logarithmic scale', () => {
+  it('declares the axis the encoding puts on one', () => {
+    const spec = {
+      data: { values: IRIS },
+      mark: 'point',
+      encoding: { x: { ...LENGTH, scale: { type: 'log' } }, y: WIDTH },
+    };
+    const [layer] = layersOf(vegaLiteToMaidr(spec as unknown as VegaLiteSpec));
+
+    expect(layer.axes?.x?.scale).toBe('log');
+    expect(layer.axes?.y?.scale).toBeUndefined();
+  });
+});

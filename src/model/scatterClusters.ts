@@ -1,7 +1,9 @@
 import type { MessageKey } from '@util/i18n';
 import type { PlanePoint } from '@util/pointClusters';
+import type { GridAxis } from './scatterGrid';
 import { MathUtil } from '@util/math';
 import { pointClusters } from '@util/pointClusters';
+import { gridPosition, gridSpan } from './scatterGrid';
 
 /** One clump of points a sighted reader would see. */
 export interface ScatterCluster {
@@ -35,35 +37,44 @@ const WHERE = [
   ['model.clusterUpperLeft', 'model.clusterUpperMiddle', 'model.clusterUpperRight'],
 ] as const satisfies readonly (readonly MessageKey[])[];
 
-/** The range of the plot along both axes. */
-interface PlotRange {
-  readonly minX: number;
-  readonly maxX: number;
-  readonly minY: number;
-  readonly maxY: number;
+/** The range of the plot along both axes, and how each is drawn. */
+export interface PlotAxes {
+  readonly x: GridAxis;
+  readonly y: GridAxis;
+}
+
+/**
+ * Where a point is drawn, from 0 to 1 across the range of each axis; not
+ * finite where a logarithmic axis cannot draw it.
+ *
+ * @param point - The point
+ * @param axes - The plot's axes
+ * @returns Its place
+ */
+export function placeOnPlot(point: PlanePoint, axes: PlotAxes): PlanePoint {
+  const along = (axis: GridAxis, value: number): number =>
+    (gridPosition(axis, value) - gridPosition(axis, axis.min)) / gridSpan(axis);
+  return { x: along(axes.x, point.x), y: along(axes.y, point.y) };
 }
 
 /**
  * The clusters a scatter plot's points fall into.
  *
  * @param points - The layer's points
- * @param range - The range each axis is scaled by
+ * @param axes - The plot's axes; the clusters are those seen on them
  * @returns The clusters, none when the points do not fall into two or more
  */
 export function scatterClusters(
   points: readonly PlanePoint[],
-  range: PlotRange,
+  axes: PlotAxes,
 ): ScatterClusters {
-  const { minX, maxX, minY, maxY } = range;
-  if (!(maxX > minX) || !(maxY > minY)) {
+  if (!(gridSpan(axes.x) > 0) || !(gridSpan(axes.y) > 0)) {
     return NO_CLUSTERS;
   }
+  const places = points.map(point => placeOnPlot(point, axes));
   const drawn = [...points.keys()].filter(index =>
-    Number.isFinite(points[index].x) && Number.isFinite(points[index].y));
-  const placed = drawn.map((index): PlanePoint => ({
-    x: (points[index].x - minX) / (maxX - minX),
-    y: (points[index].y - minY) / (maxY - minY),
-  }));
+    Number.isFinite(places[index].x) && Number.isFinite(places[index].y));
+  const placed = drawn.map(index => places[index]);
 
   const found = pointClusters(placed).map((members) => {
     const mean = (axis: 'x' | 'y'): number =>

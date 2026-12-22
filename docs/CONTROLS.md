@@ -279,6 +279,44 @@ nodes falls into parts more clearly than the same links dealt out at random
 would, and not where links have negative weights or
 number more than ten thousand.
 
+### Following connections and coming back
+
+Directed graphs, sankey, alluvial and chord diagrams, maps and schedules each
+have rotor units that work as a network's **Links** does. They go from the item
+you are on to the ones it is joined to, wherever on the chart those are.
+
+| Chart | Rotor unit | Steps through |
+| --- | --- | --- |
+| Directed graph (flowchart, git graph, model graph) | **Outputs**, **Inputs** | the nodes this one leads to, or comes from |
+| Sankey, alluvial, chord | **Outgoing**, **Incoming** | the flows leaving this node, or arriving at it |
+| Choropleth map | **Neighbours** | the regions that border this one |
+| Gantt chart | **Overlaps** | the tasks running at the same time as this one, in order of start |
+
+- **Left and Right** step through what the item is joined to. Each says which
+  one it is and whose, such as "2 of 5 from Nevada".
+- **Down** carries on from where you have reached, through what *that* is joined
+  to.
+- **Up** takes you back to where you came from, one step for each Down.
+
+On these units Up and Down do not mean up and down the drawing: on a map, Up
+goes back over the border you crossed, not north. Changing between Outputs and
+Inputs, or Outgoing and Incoming, keeps the way back. An ordinary arrow move, a
+jump or any other unit forgets it.
+
+On a schedule each step also says how long the two tasks run together. A task
+that starts as another ends does not overlap it.
+
+### Finding the shape of a long line
+
+On a line or fitted curve of 20 points or more, the rotor offers **Turning
+points** where the line has any. **Left and Right** jump to the previous or next
+peak or trough, and say how far the line moved to get there: "peak, up 34 since
+2006". The description (**D**) lists them on a chart with one line.
+
+Wiggles smaller than a tenth of the line's range are passed over, and larger ones
+too on a line that is mostly wiggle. The first and last points are not turning
+points, even when they are the highest or lowest. **]** and **[** find those.
+
 ### Exploring a scatter plot
 
 A scatter plot starts in **grid navigation**: the plot is cut into cells, 5 by
@@ -363,8 +401,8 @@ and the next are about a quarter as dense, or thinner, and when it has at least
 five points and a twentieth of the plot's. Clumps that run into one another are
 one cluster, as they look. Points far from any cluster are in none, and the
 description says how many. A plot of fewer than 16 points, or with an axis of
-names, has no clusters to offer, nor do volcano and Manhattan plots. On a
-logarithmic axis they are found by the values, not by where they are drawn.
+names, has no clusters to offer, nor do volcano and Manhattan plots. On an
+axis the chart declares logarithmic they are found as they are drawn.
 
 #### Setting the grid size
 
@@ -387,8 +425,9 @@ navigation. The size holds for every category of the plot, and when you leave
 the chart and come back, until the page is reloaded.
 
 A plot whose axes declare a `min`, `max` and `tickStep` starts with the cells
-they describe. Any other is cut 5 by 5 over the range of its points, evenly
-even on a logarithmic axis. A plot says it has no grid to divide when all its
+they describe. Any other is cut 5 by 5 over the range of its points. Along an
+axis the chart declares logarithmic, each cell covers the same share of the
+axis as drawn, such as 1 to 10 and then 10 to 100. A plot says it has no grid to divide when all its
 points share one x or one y, or when an axis holds names and declares no grid.
 A volcano or Manhattan plot has one only when its axes declare it. Those, and
 a quadrant chart or Wardley map, start in rows and columns, with the grid a

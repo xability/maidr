@@ -62,6 +62,7 @@ import type {
 } from './types';
 import { Orientation, PieDirection, TraceType } from '../../type/grammar';
 import { withHeatmapClusters } from '../shared/heatmapClusters';
+import { withLogScale } from '../shared/logScale';
 import { readTimesOfDay } from '../shared/timeOfDay';
 import { readDeclarationSlot, resolveFieldRef, warnUnresolvedRef, warnWrongConstruct } from '../shared/traceDeclaration';
 import { bibliometricCurves, quadrantBubbles } from './bibliometricCurves';
@@ -2141,7 +2142,8 @@ function scatterAxes(
 ): MaidrLayer['axes'] {
   // Extract grid config from Plotly's computed axis values for grid navigation
   const layout = gd._fullLayout;
-  let enhancedAxes = axes;
+  const isLog = (id: string): boolean => layout !== undefined && getAxis(layout, id)?.type === 'log';
+  let enhancedAxes = withLogScale(axes, { x: isLog(trace.xaxis ?? 'x'), y: isLog(trace.yaxis ?? 'y') });
 
   if (layout) {
     const xAxisId = trace.xaxis ?? 'x';

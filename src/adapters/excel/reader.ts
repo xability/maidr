@@ -29,8 +29,10 @@
 
 import type { ExcelSeriesNeeds } from './converter';
 import type {
+  ExcelAxisSnapshot,
   ExcelBinOptionsSnapshot,
   ExcelChart,
+  ExcelChartAxis,
   ExcelChartBinOptions,
   ExcelChartInfo,
   ExcelChartSeries,
@@ -330,6 +332,44 @@ async function readAxes(
   }
 }
 
+/**
+ * Which axes of a scatter or bubble chart are logarithmic. Asked apart from
+ * the titles, so an Excel that cannot say (before ExcelApi 1.7) still gives
+ * them.
+ *
+ * @param context - The request context
+ * @param chart - The chart
+ * @param axes - The axes as read so far
+ * @returns The axes, each logarithmic one marked
+ */
+async function withLogScales(
+  context: ExcelRequestContext,
+  chart: ExcelChart,
+  axes: NonNullable<ExcelChartSnapshot['axes']>,
+): Promise<ExcelChartSnapshot['axes']> {
+  try {
+    const category = chart.axes.categoryAxis;
+    const value = chart.axes.valueAxis;
+    const second = axes.secondaryValue === undefined ? null : chart.axes.getItem('Value', 'Secondary');
+    for (const axis of [category, value, second]) {
+      axis?.load('scaleType');
+    }
+    await context.sync();
+    const marked = (axis: ExcelAxisSnapshot | undefined, from: ExcelChartAxis | null): ExcelAxisSnapshot => ({
+      ...axis,
+      ...(from?.scaleType === 'Logarithmic' ? { log: true } : {}),
+    });
+    return {
+      ...axes,
+      category: marked(axes.category, category),
+      value: marked(axes.value, value),
+      ...(second === null ? {} : { secondaryValue: marked(axes.secondaryValue, second) }),
+    };
+  } catch {
+    return axes;
+  }
+}
+
 /** A header's cells as one label: each level's text, outer first. */
 function headerText(range: ExcelRange | null): string {
   return range === null
@@ -483,7 +523,7 @@ export async function readExcelChart(
   const series = read.map(seriesSnapshot);
 
   const measured = read.filter((one, i) => one.needs.dimensions.length > 0 && series[i].filtered !== true);
-  const axes = measured.some(one => one.needs.axes)
+  const titled = measured.some(one => one.needs.axes)
     ? await readAxes(
         context,
         chart,
@@ -491,6 +531,9 @@ export async function readExcelChart(
         measured.some(one => one.needs.seriesAxis),
       )
     : undefined;
+  const axes = titled !== undefined && measured.some(one => one.values.has('XValues'))
+    ? await withLogScales(context, chart, titled)
+    : titled;
 
   const categorySource = measured.find(one => one.values.has('Categories'));
   const count = categorySource?.values.get('Categories')?.value.length ?? 0;

@@ -164,3 +164,15 @@ describe('a declared scatter whose bullets are sized by a value', () => {
     expect(layers[0].axes?.z).toBeUndefined();
   });
 });
+
+describe('a declared scatter on a logarithmic value axis', () => {
+  it('declares the axis logarithmic', () => {
+    const [layer] = layersOf([cloudSeries('Bay', BAY, {
+      maidr: { type: 'point' },
+      settings: { xAxis: { get: (key: string) => (key === 'logarithmic' ? true : undefined) } },
+    })]);
+
+    expect(layer.axes?.x?.scale).toBe('log');
+    expect(layer.axes?.y?.scale).toBeUndefined();
+  });
+});

@@ -38,12 +38,23 @@ export function firstYAxis(chart: ApexChartsInstance): ApexAxisOption | undefine
  * @returns The axis title, or undefined when it has none
  */
 export function yAxisTitle(chart: ApexChartsInstance, i: number): string | undefined {
+  const text: unknown = yAxisOf(chart, i)?.title?.text;
+  const joined = Array.isArray(text) ? text.join(' ') : text;
+  return typeof joined === 'string' && joined.trim() !== '' ? joined : undefined;
+}
+
+/**
+ * The y axis a series is drawn against.
+ *
+ * @param chart - The chart
+ * @param i     - The series' index
+ * @returns Its options, or undefined when the chart declares none
+ */
+export function yAxisOf(chart: ApexChartsInstance, i: number): ApexAxisOption | undefined {
   const yaxis = chart.w.config.yaxis;
   const axes = Array.isArray(yaxis) ? yaxis : [yaxis];
   const k = chart.w.globals.seriesYAxisReverseMap?.[i] ?? 0;
-  const text: unknown = (axes[k] ?? axes[0])?.title?.text;
-  const joined = Array.isArray(text) ? text.join(' ') : text;
-  return typeof joined === 'string' && joined.trim() !== '' ? joined : undefined;
+  return axes[k] ?? axes[0];
 }
 
 /**

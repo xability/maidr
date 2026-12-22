@@ -235,3 +235,17 @@ describe('series that cannot be read as one layer', () => {
     expect(layers.map(layer => layer.scatterGroups)).toEqual([undefined, undefined]);
   });
 });
+
+describe('a scatter on a logarithmic y axis', () => {
+  it('declares it', () => {
+    const [layer] = layersOf(fakeChart({
+      type: 'scatter',
+      series: [{ name: 'Bay', values: [2, 3000], x: [1, 2] }],
+      isXNumeric: true,
+      config: { yaxis: [{ title: {}, logarithmic: true }] },
+    }));
+
+    expect(layer.axes?.y?.scale).toBe('log');
+    expect(layer.axes?.x?.scale).toBeUndefined();
+  });
+});

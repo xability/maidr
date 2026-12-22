@@ -71,6 +71,7 @@ import type { HighchartsAdapterOptions, HighchartsAxis, HighchartsChart, Highcha
 import { Orientation, TraceType } from '../../type/grammar';
 import { legendText } from '../../util/scatterGroup';
 import { withHeatmapClusters } from '../shared/heatmapClusters';
+import { withLogScale } from '../shared/logScale';
 import { isAngle, pieGeometry } from '../shared/pieGeometry';
 import { readTimesOfDay } from '../shared/timeOfDay';
 import {
@@ -5209,11 +5210,14 @@ const BUBBLE_SIZE_AXIS = 'Size';
  * @returns The layer's axes
  */
 function scatterAxes(series: HighchartsSeries, data: ScatterPoint[]): MaidrLayer['axes'] {
-  return {
+  return withLogScale({
     x: getAxisLabel(series, 'x'),
     y: getAxisLabel(series, 'y'),
     ...(data.some(point => typeof point.z === 'number') ? { z: { label: BUBBLE_SIZE_AXIS } } : {}),
-  };
+  }, {
+    x: series.xAxis?.options?.type === 'logarithmic',
+    y: series.yAxis?.options?.type === 'logarithmic',
+  });
 }
 
 /**

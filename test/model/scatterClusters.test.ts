@@ -94,6 +94,22 @@ describe('cluster navigation on a scatter plot', () => {
     expect(open(over as Partial<MaidrLayer>).rotor.getModeLabels().labels.join()).not.toContain('cluster');
   });
 
+  it('finds clusters as a logarithmic axis draws them', () => {
+    // Three even clumps along powers of ten; in value the first two are one
+    // speck at the left end. A point at zero is not drawn at all.
+    const data = [0, 40, 80].flatMap(corner =>
+      block(corner, corner).map(point => ({ x: 10 ** (point.x / 10), y: point.y })));
+    data.push({ x: 0, y: 50 });
+    const x = { label: 'X', scale: 'log' } as const;
+    const { trace, turnTo, rotor, state } = open({ data, axes: { x, y: { label: 'Y' } } });
+    expect(turnTo(CLUSTERS)).toBe('3 clusters');
+    rotor.moveRight();
+    rotor.moveRight();
+    expect(state().text.cluster?.where).toBe('middle');
+    expect(trace.highlightedPointIndices).toHaveLength(20);
+    expect(open({ data }).rotor.getModeLabels().labels.join()).not.toContain('3 clusters');
+  });
+
   it('reads the cluster the reader is in first, then walks left to right', () => {
     const { rotor, turnTo, at, notify } = open();
     turnTo(CLUSTERS);

@@ -1228,3 +1228,17 @@ describe('scatter series as one cloud', () => {
     ]);
   });
 });
+
+describe('a uPlot scatter on a logarithmic scale', () => {
+  it('declares the axis logarithmic', () => {
+    const u = fakeUPlot({
+      data: [[1, 2, 3], [4, 500, 60_000]],
+      series: [{}, { label: 'Dots', _paths: POINT_PATHS }],
+      scales: { x: { min: 0, max: 10, ori: 0 }, y: { min: 1, max: 100_000, ori: 1, distr: 3 } },
+    });
+    const layer = extractUPlotData(u, 'chart').maidr.subplots[0][0].layers[0];
+
+    expect(layer.axes?.y?.scale).toBe('log');
+    expect(layer.axes?.x?.scale).toBeUndefined();
+  });
+});

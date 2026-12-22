@@ -11,18 +11,46 @@ import type {
   TraceState,
 } from '@type/state';
 import type { ShapeOutline } from '@util/svg';
-import type { Dimension, NearestPoint } from './abstract';
+import type { TurningPoint } from '@util/turningPoints';
+import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
+import { TraceType } from '@type/grammar';
 import { Constant } from '@util/constant';
-import { defaultFormat, defaultLabelFormat } from '@util/format';
+import { defaultFormat, defaultLabelFormat, FormatUtil } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { warnSelectors } from '@util/selectors';
 import { Svg } from '@util/svg';
+import { findTurningPoints } from '@util/turningPoints';
 import { watchViewport } from '@util/viewport';
 import { AbstractTrace, MAX_DESCRIPTION_TABLE_ROWS, named } from './abstract';
 import { isMeasured, missingText, toBarValue } from './bar';
 import { extremumAt } from './extremaTarget';
 import { MovableGraph } from './movable';
+
+/** The rotor unit's key, which the trace recognises a move request by. */
+const TURN_ROTOR_KEY = 'turns';
+
+/**
+ * Rotor unit that jumps between the peaks and troughs of the current line.
+ *
+ * Built per call rather than held as a constant, because its words are
+ * translated and the trace outlives a language change.
+ *
+ * @returns The unit, named in the active language
+ */
+function turnRotorUnit(): RotorFilterUnit {
+  return {
+    key: TURN_ROTOR_KEY,
+    label: t('model.rotorUnitTurns'),
+    noun: t('model.rotorNounTurns'),
+  };
+}
+
+/** The fewest points a line needs before jumping between its turns is quicker. */
+const TURNING_POINTS = 20;
+
+/** How many turning points the description lists before it counts the rest. */
+const NAMED_TURNS = 5;
 
 /**
  * What the description calls a series column when the chart is a line.
@@ -126,6 +154,12 @@ export class LineTrace extends AbstractTrace {
    */
   protected readonly min: number[];
   protected readonly max: number[];
+
+  /** Each line's turning points, found on the first call that needs them. */
+  private turns: readonly (readonly TurningPoint[])[] | null = null;
+
+  /** The rotor unit in use, or null when it is none of this trace's. */
+  private rotorUnit: string | null = null;
 
   /** The lowest and highest measured value of the whole layer; see {@link valueRange}. */
   private readonly layerRange: { readonly min: number; readonly max: number };
@@ -573,6 +607,25 @@ export class LineTrace extends AbstractTrace {
       { label: t('model.statMaxValue'), value: isMeasured(chartMax) ? reading(chartMax) : missingText() },
     );
 
+    const [onlyTurns] = this.turningPoints;
+    if (!isMultiline && onlyTurns !== undefined && onlyTurns.length > 0) {
+      // The shape of the line, which is what an eye takes from it first and
+      // the two numbers above say nothing of. With several lines there is a
+      // shape each, so there it is left to the rotor.
+      const shown = onlyTurns.slice(0, NAMED_TURNS).map(({ index, kind }) =>
+        t(kind === 'peak' ? 'model.turnPeakAt' : 'model.turnTroughAt', {
+          value: this.yText(this.lineValues[0][index]),
+          x: this.xText(0, index),
+        })).join('; ');
+      const more = onlyTurns.length - NAMED_TURNS;
+      stats.push({
+        label: t('model.rotorUnitTurns'),
+        value: more > 0
+          ? t('model.networkIsolatedListMore', { count: onlyTurns.length, shown, more })
+          : t('model.networkIsolatedList', { count: onlyTurns.length, shown }),
+      });
+    }
+
     // How much of the chart has no reading. A gap is not a zero (#925), and
     // the blank cell the table prints for one is otherwise the only place the
     // dialog says so -- indistinguishable, on its own, from a rendering fault.
@@ -972,7 +1025,119 @@ export class LineTrace extends AbstractTrace {
       cross: { label: this.yAxis, value: crossValue },
       ...zData,
       ...intervalOf(point),
+      ...this.turnAsides(),
     };
+  }
+
+  /**
+   * Each line's turning points: none for a line short enough to walk, and none
+   * where they would mean nothing.
+   *
+   * Only a line or a fitted curve has them. The other charts built on this
+   * trace are a rate or a rank, or run round a loop, or have a unit of their
+   * own for where they change. Nor does a line through named levels, whose
+   * numbers are only codes.
+   */
+  private get turningPoints(): readonly (readonly TurningPoint[])[] {
+    const { type } = this.layer;
+    const shaped = type === TraceType.LINE || type === TraceType.SMOOTH;
+    this.turns ??= this.lineValues.map((line, row) =>
+      shaped && line.length >= TURNING_POINTS && this.points[row].every(point => !point.label)
+        ? findTurningPoints(line)
+        : []);
+    return this.turns;
+  }
+
+  /**
+   * What the Turning points unit says of the point it landed on: which way the
+   * line turns there, and how far it has moved since it last did, or since it
+   * began.
+   *
+   * @returns The aside, or nothing on another unit or between turns
+   */
+  private turnAsides(): Pick<TextState, 'asides'> {
+    if (this.rotorUnit !== TURN_ROTOR_KEY) {
+      return {};
+    }
+    const turns = this.turningPoints[this.row] ?? [];
+    const at = turns.findIndex(turn => turn.index === this.col);
+    if (at === -1) {
+      return {};
+    }
+    const values = this.lineValues[this.row];
+    const since = turns[at - 1]?.index ?? values.findIndex(isMeasured);
+    const peak = turns[at].kind === 'peak';
+    const x = this.xText(this.row, since);
+    // A date or a producer's own function writes a reading, not a difference:
+    // thirty days between two dates would be said as a day in January 1970.
+    const format = FormatUtil.axisFormat(this.layer, 'y');
+    const value = format?.function !== undefined || format?.type === 'date'
+      ? t(peak ? 'model.turnPeakFrom' : 'model.turnTroughFrom', {
+          value: this.yText(values[since]),
+          x,
+        })
+      : t(peak ? 'model.turnPeak' : 'model.turnTrough', {
+          change: this.yText(Number(Math.abs(values[this.col] - values[since]).toPrecision(12))),
+          x,
+        });
+    return { asides: [{ label: t('model.asideTurn'), value }] };
+  }
+
+  /** A y reading, as the axis writes one. */
+  private yText(value: number): string {
+    return (this.authoredFormat('y') ?? defaultFormat)(value);
+  }
+
+  /** The x of a point, as the axis writes it. */
+  private xText(row: number, col: number): string {
+    return (this.authoredFormat('x') ?? defaultLabelFormat)(this.points[row][col].x);
+  }
+
+  /**
+   * Offers the turning points where any line has some.
+   *
+   * @returns The unit alongside whatever else is offered
+   */
+  public override getRotorFilterUnits(): readonly RotorFilterUnit[] {
+    const inherited = super.getRotorFilterUnits();
+    return this.turningPoints.some(turns => turns.length > 0)
+      ? [...inherited, turnRotorUnit()]
+      : inherited;
+  }
+
+  /**
+   * Remembers which unit the rotor is on, since a turning point is announced
+   * as one only while the reader is looking for them.
+   *
+   * @param key - The active unit's key, or null
+   */
+  public override setRotorFilterUnit(key: string | null): void {
+    this.rotorUnit = key;
+  }
+
+  public override moveToRotorFilter(
+    key: string,
+    direction: 'left' | 'right' | 'up' | 'down',
+  ): boolean {
+    if (key !== TURN_ROTOR_KEY) {
+      return super.moveToRotorFilter(key, direction);
+    }
+    if (this.isInitialEntry) {
+      this.enterTrace();
+    }
+
+    const turns = this.turningPoints[this.row] ?? [];
+    const target = direction === 'right'
+      ? turns.find(turn => turn.index > this.col)
+      : direction === 'left' ? [...turns].reverse().find(turn => turn.index < this.col) : undefined;
+    if (target === undefined) {
+      this.notifyRotorBounds();
+      return false;
+    }
+    this.col = target.index;
+    this.updateVisualPointPosition();
+    this.notifyStateUpdate();
+    return true;
   }
 
   protected get dimension(): Dimension {

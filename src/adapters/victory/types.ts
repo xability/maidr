@@ -219,6 +219,8 @@ export interface VictoryLayerInfo {
   xAxisLabel?: string;
   /** Y-axis label (from VictoryAxis or fallback). */
   yAxisLabel?: string;
+  /** Which of a scatter's axes is drawn on a `'log'` scale. */
+  logAxes?: { x: boolean; y: boolean };
   /** Number of data elements expected in the DOM (used for selector validation). */
   dataCount: number;
   /** Legend labels for multi-series segmented charts. */

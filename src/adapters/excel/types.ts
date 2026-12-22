@@ -52,8 +52,10 @@ export interface ExcelTitle extends ExcelLoadable {
 }
 
 /** One axis of a chart (`Excel.ChartAxis`; ExcelApi 1.1). */
-export interface ExcelChartAxis {
+export interface ExcelChartAxis extends ExcelLoadable {
   readonly title: ExcelTitle;
+  /** `Linear` or `Logarithmic` (ExcelApi 1.7). Read only for a scatter's axes. */
+  readonly scaleType: string;
 }
 
 /** A chart's axes (`Excel.ChartAxes`). */
@@ -340,6 +342,8 @@ export interface ExcelTitleSnapshot {
 /** One axis, as far as the reading needs it. */
 export interface ExcelAxisSnapshot {
   readonly title?: ExcelTitleSnapshot;
+  /** Whether the axis is logarithmic; read only for a scatter or a bubble chart. */
+  readonly log?: boolean;
 }
 
 /** A histogram's or Pareto chart's binning, read (`ChartBinOptions`). */
