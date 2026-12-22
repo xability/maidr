@@ -1,6 +1,7 @@
 import type { LanguageSetting } from '@util/i18n';
 import type { Llm, LlmVersion } from './llm';
 import { DEFAULT_OLLAMA_BASE_URL } from './llm';
+import modelCatalog from './modelCatalog.json';
 
 /**
  * Default number of characters rendered per braille row when no user setting
@@ -346,19 +347,19 @@ export const DEFAULT_SETTINGS: Settings = {
         enabled: false,
         apiKey: '',
         name: 'OpenAI',
-        version: 'gpt-6-sol',
+        version: modelCatalog.OPENAI.default,
       },
       ANTHROPIC_CLAUDE: {
         enabled: false,
         apiKey: '',
         name: 'Anthropic Claude',
-        version: 'claude-opus-5',
+        version: modelCatalog.ANTHROPIC_CLAUDE.default,
       },
       GOOGLE_GEMINI: {
         enabled: false,
         apiKey: '',
         name: 'Google Gemini',
-        version: 'gemini-3.8-flash',
+        version: modelCatalog.GOOGLE_GEMINI.default,
       },
       // Ollama runs locally and needs no API key; the apiKey field holds the
       // server base URL instead, so the shared "enabled + non-empty key"
@@ -367,7 +368,7 @@ export const DEFAULT_SETTINGS: Settings = {
         enabled: false,
         apiKey: DEFAULT_OLLAMA_BASE_URL,
         name: 'Ollama',
-        version: 'llama3.2',
+        version: modelCatalog.OLLAMA.default,
       },
     },
   },

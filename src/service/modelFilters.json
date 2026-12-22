@@ -1,5 +1,5 @@
 {
-  "$comment": "Filters that narrow provider model-list responses to chat-capable models. Shared by src/service/llmValidation.ts (runtime probing) and scripts/check-model-catalog.mjs (weekly drift check) so the two can never diverge.",
+  "$comment": "Filters that narrow provider model-list responses to chat-capable models. Shared by src/service/llmValidation.ts (runtime probing) and scripts/update-model-catalog.mjs (daily catalog update) so the two can never diverge.",
   "openai": {
     "chatModelPattern": "^(?:gpt-|chatgpt-|o\\d)",
     "nonChatSubstrings": [

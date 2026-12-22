@@ -1,7 +1,7 @@
 import type { DisplayService } from '@service/display';
 import type { ApiResponse } from '@type/api';
 import type { Maidr } from '@type/grammar';
-import type { ChatSnapshot, ChatTurn, ClaudeVersion, GeminiVersion, GptVersion, Llm, LlmRequest, LlmResponse, LlmVersion, OllamaVersion } from '@type/llm';
+import type { ChatSnapshot, ChatTurn, Llm, LlmRequest, LlmResponse, LlmVersion } from '@type/llm';
 import type { PromptContext } from './prompts';
 import type { TextService } from './text';
 import { HttpStatus } from '@type/api';
@@ -477,13 +477,13 @@ abstract class AbstractLlmModel<T> implements LlmModel {
  * OpenAI GPT model implementation.
  */
 class Gpt extends AbstractLlmModel<GptResponse> {
-  private readonly version: GptVersion;
+  private readonly version: LlmVersion;
 
   /**
    * Creates a new GPT model instance.
-   * @param {GptVersion} version - The GPT model version to use
+   * @param {LlmVersion} version - The GPT model version to use
    */
-  public constructor(version: GptVersion) {
+  public constructor(version: LlmVersion) {
     super();
     this.version = version;
   }
@@ -571,13 +571,13 @@ class Gpt extends AbstractLlmModel<GptResponse> {
  * Anthropic Claude model implementation.
  */
 class Claude extends AbstractLlmModel<ClaudeResponse> {
-  private readonly version: ClaudeVersion;
+  private readonly version: LlmVersion;
 
   /**
    * Creates a new Claude model instance.
-   * @param {ClaudeVersion} version - The Claude model version to use
+   * @param {LlmVersion} version - The Claude model version to use
    */
-  public constructor(version: ClaudeVersion) {
+  public constructor(version: LlmVersion) {
     super();
     this.version = version;
   }
@@ -689,13 +689,13 @@ class Claude extends AbstractLlmModel<ClaudeResponse> {
  * Google Gemini model implementation.
  */
 class Gemini extends AbstractLlmModel<GeminiResponse> {
-  private readonly version: GeminiVersion;
+  private readonly version: LlmVersion;
 
   /**
    * Creates a new Gemini model instance.
-   * @param {GeminiVersion} version - The Gemini model version to use
+   * @param {LlmVersion} version - The Gemini model version to use
    */
-  public constructor(version: GeminiVersion) {
+  public constructor(version: LlmVersion) {
     super();
     this.version = version;
   }
@@ -799,13 +799,13 @@ class Gemini extends AbstractLlmModel<GeminiResponse> {
  * API key. The request's `apiKey` field carries the server base URL.
  */
 class Ollama extends AbstractLlmModel<OllamaResponse> {
-  private readonly version: OllamaVersion;
+  private readonly version: LlmVersion;
 
   /**
    * Creates a new Ollama model instance.
-   * @param {OllamaVersion} version - The default Ollama model to use when none is selected
+   * @param {LlmVersion} version - The default Ollama model to use when none is selected
    */
-  public constructor(version: OllamaVersion) {
+  public constructor(version: LlmVersion) {
     super();
     this.version = version;
   }

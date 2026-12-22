@@ -1,101 +1,46 @@
-import type { ClaudeVersion, GeminiVersion, GptVersion, Llm, LlmVersion, OllamaVersion } from '@type/llm';
+import type { Llm, LlmVersion } from '@type/llm';
+import modelCatalog from '@type/modelCatalog.json';
 
 /**
- * Configuration structure for LLM model versions including default, options, and display labels.
- * @template T - The specific model version type extending LlmVersion
+ * One provider's models: the default, the options, and their display labels.
  */
-export interface ModelConfig<T extends LlmVersion> {
+export interface ModelConfig {
   /** The default model version to use */
-  default: T;
-  /** Curated model versions offered when the live provider list is unavailable */
-  options: readonly T[];
-  /** Human-readable labels for each curated model version */
-  labels: Record<T, string>;
+  default: LlmVersion;
+  /** Model versions offered when the live provider list is unavailable */
+  options: readonly LlmVersion[];
+  /** Human-readable labels, by model version */
+  labels: Readonly<Record<LlmVersion, string>>;
+}
+
+function toModelConfig(
+  entry: { default: string; options: { id: string; label: string }[] },
+): ModelConfig {
+  return {
+    default: entry.default,
+    options: entry.options.map(option => option.id),
+    labels: Object.fromEntries(entry.options.map(option => [option.id, option.label])),
+  };
 }
 
 /**
- * Complete configuration for all supported LLM providers and their model versions.
- */
-export interface ModelVersions {
-  /** OpenAI GPT model configuration */
-  OPENAI: ModelConfig<GptVersion>;
-  /** Anthropic Claude model configuration */
-  ANTHROPIC_CLAUDE: ModelConfig<ClaudeVersion>;
-  /** Google Gemini model configuration */
-  GOOGLE_GEMINI: ModelConfig<GeminiVersion>;
-  /** Ollama local model configuration */
-  OLLAMA: ModelConfig<OllamaVersion>;
-}
-
-/**
- * Curated model catalog: defaults, suggestions, and display labels per provider.
+ * Model catalog: defaults, suggestions, and display labels per provider.
  *
- * These lists are snapshots and inevitably age as providers release and retire
- * models. They are kept fresh through two mechanisms:
- * 1. At runtime, the settings dialog probes each provider's models API with
+ * It stays current in two ways:
+ * 1. `.github/workflows/update-model-catalog.yml` rewrites modelCatalog.json
+ *    every day from what the providers offer, and merges the change once the
+ *    checks pass. `npm run update-models` does the same by hand.
+ * 2. At runtime, the settings dialog probes each provider's models API with
  *    the user's credentials and offers the live list, so users can always
- *    select models released after this snapshot.
- * 2. `npm run check-models` (scripts/check-model-catalog.mjs, also run weekly
- *    in CI) compares these entries against the live provider APIs and flags
- *    stale ones.
- *
- * Catalog snapshot last verified: 2026-09-26.
- *
- * Formatting note: scripts/check-model-catalog.mjs extracts each provider's
- * `default` and `options` from this file's source text. Keep them as
- * single-quoted string literals inside each provider block (the script fails
- * loudly if the parse drifts, but save it the trouble).
+ *    select models released after the maidr version they are running.
  */
-export const MODEL_VERSIONS: ModelVersions = {
-  OPENAI: {
-    default: 'gpt-6-sol',
-    options: ['gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.5', 'gpt-4o'] as const,
-    labels: {
-      'gpt-6-astra': 'GPT-6 Astra',
-      'gpt-6-sol': 'GPT-6 Sol',
-      'gpt-6-luna': 'GPT-6 Luna',
-      'gpt-5.6-sol': 'GPT-5.6 Sol',
-      'gpt-5.5': 'GPT-5.5',
-      'gpt-4o': 'GPT-4o (legacy)',
-    },
-  },
-  ANTHROPIC_CLAUDE: {
-    default: 'claude-opus-5',
-    options: ['claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5', 'claude-haiku-4-5'] as const,
-    labels: {
-      'claude-fable-5-1': 'Claude Fable 5.1',
-      'claude-opus-5-5': 'Claude Opus 5.5',
-      'claude-opus-5': 'Claude Opus 5',
-      'claude-sonnet-5': 'Claude Sonnet 5',
-      'claude-haiku-4-5': 'Claude Haiku 4.5',
-    },
-  },
-  GOOGLE_GEMINI: {
-    default: 'gemini-3.8-flash',
-    options: ['gemini-3.8-flash', 'gemini-3.1-pro-preview', 'gemini-3.5-flash', 'gemini-3.5-flash-lite'] as const,
-    labels: {
-      'gemini-3.8-flash': 'Gemini 3.8 Flash',
-      'gemini-3.1-pro-preview': 'Gemini 3.1 Pro Preview',
-      'gemini-3.5-flash': 'Gemini 3.5 Flash',
-      'gemini-3.5-flash-lite': 'Gemini 3.5 Flash-Lite',
-    },
-  },
-  // Curated suggestions only; the actual list of installed models is probed
-  // from the local Ollama server (/api/tags) and replaces these in the UI
-  // whenever the server is reachable. See getValidVersion below.
-  OLLAMA: {
-    default: 'llama3.2',
-    options: ['llama3.2', 'llama3.2-vision', 'llama3.1', 'mistral', 'gemma3', 'phi4', 'llava'] as const,
-    labels: {
-      'llama3.2': 'Llama 3.2',
-      'llama3.2-vision': 'Llama 3.2 Vision',
-      'llama3.1': 'Llama 3.1',
-      'mistral': 'Mistral',
-      'gemma3': 'Gemma 3',
-      'phi4': 'Phi-4',
-      'llava': 'LLaVA',
-    },
-  },
+export const MODEL_VERSIONS: Readonly<Record<Llm, ModelConfig>> = {
+  OPENAI: toModelConfig(modelCatalog.OPENAI),
+  ANTHROPIC_CLAUDE: toModelConfig(modelCatalog.ANTHROPIC_CLAUDE),
+  GOOGLE_GEMINI: toModelConfig(modelCatalog.GOOGLE_GEMINI),
+  // Suggestions only; the models installed on the local Ollama server
+  // (/api/tags) replace these in the UI whenever the server is reachable.
+  OLLAMA: toModelConfig(modelCatalog.OLLAMA),
 };
 
 /**
@@ -113,7 +58,7 @@ export function getValidVersion(
   currentVersion: string | undefined,
 ): LlmVersion {
   if (currentVersion?.trim()) {
-    return currentVersion as LlmVersion;
+    return currentVersion;
   }
   return MODEL_VERSIONS[modelKey].default;
 }

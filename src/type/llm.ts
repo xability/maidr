@@ -20,41 +20,13 @@ export const DEFAULT_OLLAMA_BASE_URL = 'http://localhost:11434';
 export const ANTHROPIC_API_VERSION = '2023-06-01';
 
 /**
- * Curated OpenAI GPT model versions. The settings dialog also offers the live
- * list fetched from the provider's models API, so saved versions may be any
- * model the user's key can access.
+ * A model id, as the provider's API takes it. Any string is accepted: the
+ * catalog (modelCatalog.json) is rewritten daily, the model dropdowns also
+ * offer each provider's live list, and Ollama models are whatever the user has
+ * pulled. Correctness is enforced at runtime (getValidVersion, provider
+ * responses), not at compile time.
  */
-export type GptVersion = 'gpt-6-astra' | 'gpt-6-sol' | 'gpt-6-luna' | 'gpt-5.6-sol' | 'gpt-5.5' | 'gpt-4o';
-
-/**
- * Curated Anthropic Claude model versions.
- */
-export type ClaudeVersion = 'claude-fable-5-1' | 'claude-opus-5-5' | 'claude-opus-5' | 'claude-sonnet-5' | 'claude-haiku-4-5';
-
-/**
- * Curated Google Gemini model versions.
- */
-export type GeminiVersion = 'gemini-3.8-flash' | 'gemini-3.1-pro-preview' | 'gemini-3.5-flash' | 'gemini-3.5-flash-lite';
-
-/**
- * Available Ollama model versions. Ollama models are installed locally by the
- * user (`ollama pull <model>`), so any model name is valid. The intersection
- * with `Record<never, never>` keeps autocomplete for the curated suggestions
- * in the union below without restricting the accepted values.
- *
- * Deliberate tradeoff: because this type accepts any string, the LlmVersion
- * union below also widens to accept any string for every provider. That is
- * intentional — model dropdowns are populated from live provider APIs, so
- * valid versions are not limited to the curated literals; correctness is
- * enforced at runtime (getValidVersion, provider responses), not at compile
- * time.
- */
-export type OllamaVersion = string & Record<never, never>;
-
-/**
- * Union of all supported LLM model versions across providers.
- */
-export type LlmVersion = GptVersion | ClaudeVersion | GeminiVersion | OllamaVersion;
+export type LlmVersion = string;
 
 /**
  * Request payload for LLM API calls including message, instructions, and authentication.
@@ -129,10 +101,8 @@ export interface LlmResponse {
  * message keeps saying which model answered it after the setting changes.
  *
  * `version` is `LlmVersion` to agree with `getValidVersion`, which produces it.
- * That is naming, not narrowing: `OllamaVersion` is `string & Record<never,
- * never>`, so the union accepts any string — deliberately, as the comment on
- * that type explains, because versions come from live provider APIs. Nothing
- * here validates a version; `getValidVersion` does, at runtime.
+ * That is naming, not narrowing: it accepts any string, as the comment on that
+ * type explains.
  */
 export interface SelectedModel {
   modelKey: Llm;
