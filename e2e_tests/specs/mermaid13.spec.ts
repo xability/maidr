@@ -18,6 +18,9 @@ import { expect, test } from '@playwright/test';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const mermaidDist = path.join(repoRoot, 'node_modules/mermaid-13/dist');
 
+/** What the alias holds: 13, or a later one the weekly check installed. */
+const installed = (JSON.parse(fs.readFileSync(path.join(repoRoot, 'node_modules/mermaid-13/package.json'), 'utf8')) as { version: string }).version;
+
 const TEXT = '#maidr-text-container';
 const FOCUS_TARGET = '[id^="maidr-figure-"] [tabindex="0"]';
 const HIGHLIGHT = '[id^="maidr-highlight"]';
@@ -99,7 +102,7 @@ test.describe('Mermaid adapter with Mermaid 13', () => {
     test(`reads the ${name} example as ${types.join(' and ')}`, async ({ page }) => {
       await openExample(page, name);
       const svg = page.locator('svg[maidr]').first();
-      await expect(svg).toHaveAttribute('data-mermaid-version', /^13\./);
+      await expect(svg).toHaveAttribute('data-mermaid-version', installed);
       const maidr = JSON.parse(await svg.getAttribute('maidr') ?? '{}') as { subplots: { layers: { type: string }[] }[][] };
       expect(maidr.subplots[0][0].layers.map(layer => layer.type)).toEqual(types);
 

@@ -140,6 +140,27 @@ describe('mermaid 13', () => {
     );
   });
 
+  it.each([
+    ['flowchart', ['path']],
+    ['mindmap', ['path']],
+    ['sequence', ['line', 'rect', 'polygon']],
+  ])('names what is drawn around the marks for a tactile display: %s', async (name, tags) => {
+    const { text, svg } = FIXTURES[name];
+    const [layer] = layersOf(await createMaidrFromMermaid(mermaid13(FIXTURES[name]), text, drawn(name, svg)));
+
+    const around = [layer.contextSelectors ?? []].flat().flatMap(selector => [...document.querySelectorAll(selector)]);
+    expect(tags.filter(tag => around.some(element => element.localName === tag))).toEqual(tags);
+  });
+
+  it('leaves an entity\'s crow\'s feet out of what is drawn around the marks', async () => {
+    const svg = `<g class="edgePaths"><g class="edge relationshipLine">
+      <path id="line"></path><g class="marker zeroOrMore"><path id="foot"></path></g>
+    </g></g>`;
+    const [layer] = layersOf(await createMaidrFromMermaid(mermaid13(FIXTURES.er), FIXTURES.er.text, drawn('er', svg)));
+
+    expect([layer.contextSelectors ?? []].flat().flatMap(selector => [...document.querySelectorAll(selector)]).map(one => one.id)).toEqual(['line']);
+  });
+
   it('registers its extension once for gantts read at once', async () => {
     const registered: string[] = [];
     const mermaid = mermaid13(FIXTURES.gantt, registered);
