@@ -1356,7 +1356,8 @@ A node-link diagram: nodes joined by undirected links. `data` is one entry per
 ```
 
 - `source` and `target` name the link's ends. A pair declared twice, once each
-  way, is one link, and reads as its first declaration.
+  way, is one link: its line is the first declaration's, and its weight the
+  first one declared for it.
 - `weight` is optional: how strong the link is, where the chart draws that as
   a width or a colour. It may be negative, as in a network drawn as the
   difference of two others. Read by maidr.js 5.3.0 and later; an earlier

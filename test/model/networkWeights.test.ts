@@ -166,6 +166,16 @@ describe('NetworkTrace link weights', () => {
     expect(nonEmptyState(trace).text.cross?.value).toBe(2);
   });
 
+  test('keeps the weight of a pair whose first declaration has none', () => {
+    const trace = network([
+      { source: 'a', target: 'b' },
+      { source: 'b', target: 'a', weight: 5 },
+    ]);
+    const { text } = nonEmptyState(trace);
+    expect(text.cross?.value).toBe(5);
+    expect(text.asides?.[1]?.value).toBe('b 5');
+  });
+
   test('leaves a chart with no weights reading by degree', () => {
     const trace = network([
       { source: 'a', target: 'b' },

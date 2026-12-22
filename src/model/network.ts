@@ -341,6 +341,9 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     // Which declared link first joined a pair, so a node can find the line
     // that was drawn for each of its neighbours.
     const drawnBy: Map<number, number>[] = [];
+    // The weight of each pair: the first finite one declared for it, so a
+    // pair emitted twice with the weight on only one of them keeps it.
+    const weightBy: Map<number, number>[] = [];
 
     /**
      * The node with a name, created on first sight.
@@ -366,6 +369,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       });
       neighbours.push(new Set<number>());
       drawnBy.push(new Map<number, number>());
+      weightBy.push(new Map<number, number>());
       return nodes.length - 1;
     }
 
@@ -385,6 +389,11 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       if (!drawnBy[to].has(from)) {
         drawnBy[to].set(from, at);
       }
+      const weight = link.weight;
+      if (typeof weight === 'number' && Number.isFinite(weight) && !weightBy[from].has(to)) {
+        weightBy[from].set(to, weight);
+        weightBy[to].set(from, weight);
+      }
     }
 
     /**
@@ -395,8 +404,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
      * @returns The weight, or null when the link declared no finite one
      */
     function weightOf(index: number, neighbour: number): number | null {
-      const weight = links[drawnBy[index].get(neighbour) ?? -1]?.weight;
-      return typeof weight === 'number' && Number.isFinite(weight) ? weight : null;
+      return weightBy[index].get(neighbour) ?? null;
     }
 
     for (const [index, node] of nodes.entries()) {
