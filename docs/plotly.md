@@ -462,7 +462,7 @@ for the median — measured on plotly.js 2.35.2, and emitted only when each
 resolves to exactly one element of the drawn chart. The highlight is a marker
 at the x being read, on the fill's edge or on the median's line.
 
-## Clustered heatmaps
+## Clustered heatmap
 
 A clustered heatmap is drawn as an ordinary heatmap whose rows and columns are
 in the order of their clusters. Say which cluster each belongs to with
