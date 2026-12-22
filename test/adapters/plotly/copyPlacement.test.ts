@@ -149,9 +149,22 @@ describe('copies of the marks of a focused plotly chart', () => {
     expect(unbound(svg.querySelector('.pielayer > g.trace') as Element, 'path.surface')).toEqual({ found: 2, unbound: 0 });
   });
 
-  it('keep a mark drawn inside a moved group beside it, where it is drawn in place', () => {
+  it('keeps transformed labels outside textpoint on redraw and translates a highlight only once', () => {
     const svg = plotlyChart('<g class="scatterlayer mlayer"><g class="trace scatter"><g class="text">'
-      + '<g class="textpoint" transform="translate(40,40)"><text id="word">word</text></g></g></g></g>', 'text');
+      + '<g class="textpoint" transform="translate(0,3)"><text id="value" transform="rotate(5)">97</text></g></g></g></g>', 'text');
+    const [copy] = Svg.selectAllElements('#value');
+    const highlight = Svg.createHighlightElement(copy, '#03c809');
+
+    expect(unbound(svg, 'g.textpoint text')).toEqual({ found: 1, unbound: 0 });
+    for (const element of [copy, highlight]) {
+      expect(element.parentElement).toBe(svg.querySelector('g.scatterlayer'));
+      expect(element.getAttribute('transform')).toBe('translate(0,3) rotate(5)');
+    }
+  });
+
+  it('keeps marks under other transformed groups beside the originals', () => {
+    const svg = plotlyChart('<g class="scatterlayer mlayer"><g class="trace scatter"><g class="text">'
+      + '<g transform="translate(40,40)"><text id="word">word</text></g></g></g></g>', 'text');
 
     const [copy] = Svg.selectAllElements('#word');
 

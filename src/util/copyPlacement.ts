@@ -29,6 +29,8 @@ export interface CopyPlace {
   readonly parent: Element;
   /** The child the copy is inserted before, or null to make it the last. */
   readonly before: Element | null;
+  /** SVG transform of a group the copy is being moved out of. */
+  readonly parentTransform?: string;
 }
 
 /**
@@ -74,6 +76,12 @@ export function insertCopy(source: Element, copy: Element): void {
   for (const placement of placements) {
     const place = placement(mark);
     if (place !== null) {
+      // A highlight cloned from an already placed copy has inherited
+      // this transform. Compose it just once, on leaving the original group.
+      if (place.parentTransform && source === mark) {
+        const own = copy.getAttribute('transform');
+        copy.setAttribute('transform', own ? `${place.parentTransform} ${own}` : place.parentTransform);
+      }
       place.parent.insertBefore(copy, place.before);
       placedCopies.set(copy, mark);
       return;

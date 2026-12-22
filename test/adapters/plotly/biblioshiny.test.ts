@@ -200,6 +200,18 @@ describe('Topic and author bubbles', () => {
 });
 
 describe('Ordinary scatter labels', () => {
+  it('keeps an ordinary numeric series intact and reads the formatted chart title as text', () => {
+    const div = new JSDOM('<div></div>').window.document.querySelector('div') as PlotlyGraphDiv;
+    div._fullData = [{ type: 'scatter', mode: 'markers', x: [1, 2], y: [4, 9] }];
+    div._fullLayout = { title: { text: 'Sales &amp; costs<br>Quarter 1' } };
+    const chart = extractPlotlyData(div);
+    expect(chart?.title).toBe('Sales & costs Quarter 1');
+    expect(chart?.subplots[0][0].layers).toMatchObject([{
+      type: TraceType.SCATTER,
+      data: [{ x: 1, y: 4 }, { x: 2, y: 9 }],
+    }]);
+  });
+
   it('retains a one-point line without a legend when its coordinates are real', () => {
     const [line] = layers([{ ...LOGO, mode: 'lines', x: [2023], y: [2] }]);
     expect(line.type).toBe(TraceType.LINE);
