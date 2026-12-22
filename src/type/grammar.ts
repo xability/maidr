@@ -1727,6 +1727,16 @@ export interface ScatterPoint {
    */
   zGroup?: string;
   /**
+   * The cluster an analysis put the point in, by name or number, such as a
+   * k-means label. The reader then walks these clusters rather than those
+   * maidr finds from where the points lie. Leave it out, or give `-1` or
+   * `"Noise"`, for a point in no cluster.
+   *
+   * Needed only when the legend shows something else: a `zGroup` or `z`
+   * whose legend title or values are called clusters is read the same way.
+   */
+  cluster?: string | number;
+  /**
    * What the point *is* -- a country, a gene, a node of a tree.
    *
    * Distinct from {@link ScatterPoint.xLabel} and

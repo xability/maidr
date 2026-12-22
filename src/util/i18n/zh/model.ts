@@ -356,6 +356,7 @@ export const model = {
   'model.clusterUpperRight': '右上',
   'model.clusterMostly': '大多为{category}（{total} 个中有 {count} 个）',
   'model.statScatterClusters': '聚类',
+  'model.clusterNamed': '聚类 {name}',
   'model.clusterItem': '{index} {where}，{count} 个点',
   'model.statOutsideClusters': '不属于任何聚类的点',
   'model.noExtremaClusters': '聚类导航在聚类之间移动，而不是在点之间',

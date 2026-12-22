@@ -359,6 +359,7 @@ export const model = {
   'model.clusterUpperRight': '右上',
   'model.clusterMostly': '主に{category}（{total}中{count}）',
   'model.statScatterClusters': 'クラスター',
+  'model.clusterNamed': 'クラスター {name}',
   'model.clusterItem': '{index} {where}、ポイント {count} 個',
   'model.statOutsideClusters': 'どのクラスターにも属さないポイント',
   'model.noExtremaClusters': 'クラスターのナビゲーションはポイントではなくクラスターの間を移動します',

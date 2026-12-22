@@ -293,6 +293,77 @@ describe('cluster navigation on a scatter plot', () => {
   });
 });
 
+describe('clusters the chart declares', () => {
+  /** Two groups on one spot, which nothing about their places tells apart. */
+  function overlapping(first: Partial<ScatterPoint>, second: Partial<ScatterPoint>): ScatterPoint[] {
+    return [...block(0, 0).map(p => ({ ...p, ...first })), ...block(2, 1).map(p => ({ ...p, ...second }))];
+  }
+
+  function read(over: Partial<MaidrLayer>): { label: string; text: NonNullable<NonEmptyTraceState['text']['cluster']>; asides: unknown } | null {
+    const { rotor, turnTo, state } = open(over);
+    if (!rotor.getModeLabels().labels.join().includes('cluster')) {
+      return null;
+    }
+    const label = turnTo(CLUSTERS);
+    rotor.moveRight();
+    const { cluster, asides } = state().text;
+    return cluster ? { label, text: cluster, asides } : null;
+  }
+
+  it('reads those a legend calls clusters, though they overlap', () => {
+    const data = overlapping({ zGroup: '0' }, { zGroup: '1' });
+    expect(read({ data, scatterGroups: { label: 'Species' } })).toBeNull();
+    expect(read({ data, scatterGroups: { label: 'factor(km$cluster)' } })).toMatchObject({
+      label: '2 clusters',
+      text: { name: 'Cluster 0', index: 1, total: 2, size: 20 },
+      asides: undefined,
+    });
+  });
+
+  it('reads those whose own names say cluster, leaving out the noise', () => {
+    const data = [...overlapping({ zGroup: 'Cluster 2' }, { zGroup: 'Cluster 1' }), { x: 50, y: 50, zGroup: 'Noise' }];
+    expect(read({ data })).toMatchObject({ label: '2 clusters', text: { name: 'Cluster 2', index: 1 } });
+    expect(open({ data }).trace.description.stats).toContainEqual({ label: 'Points in no cluster', value: 1 });
+  });
+
+  it('reads the numbers of a colour scale called clusters, but not a measurement', () => {
+    const axes = (label: string): MaidrLayer['axes'] => ({ x: { label: 'X' }, y: { label: 'Y' }, z: { label } });
+    const data = overlapping({ z: 0 }, { z: 1 });
+    data.push({ x: 50, y: 50, z: -1 });
+    expect(read({ data, axes: axes('cluster') })?.label).toBe('2 clusters');
+    expect(read({ data, axes: axes('cluster size') })).toBeNull();
+    expect(read({ data: data.map(p => ({ ...p, z: Number(p.z) + 0.5 })), axes: axes('cluster') })).toBeNull();
+  });
+
+  it('takes the clusters of the points over the legend, and says which groups each holds', () => {
+    const data = overlapping({ cluster: 'Big spenders' }, { cluster: 'Savers' })
+      .map((point, i) => ({ ...point, zGroup: i % 2 ? 'Women' : 'Men' }));
+    expect(read({ data, scatterGroups: { label: 'Gender' } })).toMatchObject({
+      text: { name: 'Big spenders', index: 1, total: 2 },
+      asides: [{ label: 'Gender', value: 'Men (10), Women (10)' }],
+    });
+  });
+
+  it('does not look for clusters inside one the chart declares', () => {
+    const { context } = open({
+      data: [...block(0, 0, 'A'), ...block(90, 90, 'A'), ...block(45, 45, 'B')],
+      scatterGroups: { label: 'cluster' },
+    });
+    context.stepTrace('UPWARD');
+    expect((context.active as ScatterTrace).getRotorFilterUnits()).toEqual([]);
+  });
+
+  it('says the name and then its place from the left', () => {
+    const { rotor, turnTo, state } = open({ data: overlapping({ cluster: 7 }, { cluster: 'Savers' }) });
+    turnTo(CLUSTERS);
+    const text = new TextService({ notify: jest.fn() } as unknown as NotificationService);
+    rotor.moveRight();
+    expect(text.format(state())).toContain('Cluster 7, 1 of 2, ');
+    rotor.moveRight();
+    expect(text.format(state())).toContain('Savers, 2 of 2, ');
+  });
+});
+
 describe('the clusters of a scatter plot in words', () => {
   it('lists them first in the description, with the points in none', () => {
     const { stats } = open().trace.description;

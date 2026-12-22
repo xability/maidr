@@ -359,6 +359,7 @@ export const model = {
   'model.clusterUpperRight': 'en haut à droite',
   'model.clusterMostly': 'surtout {category} ({count} sur {total})',
   'model.statScatterClusters': 'Amas',
+  'model.clusterNamed': 'Amas {name}',
   'model.clusterItem': '{index} {where}, {count} points',
   'model.statOutsideClusters': 'Points hors des amas',
   'model.noExtremaClusters': 'la navigation par amas se déplace entre les amas, pas entre les points',

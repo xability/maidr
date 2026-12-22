@@ -9,6 +9,7 @@ import type { PlotAxes, ScatterCluster, ScatterClusters } from './scatterCluster
 import type { ScatterGrid } from './scatterGrid';
 import type { ScatterView } from './scatterGroups';
 import { TraceType } from '@type/grammar';
+import { clusterTitle, declaredClusters } from '@util/declaredClusters';
 import { defaultFormat, listSeparator, numberText } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
@@ -3246,7 +3247,8 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   // ── Cluster navigation ────────────────────────────────────────────────
 
   /**
-   * The clusters the points fall into, found on the first call and kept.
+   * The clusters the chart declares, or else those its points fall into, found
+   * on the first call and kept.
    *
    * Only for a plain scatter plot, as the grid it starts in is: a volcano's
    * points are drawn apart by a threshold, and an axis of names has no
@@ -3254,7 +3256,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    */
   private get clusters(): ScatterClusters {
     this.foundClusters ??= this.startsInGrid()
-      ? scatterClusters(this.flatPoints, this.plotAxes)
+      ? scatterClusters(this.flatPoints, this.plotAxes, declaredClusters(this.layer))
       : NO_CLUSTERS;
     return this.foundClusters;
   }
@@ -3429,6 +3431,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       range: cluster.xRange,
       crossRange: cluster.yRange,
       cluster: {
+        ...(cluster.name === undefined ? {} : { name: clusterTitle(cluster.name) }),
         index: (this.clusterIndex ?? 0) + 1,
         total: this.clusters.list.length,
         size: cluster.indices.length,
@@ -3443,10 +3446,11 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    * Which group of the legend a cluster is made of, where the points have
    * groups: the question a cloud coloured by group is drawn to answer.
    */
-  private clusterCategory({ indices }: ScatterCluster): TextAside | null {
+  private clusterCategory({ name, indices }: ScatterCluster): TextAside | null {
     const { categories } = this;
-    // On one group's own layer they are all of that group.
-    if (!categories || new Set(categories).size < 2) {
+    // On one group's own layer they are all of that group, and a cluster the
+    // legend declares has said its group as its name.
+    if (!categories || new Set(categories).size < 2 || categories[indices[0]] === name) {
       return null;
     }
     const counts = new Map<string, number>();
@@ -3480,7 +3484,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       {
         label: t('model.statScatterClusters'),
         value: list
-          .map(({ where, indices }, at) => t('model.clusterItem', { index: at + 1, where: t(where), count: indices.length }))
+          .map(({ name, where, indices }, at) => t('model.clusterItem', { index: name === undefined ? at + 1 : clusterTitle(name), where: t(where), count: indices.length }))
           .join('; '),
       },
       ...(outside > 0 ? [{ label: t('model.statOutsideClusters'), value: outside }] : []),

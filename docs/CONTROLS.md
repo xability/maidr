@@ -395,8 +395,13 @@ staggered notes; one of over a hundred points sounds a hundred of them, spread
 evenly. In braille (**B**) you see the grid with only that cluster's points in
 it. When you turn the rotor on, you go on from the middle of the cluster.
 
-Clusters are worked out by maidr from where the points lie, not declared by the
-chart, so take them as a guide. A clump counts only when the points between it
+Where the chart itself says which cluster each point is in, as one coloured by
+a k-means result does, those are the clusters you walk, even when they overlap.
+Each is read by its name and then its place from the left: "Cluster 2, 1 of 3,
+lower left, 40 points". Points the analysis left out as noise are in none.
+
+Otherwise clusters are worked out by maidr from where the points lie, so take
+them as a guide. A clump counts only when the points between it
 and the next are about a quarter as dense, or thinner, and when it has at least
 five points and a twentieth of the plot's. Clumps that run into one another are
 one cluster, as they look. Points far from any cluster are in none, and the

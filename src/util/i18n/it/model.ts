@@ -359,6 +359,7 @@ export const model = {
   'model.clusterUpperRight': 'in alto a destra',
   'model.clusterMostly': 'soprattutto {category} ({count} di {total})',
   'model.statScatterClusters': 'Cluster',
+  'model.clusterNamed': 'Cluster {name}',
   'model.clusterItem': '{index} {where}, {count} punti',
   'model.statOutsideClusters': 'Punti fuori dai cluster',
   'model.noExtremaClusters': 'la navigazione per cluster si sposta tra i cluster, non tra i punti',

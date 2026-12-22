@@ -622,6 +622,8 @@ export interface TextState {
    * are {@link TextState.range} and {@link TextState.crossRange}.
    */
   cluster?: {
+    /** What the chart calls it, when the chart declares its clusters. */
+    name?: string;
     index: number;
     total: number;
     /** How many points it has. */
