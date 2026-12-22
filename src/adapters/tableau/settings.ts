@@ -26,7 +26,7 @@ const STEP_DIRECTIONS: ReadonlySet<StepDirection> = new Set<StepDirection>(['hv'
 const LAYOUTS: ReadonlySet<string> = new Set(['grid', 'column']);
 
 const OPTION_KEYS = ['id', 'title', 'live', 'worksheets', 'overrides', 'anchorLabel', 'layout'] as const;
-const OVERRIDE_KEYS = ['skip', 'traceType', 'title', 'x', 'y', 'z', 'orientation', 'stepDirection', 'axes'] as const;
+const OVERRIDE_KEYS = ['skip', 'traceType', 'title', 'x', 'y', 'z', 'orientation', 'stepDirection', 'axes', 'xClusters', 'yClusters'] as const;
 const AXIS_KEYS = ['x', 'y', 'z'] as const;
 
 /**
@@ -133,6 +133,10 @@ function checkOverride(value: unknown, where: string): string | null {
       case 'axes':
         problem = checkAxes(field, path);
         break;
+      case 'xClusters':
+      case 'yClusters':
+        problem = checkClusters(field, path);
+        break;
       case 'title':
       case 'x':
       case 'y':
@@ -171,6 +175,21 @@ function checkAxes(value: unknown, where: string): string | null {
     }
   }
   return null;
+}
+
+/**
+ * Check a heatmap's clusters.
+ *
+ * @param value - The `xClusters` or `yClusters` value as parsed.
+ * @param where - Its path, for the message.
+ * @returns An error message, or `null` when every cluster has a name or `null`.
+ */
+function checkClusters(value: unknown, where: string): string | null {
+  const fits = typeof value === 'object' && value !== null
+    && Object.values(value).every(name => name === null || typeof name === 'string' || typeof name === 'number');
+  return fits
+    ? null
+    : `${where} must be an object from label to cluster name, or a list of cluster names.`;
 }
 
 /**

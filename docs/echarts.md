@@ -329,6 +329,21 @@ grid is a rectangle and the data need not fill it, so a missing cell reads as
 missing ([#1191](https://github.com/xability/maidr/issues/1191)) and carries no
 selector.
 
+**A clustered heatmap's clusters are given as options,** since ECharts draws
+only the grid whose rows and columns are already in order:
+
+```js
+maidrECharts.bindEChart(chart, {
+  xClusters: { s1: 'Control', s2: 'Control', s3: 'Treated' },
+  yClusters: { BRCA1: 'DNA repair', TP53: 'DNA repair', MYC: 'Growth' },
+});
+```
+
+An object goes from label to cluster name; a list gives one name per label in
+the order they are drawn, columns left to right and rows top to bottom, with
+`null` for none. MAIDR then names the clusters with each cell and adds
+**Clusters** to the rotor, which jumps from one to the next.
+
 **A candlestick's `volatility` is the day's range** (`high - low`), matching
 every other candlestick producer in this tree. A period missing any of the four
 prices draws no candle, so it is left out of the reading entirely — counting it

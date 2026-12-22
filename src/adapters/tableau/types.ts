@@ -25,6 +25,7 @@
  */
 
 import type { Orientation, StepDirection, TraceType } from '../../type/grammar';
+import type { HeatmapClusterOptions } from '../shared/heatmapClusters';
 
 /**
  * Values of Tableau's `DataType` enum, as they appear on `Column.dataType`.
@@ -733,7 +734,7 @@ export interface WorksheetSnapshot {
  * read the same object straight out of `tableau.extensions.settings` without a
  * second configuration format existing.
  */
-export interface TableauWorksheetOverride {
+export interface TableauWorksheetOverride extends HeatmapClusterOptions {
   /** Leave this worksheet out of the figure entirely. */
   skip?: boolean;
   /** What the worksheet is. Outranks the visual specification and the ladder. */

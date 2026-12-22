@@ -9,7 +9,7 @@
  * plotly.js charts and they become accessible automatically.
  */
 
-import type { MosaicDeclaration, PercentileBandDeclaration, PrCurveDeclaration } from '../../type/declaration';
+import type { HeatDeclaration, MosaicDeclaration, PercentileBandDeclaration, PrCurveDeclaration } from '../../type/declaration';
 import type {
   BarPoint,
   BoxPoint,
@@ -61,6 +61,7 @@ import type {
   PolarSeries,
 } from './types';
 import { Orientation, PieDirection, TraceType } from '../../type/grammar';
+import { withHeatmapClusters } from '../shared/heatmapClusters';
 import { readTimesOfDay } from '../shared/timeOfDay';
 import { readDeclarationSlot, resolveFieldRef, warnUnresolvedRef, warnWrongConstruct } from '../shared/traceDeclaration';
 import { bibliometricCurves, quadrantBubbles } from './bibliometricCurves';
@@ -896,7 +897,7 @@ function namePanelsByTrace(subplots: MaidrSubplot[]): void {
 }
 
 /** The declarations a plotly trace can carry. */
-type PlotlyDeclaration = MosaicDeclaration | PrCurveDeclaration | PercentileBandDeclaration;
+type PlotlyDeclaration = HeatDeclaration | MosaicDeclaration | PrCurveDeclaration | PercentileBandDeclaration;
 
 /**
  * How a trace is named in a warning about its declaration.
@@ -916,6 +917,9 @@ function declarationContext(trace: PlotlyTrace, traceIndex: number): Declaration
   };
 }
 
+/** The traces drawn as a grid of shaded cells, which are read as a heatmap. */
+const HEATMAP_TRACES = new Set(['heatmap', 'heatmapgl', 'histogram2d']);
+
 /**
  * The co-located `maidr` declaration a trace carries, when it is one this
  * adapter reads.
@@ -926,10 +930,11 @@ function declarationContext(trace: PlotlyTrace, traceIndex: number): Declaration
  * it reaches an extractor that is called from a DOM sweep the author never
  * touches.
  *
- * Three types are declarable here, each because nothing in plotly's own
+ * Four types are declarable here, each because nothing in plotly's own
  * configuration states it: a marimekko, drawn as stacked bars of varying
- * width, a precision-recall curve, drawn as an ordinary line, and a fan
- * chart, drawn as a line and pairs of traces filled one to the next. Every other
+ * width, a precision-recall curve, drawn as an ordinary line, a fan chart,
+ * drawn as a line and pairs of traces filled one to the next, and a
+ * heatmap's clusters, drawn only as the order of its rows and columns. Every other
  * chart plotly can draw either names itself in `trace.type` or is read from
  * the figure's own configuration, so a declaration of another type is
  * reported rather than quietly dropped: the author wrote it expecting it to
@@ -952,6 +957,12 @@ function readTraceDeclaration(
     || declaration.type === TraceType.PR_CURVE
     || declaration.type === TraceType.PERCENTILE_BAND) {
     return declaration;
+  }
+  if (declaration.type === TraceType.HEATMAP) {
+    if (HEATMAP_TRACES.has(trace.type ?? 'scatter'))
+      return declaration;
+    warnWrongConstruct(context, declaration.type, 'a heatmap or histogram2d trace', trace.type ?? 'scatter');
+    return null;
   }
 
   console.warn(
@@ -1328,7 +1339,7 @@ function buildSubplotLayers(
       continue;
 
     const cd = group.calcdata[calcIdx] ?? [];
-    const layer = extractLayer(trace, maidrType, cd, globalIdx, xLabel, yLabel, gd);
+    const layer = extractLayer(trace, maidrType, cd, globalIdx, xLabel, yLabel, gd, declarations[calcIdx]);
     if (layer)
       layers.push(layer);
     if (layer?.type === TraceType.HEATMAP && group.traces.length === 1) {
@@ -1883,6 +1894,7 @@ function extractLayer(
   xLabel: string | undefined,
   yLabel: string | undefined,
   gd: PlotlyGraphDiv,
+  declaration?: PlotlyDeclaration | null,
 ): MaidrLayer | null {
   const id = String(traceIndex);
   const name = traceName(trace, gd._fullLayout);
@@ -1939,7 +1951,16 @@ function extractLayer(
       return extractErrorBarLayer(trace, calcdata, id, name, selectors, axes);
 
     case TraceType.HEATMAP:
-      return extractHeatmapLayer(trace, calcdata, id, name, selectors, axes, gd);
+      return extractHeatmapLayer(
+        trace,
+        calcdata,
+        id,
+        name,
+        selectors,
+        axes,
+        gd,
+        declaration?.type === TraceType.HEATMAP ? declaration : undefined,
+      );
 
     // `selectors` is not passed on: a contour needs one per level, and which
     // levels the field actually crosses is only known once they are walked.
@@ -4275,6 +4296,61 @@ function drawnCategoryOrder(
   return order;
 }
 
+/** One axis of a heatmap drawn on a nested (`multicategory`) axis. */
+interface NestedAxis {
+  /** Each column's or row's own label, in the trace's order. */
+  labels: string[];
+  /** The outer category each sits under, or null for a blank one. */
+  clusters: (string | null)[];
+  /** Indices into both, in the order drawn from the axis origin. */
+  order: number[];
+}
+
+/**
+ * The two levels of a heatmap's nested axis.
+ *
+ * An author nests an axis by giving `x` or `y` as two lists, the outer
+ * categories and the inner ones, and plotly draws the inner names as the ticks
+ * and the outer ones under them: the clusters of a clustered heatmap. Read
+ * as the flat list a plain axis has, the first "label" was the whole outer
+ * list.
+ *
+ * Plotly does not keep the order the trace names them in. It brings the
+ * columns of one outer category together, so `A, B, A` is drawn `A, A, B`,
+ * and neither the trace nor its grid is permuted to match. Measured in
+ * plotly.js 2.35.2 and 3.7.0: `_categories` lists the `[outer, inner]` pairs
+ * in drawn order, and the trace's calcdata gives the position of each column
+ * among them.
+ *
+ * @param axis - The resolved axis, when the chart has been drawn
+ * @param centers - Where each column or row is centred; the grid is laid from
+ *   the first category on when plotly leaves this out
+ * @param count - Cells along that axis
+ * @returns The levels, or null when the axis is not a nested one
+ */
+function nestedAxis(
+  axis: PlotlyAxis | undefined,
+  centers: (number | null)[] | undefined,
+  count: number,
+): NestedAxis | null {
+  const categories = axis?._categories;
+  if (axis?.type !== 'multicategory' || !categories)
+    return null;
+
+  const places = Array.from({ length: count }, (_, index) => (centers ? centers[index] : index));
+  // Plotly gives a column with no outer or no inner name no position.
+  if (!places.every(place => typeof place === 'number'))
+    return null;
+
+  const pairs = places.map(place => categories[place]);
+  const clusters = pairs.map(pair => (Array.isArray(pair) && String(pair[0]).trim() !== '' ? String(pair[0]) : null));
+  return {
+    labels: pairs.map((pair, index) => (Array.isArray(pair) ? String(pair[1]) : String(index))),
+    clusters,
+    order: places.map((_, index) => index).sort((a, b) => places[a] - places[b]),
+  };
+}
+
 function extractHeatmapLayer(
   trace: PlotlyTrace,
   calcdata: PlotlyCalcData[],
@@ -4283,6 +4359,7 @@ function extractHeatmapLayer(
   selectors: string | undefined,
   axes: MaidrLayer['axes'],
   gd: PlotlyGraphDiv,
+  declaration: HeatDeclaration | undefined,
 ): MaidrLayer | null {
   // A heatmap's `z` is the grid of cells. The same attribute carries a flat
   // column on a choropleth, which is a different trace type and a different
@@ -4309,19 +4386,27 @@ function extractHeatmapLayer(
   // column, so slicing it would announce the first three observations as the
   // three columns. Where the edges cannot be read the index stands in.
   const binned = trace.type === 'histogram2d';
-  const xLabels = (binned ? binEdgeLabels(calcdata[0]?.x, numCols) : null)
+  const layout = gd._fullLayout;
+  const xAxis = layout ? getAxis(layout, trace.xaxis ?? 'x') : undefined;
+  const yAxis = layout ? getAxis(layout, trace.yaxis ?? 'y') : undefined;
+  const nestedX = binned ? null : nestedAxis(xAxis, calcdata[0]?.xCenter, numCols);
+  const nestedY = binned ? null : nestedAxis(yAxis, calcdata[0]?.yCenter, numRows);
+  const xLabels = nestedX?.labels
+    ?? (binned ? binEdgeLabels(calcdata[0]?.x, numCols) : null)
     ?? (!binned && trace.x ? trace.x.slice(0, numCols).map(String) : grid[0].map((_, i) => String(i)));
-  const yLabels = (binned ? binEdgeLabels(calcdata[0]?.y, numRows) : null)
+  const yLabels = nestedY?.labels
+    ?? (binned ? binEdgeLabels(calcdata[0]?.y, numRows) : null)
     ?? (!binned && trace.y ? trace.y.slice(0, numRows).map(String) : grid.map((_, i) => String(i)));
 
   // The trace's order is not necessarily the drawn one: `categoryorder` sorts
   // an axis and leaves `x`/`y`/`z` alone, so the grid has to be laid back out
   // the way plotly actually draws it (#985). Falling back to the trace's own
   // order covers a numeric axis, an undrawn chart, and the declines above.
-  const layout = gd._fullLayout;
-  const originRows = drawnCategoryOrder(layout ? getAxis(layout, trace.yaxis ?? 'y') : undefined, yLabels)
+  const originRows = nestedY?.order
+    ?? drawnCategoryOrder(yAxis, yLabels)
     ?? yLabels.map((_, index) => index);
-  const originCols = drawnCategoryOrder(layout ? getAxis(layout, trace.xaxis ?? 'x') : undefined, xLabels)
+  const originCols = nestedX?.order
+    ?? drawnCategoryOrder(xAxis, xLabels)
     ?? xLabels.map((_, index) => index);
 
   // Both of those count from the axis origin — bottom for y, left for x —
@@ -4339,11 +4424,16 @@ function extractHeatmapLayer(
   // A row whose columns do not move keeps plotly's own array, which is what
   // this has always emitted.
   const columnsMoved = cols.some((col, index) => col !== index);
-  const data: HeatmapData = {
+  const drawnClusters = (nested: NestedAxis | null, order: number[]): (string | null)[] | undefined =>
+    (nested?.clusters.some(cluster => cluster !== null) ? order.map(index => nested.clusters[index]) : undefined);
+  const data: HeatmapData = withHeatmapClusters({
     x: cols.map(col => xLabels[col]),
     y: rows.map(row => yLabels[row]),
     points: rows.map(row => (columnsMoved ? cols.map(col => grid[row][col]) : grid[row])),
-  };
+  }, {
+    xClusters: declaration?.xClusters ?? drawnClusters(nestedX, cols),
+    yClusters: declaration?.yClusters ?? drawnClusters(nestedY, rows),
+  });
 
   // Set the z axis label for z-values from the colorbar title, or default.
   // In density mode Plotly has already divided the count by the bin area.
@@ -4358,7 +4448,8 @@ function extractHeatmapLayer(
   return {
     id,
     type: TraceType.HEATMAP,
-    name,
+    ...(declaration?.title !== undefined ? { title: declaration.title } : {}),
+    name: declaration?.name ?? name,
     selectors,
     axes: heatmapAxes,
     data,

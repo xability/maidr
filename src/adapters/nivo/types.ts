@@ -1,3 +1,4 @@
+import type { HeatmapClusterOptions } from '@adapters/shared/heatmapClusters';
 import type {
   AxisFormat,
   BarPoint,
@@ -38,7 +39,7 @@ export type NivoChartType = 'bar' | 'line' | 'scatterplot' | 'pie' | 'heatmap' |
  * Configuration accepted by the `useNivoAdapter` hook and the pure
  * {@link nivoToMaidr} converter.
  */
-export interface NivoAdapterConfig {
+export interface NivoAdapterConfig extends HeatmapClusterOptions {
   /** Unique identifier for the chart. Used for DOM element IDs. */
   id: string;
   /** Chart title displayed in text descriptions. */
@@ -59,7 +60,7 @@ export interface NivoAdapterConfig {
 /**
  * Props for the {@link MaidrNivo} wrapper component.
  */
-export interface MaidrNivoProps {
+export interface MaidrNivoProps extends HeatmapClusterOptions {
   /** Unique identifier for the chart. Used for DOM element IDs. */
   id: string;
   /** Chart title displayed in text descriptions. */

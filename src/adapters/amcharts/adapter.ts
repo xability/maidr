@@ -51,6 +51,7 @@ import type {
   AmRoot,
   AmXYSeries,
 } from './types';
+import { withHeatmapClusters } from '@adapters/shared/heatmapClusters';
 import { toSegmentedShares } from '@adapters/shared/normalize';
 import { clockFromClockwiseOf3, isAngle, pieGeometry } from '@adapters/shared/pieGeometry';
 import { readTimesOfDay } from '@adapters/shared/timeOfDay';
@@ -64,6 +65,7 @@ import {
   extractScatterPoints,
   extractSurvivalArms,
   extractVolcanoPoints,
+  heatDeclarationOf,
   isDeclaredHorizontal,
   planDeclarations,
   readForestOptions,
@@ -360,7 +362,7 @@ function buildChartLayers(
         const data = extractHeatmapData(series);
         if (!data)
           break;
-        layers.push(buildHeatmapLayer(data, xLabel, yLabel));
+        layers.push(buildHeatmapLayer(series, data, xLabel, yLabel));
         break;
       }
       case 'line':
@@ -1528,15 +1530,19 @@ function buildWordCloudLayer(
 }
 
 function buildHeatmapLayer(
+  series: AmXYSeries,
   data: HeatmapData,
   xLabel: string,
   yLabel: string,
 ): MaidrLayer {
+  const declared = heatDeclarationOf(series);
   return {
     id: `heatmap-${uid()}`,
     type: TraceType.HEATMAP,
+    ...(declared?.title !== undefined ? { title: declared.title } : {}),
+    ...(declared ? { name: declared.name ?? seriesName(series) } : {}),
     axes: { x: { label: xLabel }, y: { label: yLabel } },
-    data,
+    data: withHeatmapClusters(data, declared),
   };
 }
 

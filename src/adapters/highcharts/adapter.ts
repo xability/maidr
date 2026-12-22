@@ -41,7 +41,6 @@ import type {
   GanttPoint,
   GaugeBand,
   GaugePoint,
-  HeatmapData,
   HexbinPoint,
   HistogramPoint,
   LinePoint,
@@ -68,9 +67,10 @@ import type {
   WordCloudPoint,
 } from '../../type/grammar';
 import type { DeclarationContext } from '../shared/traceDeclaration';
-import type { HighchartsAdapterOptions, HighchartsAxis, HighchartsChart, HighchartsNode, HighchartsPoint, HighchartsSeries } from './types';
+import type { HighchartsAdapterOptions, HighchartsAxis, HighchartsChart, HighchartsGroupedCategory, HighchartsNode, HighchartsPoint, HighchartsSeries } from './types';
 import { Orientation, TraceType } from '../../type/grammar';
 import { legendText } from '../../util/scatterGroup';
+import { withHeatmapClusters } from '../shared/heatmapClusters';
 import { isAngle, pieGeometry } from '../shared/pieGeometry';
 import { readTimesOfDay } from '../shared/timeOfDay';
 import {
@@ -1792,6 +1792,13 @@ function convertDeclaredSeries(
           warnWrongConstruct(series, declaration.type, chart, 'a "map" series');
         }
         break;
+      case TraceType.HEATMAP:
+        // Like a choropleth, a heatmap is read without a declaration, and this
+        // one only adds its clusters, which `convertHeatmapSeries` does.
+        if (!drawsHeatmap(series, chart)) {
+          warnWrongConstruct(series, declaration.type, chart, 'a "heatmap" series, or a "tilemap" with square tiles');
+        }
+        break;
       default:
         console.warn(
           `[MAIDR ${ADAPTER}] maidr declaration on ${seriesRef(series)} declares `
@@ -1950,7 +1957,7 @@ function convertSeries(
     // already is, while every other shape staggers alternate columns by half a
     // row so the tiles tessellate — a lattice, which is what a hexbin is.
     case 'tilemap':
-      return series.options.tileShape === 'square'
+      return drawsHeatmap(series, chart)
         ? convertHeatmapSeries(series, chart, containerId)
         : convertHexbinSeries(series, containerId);
     case 'histogram':
@@ -5898,6 +5905,55 @@ function subpathMidpoint(subpath: string): { x: number; y: number } | null {
   return count > 0 ? { x: sumX / count, y: sumY / count } : null;
 }
 
+/**
+ * Whether a series draws the aligned grid of cells a heatmap is: a `heatmap`,
+ * or a `tilemap` whose tiles are square.
+ *
+ * @param series - The series to ask
+ * @param chart - The chart, for resolving the series' type
+ * @returns True when the series is read as a heatmap
+ */
+function drawsHeatmap(series: HighchartsSeries, chart: HighchartsChart): boolean {
+  const type = resolveSeriesType(series, chart);
+  return type === 'heatmap' || (type === 'tilemap' && series.options.tileShape === 'square');
+}
+
+/**
+ * The labels of a heatmap axis, and the group each is drawn under when the
+ * axis is nested.
+ *
+ * The grouped-categories plugin takes `categories: [{ name, categories }]`
+ * and draws the groups as a second row of labels. Measured with its 1.3.4 on
+ * Highcharts 13.1.1, `axis.categories` then holds one object per **inner**
+ * category, in index order, naming its group as `parent`; the plugin makes
+ * plain categories such objects too, with no parent. A group nested in
+ * another is named with it, outermost first.
+ *
+ * @param axis - The axis to read
+ * @returns One label per category, and one group or `null` per category when
+ *   the axis draws groups
+ */
+function nestedCategories(axis: HighchartsAxis | undefined): {
+  labels: string[];
+  groups: (string | null)[] | undefined;
+} {
+  const categories: readonly (string | HighchartsGroupedCategory)[] = axis?.categories ?? [];
+  const groups = categories.map((category) => {
+    const names: string[] = [];
+    let group = typeof category === 'object' ? category?.parent : undefined;
+    while (group) {
+      names.unshift(String(group.name));
+      group = group.parent;
+    }
+    return names.length > 0 ? names.join(', ') : null;
+  });
+  return {
+    labels: categories.map(category =>
+      typeof category === 'object' && category !== null ? String(category.name) : category),
+    groups: groups.some(group => group !== null) ? groups : undefined,
+  };
+}
+
 function convertHeatmapSeries(
   series: HighchartsSeries,
   chart: HighchartsChart,
@@ -5905,8 +5961,8 @@ function convertHeatmapSeries(
 ): MaidrLayer {
   // Read categories from the series' OWN axes (not chart.xAxis[0]/yAxis[0])
   // so heatmaps bound to secondary/pane axes get the right labels.
-  const xCategories = series.xAxis?.categories ?? [];
-  const yCategories = series.yAxis?.categories ?? [];
+  const { labels: xCategories, groups: xGroups } = nestedCategories(series.xAxis);
+  const { labels: yCategories, groups: yGroups } = nestedCategories(series.yAxis);
 
   // Determine grid dimensions. If numeric axes are used, infer from data.
   let rows = yCategories.length;
@@ -5999,11 +6055,21 @@ function convertHeatmapSeries(
 
   const byRow: (number | null)[][] = topFirst ? grid : [...grid].reverse();
 
-  const data: HeatmapData = {
+  // The groups a nested axis draws are the clusters, turned round with the
+  // labels they stand over; what the author declared wins.
+  const rowGroups = inverted ? xGroups : yGroups;
+  const columnGroups = inverted ? yGroups : xGroups;
+  const declaration = declarationOf(series);
+  const declared = declaration?.type === TraceType.HEATMAP ? declaration : null;
+
+  const data = withHeatmapClusters({
     x: leftFirst ? columnLabels : [...columnLabels].reverse(),
     y: topFirst ? rowLabels : [...rowLabels].reverse(),
     points: leftFirst ? byRow : byRow.map(row => [...row].reverse()),
-  };
+  }, {
+    xClusters: declared?.xClusters ?? (leftFirst ? columnGroups : columnGroups?.reverse()),
+    yClusters: declared?.yClusters ?? (topFirst ? rowGroups : rowGroups?.reverse()),
+  });
 
   // Stamp `data-maidr-row` / `data-maidr-col` onto each rendered cell using
   // its index on the vertical and the horizontal axis. This makes the
@@ -6016,7 +6082,8 @@ function convertHeatmapSeries(
   return {
     id: String(series.index),
     type: TraceType.HEATMAP,
-    name: seriesName(series),
+    ...(declared?.title !== undefined ? { title: declared.title } : {}),
+    name: declared?.name ?? seriesName(series),
     selectors: heatmapSelectors(containerId, series.index, rowLabels.length, columnLabels.length, topFirst, leftFirst),
     axes: {
       x: axisTitle(series, inverted ? 'y' : 'x'),

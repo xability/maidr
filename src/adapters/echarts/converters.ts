@@ -1,5 +1,6 @@
 import type {
   BarPoint,
+  HeatmapData,
   LinePoint,
   Maidr,
   MaidrLayer,
@@ -8,6 +9,7 @@ import type {
   SegmentedPoint,
   TreemapPoint,
 } from '@type/grammar';
+import type { HeatmapClusterOptions } from '../shared/heatmapClusters';
 import type { PercentileBandOption, PercentileBandPlan, ResolvedBandEdges } from '../shared/percentileBandOption';
 import type { AxisCategories } from './grid';
 import type { ChartBox } from './selectors';
@@ -20,6 +22,7 @@ import type {
 } from './types';
 import { Orientation, TraceType } from '@type/grammar';
 import { legendText, MAX_SCATTER_VIEWS } from '@util/scatterGroup';
+import { withHeatmapClusters } from '../shared/heatmapClusters';
 import {
   percentileBandPoints,
   readPercentileBandOptions,
@@ -65,7 +68,7 @@ const ADAPTER = 'ECharts';
 /**
  * Options accepted by {@link createMaidrFromEChart}.
  */
-export interface EChartsAdapterOptions {
+export interface EChartsAdapterOptions extends HeatmapClusterOptions {
   /** The figure's id. Defaults to the container's, then to a generated one. */
   id?: string;
   /** The figure's title. Defaults to the chart's own `title.text`. */
@@ -262,7 +265,7 @@ export function createMaidrFromEChart(
   markLegends(container, legendBoxes(chart, model));
 
   const owning = readable.filter(seriesModel => OWNS_CHART.has(seriesModel.subType));
-  const layers = owning.length > 0
+  const read = owning.length > 0
     // A pie, a funnel, a gauge, a hierarchy and a graph each own the whole
     // chart -- none of them sits on a grid -- so a figure holding one holds
     // nothing else this adapter would stamp, and the two stamping passes
@@ -276,6 +279,9 @@ export function createMaidrFromEChart(
         container,
         readPercentileBandOptions(options.percentileBands, ADAPTER),
       );
+  const layers = read.map(layer => layer.type === TraceType.HEATMAP
+    ? { ...layer, data: withHeatmapClusters(layer.data as HeatmapData, options) }
+    : layer);
   const title = options.title ?? componentText(model, 'title', 'text');
   const subplot: MaidrSubplot = { layers };
 

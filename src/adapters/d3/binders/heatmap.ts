@@ -9,6 +9,7 @@ import type { AxisConfig, HeatmapData, MaidrLayer } from '../../../type/grammar'
 import type { D3PanelScope } from '../selectors';
 import type { D3BinderResult, D3BuiltLayer, D3HeatmapConfig } from '../types';
 import { TraceType } from '../../../type/grammar';
+import { withHeatmapClusters } from '../../shared/heatmapClusters';
 import { asDateAxis, isInstant } from '../dates';
 import { scopeSelector, stampOrderedSelectors } from '../selectors';
 import { buildAxes, buildNoDatumError, buildNoElementsError, finalizeSingleChart, generateId, inferAccessor, queryD3Elements, resolveAccessor } from '../util';
@@ -390,11 +391,11 @@ export function buildHeatmapLayer(root: Element, config: D3HeatmapConfig, panel?
     points.push(row);
   }
 
-  const data: HeatmapData = {
+  const data: HeatmapData = withHeatmapClusters({
     x: xLabels,
     y: yLabels,
     points,
-  };
+  }, config);
 
   // One selector per cell, keyed to a stamp rather than to the DOM's own
   // order. A single selector resolves in DOM order, which ties the highlight

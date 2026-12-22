@@ -54,9 +54,11 @@ export function MaidrMuiCharts({
   children,
   chartType,
   percentileBands,
+  xClusters,
+  yClusters,
 }: MaidrMuiChartsProps): JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
-  const maidrData = useMuiChartsAdapter({ id, title, subtitle, caption, children, chartType, percentileBands }, containerRef);
+  const maidrData = useMuiChartsAdapter({ id, title, subtitle, caption, children, chartType, percentileBands, xClusters, yClusters }, containerRef);
   const chart = useMemo(() => withMuiKeyboardNavigationDisabled(children), [children]);
 
   return (

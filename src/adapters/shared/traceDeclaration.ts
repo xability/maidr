@@ -707,6 +707,7 @@ function isValidValue(kind: Exclude<ValueKind, 'dimensions' | 'bands'>, value: u
     case 'boolean':
       return typeof value === 'boolean';
     case 'clusters':
+      // Checked against the labels, with a warning, by `heatmapClusters`.
       return typeof value === 'object' && value !== null;
     case 'orientation':
       return value === Orientation.VERTICAL || value === Orientation.HORIZONTAL;

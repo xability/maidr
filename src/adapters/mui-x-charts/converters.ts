@@ -1,3 +1,4 @@
+import type { HeatmapClusterOptions } from '@adapters/shared/heatmapClusters';
 import type {
   AxisConfig,
   AxisFormat,
@@ -26,6 +27,7 @@ import type {
   MuiSeriesConfig,
   MuiZAxisConfig,
 } from './types';
+import { withHeatmapClusters } from '@adapters/shared/heatmapClusters';
 import {
   percentileBandPoints,
   readPercentileBandOptions,
@@ -1443,8 +1445,11 @@ function heatmapLabels(raw: readonly unknown[], order: readonly number[], axis: 
  *
  * An axis whose categories are `Date`s is read in dates, as a line's or a
  * bar's is (see {@link heatmapLabels}).
+ *
+ * `clusters` are the caller's `xClusters` and `yClusters`: MUI X has no way
+ * to say which columns or rows belong together.
  */
-function convertHeatmap(props: MuiChartProps, scope: string): MuiConvertedChart {
+function convertHeatmap(props: MuiChartProps, scope: string, clusters?: HeatmapClusterOptions): MuiConvertedChart {
   const xAxis = props.xAxis?.[0];
   const yAxis = props.yAxis?.[0];
   const first = seriesList(props)[0];
@@ -1480,11 +1485,11 @@ function convertHeatmap(props: MuiChartProps, scope: string): MuiConvertedChart 
     }
   }
 
-  const data: HeatmapData = {
+  const data: HeatmapData = withHeatmapClusters({
     x: heatmapLabels(xRaw, columns, xAxis),
     y: heatmapLabels(yRaw, rows, yAxis),
     points,
-  };
+  }, clusters);
   return {
     layers: [{
       id: '0',
@@ -1633,6 +1638,7 @@ export function convertMuiChart(
   scope: string,
   chartId = 'chart',
   percentileBands?: MuiChartsAdapterConfig['percentileBands'],
+  clusters?: HeatmapClusterOptions,
 ): MuiConvertedChart {
   // A sparkline draws a line or bar plot but is configured by one `data`
   // array; read off its drawing, its kind says `line` or `bar` instead.
@@ -1667,7 +1673,7 @@ export function convertMuiChart(
     case 'radar':
       return convertRadar(props, scope);
     case 'heatmap':
-      return convertHeatmap(props, scope);
+      return convertHeatmap(props, scope, clusters);
     case 'funnel':
       return convertFunnel(props, scope);
     case 'sankey':
@@ -1682,6 +1688,8 @@ export function convertMuiChart(
  * @param kind - Which chart the props belong to, or `undefined` if unknown
  * @param props - The props the chart element was given, or `undefined`
  * @param scope - Selector prefix naming the chart's container
+ * @param percentileBands - The fan charts of a line chart
+ * @param clusters - The clusters of a heatmap's columns and rows
  * @returns MAIDR data with a single subplot
  */
 export function convertMuiChartsToMaidr(
@@ -1690,9 +1698,10 @@ export function convertMuiChartsToMaidr(
   props: MuiChartProps | undefined,
   scope: string,
   percentileBands?: MuiChartsAdapterConfig['percentileBands'],
+  clusters?: HeatmapClusterOptions,
 ): MaidrData {
   const { id, title, subtitle, caption } = meta;
-  const converted = kind && props ? convertMuiChart(kind, props, scope, id, percentileBands) : { layers: [] };
+  const converted = kind && props ? convertMuiChart(kind, props, scope, id, percentileBands, clusters) : { layers: [] };
   const subplot: MaidrSubplot = { layers: converted.layers };
   if (converted.legend)
     subplot.legend = converted.legend;

@@ -483,6 +483,17 @@ export interface HighchartsPoint {
 }
 
 /**
+ * One category of an axis under the grouped-categories plugin, which replaces
+ * the strings of `axis.categories` with these.
+ */
+export interface HighchartsGroupedCategory {
+  /** The category's own label. */
+  name: string;
+  /** The group it is drawn under, when it is in one. */
+  parent?: HighchartsGroupedCategory;
+}
+
+/**
  * Represents an axis in a Highcharts chart.
  */
 export interface HighchartsAxis {

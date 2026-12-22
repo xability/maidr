@@ -56,6 +56,7 @@ import type {
   VegaLiteTransform,
   VegaView,
 } from './types';
+import { withHeatmapClusters } from '@adapters/shared/heatmapClusters';
 import { toSegmentedShares } from '@adapters/shared/normalize';
 import { readTimesOfDay } from '@adapters/shared/timeOfDay';
 import { readDeclarationSlot, resolveFieldRef, warnUnresolvedRef } from '@adapters/shared/traceDeclaration';
@@ -6539,7 +6540,10 @@ function convertLayerSpec(
       break;
     }
     case TraceType.HEATMAP:
-      data = extractHeatmapData(rows, encoding, view, place.scopes);
+      data = withHeatmapClusters(
+        extractHeatmapData(rows, encoding, view, place.scopes),
+        declaration?.type === TraceType.HEATMAP ? declaration : undefined,
+      );
       selectors = buildSelector(mark, marks);
       break;
     // A map has no positional channels at all, so its axes are named after

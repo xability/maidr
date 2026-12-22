@@ -26,7 +26,6 @@ import type {
   GanttData,
   GanttPoint,
   GaugePoint,
-  HeatmapData,
   LinePoint,
   Maidr,
   MaidrLayer,
@@ -37,10 +36,12 @@ import type {
   StepDirection,
   TreemapPoint,
 } from '../../type/grammar';
+import type { HeatmapClusterOptions } from '../shared/heatmapClusters';
 import type { PercentileBandPlan, ResolvedBandEdges } from '../shared/percentileBandOption';
 import type { ApexChartsAdapterOptions, ApexChartsInstance } from './types';
 import { Orientation, TraceType } from '../../type/grammar';
 import { legendText } from '../../util/scatterGroup';
+import { withHeatmapClusters } from '../shared/heatmapClusters';
 import {
   percentileBandPoints,
   readPercentileBandOptions,
@@ -112,6 +113,8 @@ interface Context {
   layerCount: number;
   /** The fan charts the caller declared, validated. */
   fans: PercentileBandPlan[];
+  /** The heat map clusters the caller declared. */
+  clusters: HeatmapClusterOptions;
 }
 
 /**
@@ -233,6 +236,7 @@ export function apexchartsToMaidr(
     yOverride: options.axes?.y !== undefined,
     layerCount: 0,
     fans: readPercentileBandOptions(options.percentileBands, 'ApexCharts'),
+    clusters: options,
   };
 
   const subplot: MaidrSubplot = { layers: buildLayers(ctx) };
@@ -1822,6 +1826,27 @@ function gaugeLayers(ctx: Context): MaidrLayer[] {
 }
 
 /**
+ * The group each column of a heat map is drawn over, from `xaxis.group`.
+ *
+ * ApexCharts draws the groups on a category axis only, from the left, each
+ * under as many columns as its `cols` says. Measured on ApexCharts 7.6.0, a
+ * heat map draws them as a bar chart does.
+ *
+ * @param chart - The chart
+ * @param count - How many columns the heat map has
+ * @returns One name or null per column, or undefined when no group is drawn
+ */
+function columnGroups(chart: ApexChartsInstance, count: number): (string | null)[] | undefined {
+  const { xaxis } = chart.w.config;
+  const groups = xaxis?.type === 'category' ? xaxis.group?.groups ?? [] : [];
+  if (groups.length === 0) {
+    return undefined;
+  }
+  const names = groups.flatMap(({ title, cols }) => range(cols).map(() => title));
+  return range(count).map(j => names[j] ?? null);
+}
+
+/**
  * Builds the heat map layer.
  *
  * Each series is a row. ApexCharts draws the first series at the bottom
@@ -1843,14 +1868,17 @@ function heatmapLayer(ctx: Context): MaidrLayer | null {
   const columns = categoriesOf(chart, visible[0], count).map(String);
   const topFirst = firstYAxis(chart)?.reversed ? visible : [...visible].reverse();
 
-  const data: HeatmapData = {
+  const data = withHeatmapClusters({
     x: columns,
     y: topFirst.map(i => seriesName(chart, i)),
     points: topFirst.map((i) => {
       const values = seriesValues(chart, i);
       return range(count).map(j => toNumber(values[j]));
     }),
-  };
+  }, {
+    xClusters: ctx.clusters.xClusters ?? columnGroups(chart, count),
+    yClusters: ctx.clusters.yClusters,
+  });
   // One query per row rather than one per cell: this runs on every redraw.
   const selectors = [...topFirst].reverse().map((i) => {
     const drawn = drawnIndices(ctx, `${ctx.root} rect.apexcharts-heatmap-rect[i="${i}"][j]`);

@@ -538,8 +538,11 @@ export interface PlotlyAxis {
   _offset?: number;
   /** Computed pixel length of the axis within the SVG (plotly internal). */
   _length?: number;
-  /** Category labels in axis order, indexed by a categorical coordinate. */
-  _categories?: (number | string)[];
+  /**
+   * Category labels in axis order, indexed by a categorical coordinate. A
+   * `multicategory` axis lists `[outer, inner]` pairs instead.
+   */
+  _categories?: (number | string | [outer: number | string, inner: number | string])[];
   /**
    * Converts a data coordinate to a pixel position within the plot area
    * (plotly internal, available once the chart has been drawn).
@@ -635,6 +638,14 @@ export interface PlotlyCalcData {
   // Heatmap, and choropleth — where the same field is one region's magnitude
   // rather than a grid of them.
   z?: number[][] | number;
+  /**
+   * The position each of a heatmap's columns is centred on: on a category
+   * axis, an index into its `_categories`. Absent when the trace gives another
+   * number of labels than the grid has columns.
+   */
+  xCenter?: (number | null)[];
+  /** The position each of a heatmap's rows is centred on. */
+  yCenter?: (number | null)[];
   trace?: PlotlyTrace;
   [key: string]: unknown;
 }

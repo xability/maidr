@@ -318,6 +318,7 @@ maidrApexCharts.removeSplitParts(chart.el);
 | `caption` | `string` | none |
 | `axes` | `{ x?: string; y?: string; z?: string }` | `xaxis.title.text`, and the `title.text` of the y axis each series is drawn against (`yaxis[0]` by default) |
 | `percentileBands` | `{ median: string; bands: { series: string; lower: number; upper: number }[]; title?: string; name?: string }[]` | none; see the fan chart note |
+| `xClusters`, `yClusters` | an object from label to cluster name, or a list of names in drawn order | `xaxis.group` for `xClusters`, none for `yClusters`; see [Clustered heatmap](#clustered-heatmap) |
 
 Pie, donut, polar area and radar charts have no axis titles to read, so MAIDR announces "X" and "Y" unless you name them with `axes`; so does any chart whose `xaxis` or `yaxis` has no title. A few types have defaults of their own:
 
@@ -584,6 +585,21 @@ const chart = new ApexCharts(document.querySelector('#chart'), {
 chart.render();
 maidrApexCharts.bindApexCharts(chart);
 ```
+
+#### Clustered heatmap
+
+Name the cluster of each column and row in the binder's options:
+
+```js
+maidrApexCharts.bindApexCharts(chart, {
+  xClusters: { '7am': 'Morning', '9am': 'Morning', '11am': 'Morning', '1pm': 'Afternoon', '3pm': 'Afternoon' },
+  yClusters: ['Midweek', 'Early week', 'Early week'], // Wed, Tue, Mon: top row first
+});
+```
+
+An object goes from label to cluster name; a list gives one name per label in the order they are drawn, columns left to right and rows top to bottom, with `null` for none. MAIDR then names the clusters with each cell and adds **Clusters** to the rotor, which jumps from one to the next.
+
+Column groups ApexCharts draws under a category axis, `xaxis: { group: { groups: [{ title: 'Morning', cols: 3 }, { title: 'Afternoon', cols: 2 }] } }`, are read as the column clusters with nothing declared. `xClusters` is used in their place when both are given.
 
 #### Candlestick Chart
 

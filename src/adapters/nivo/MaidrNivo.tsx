@@ -76,6 +76,8 @@ export function MaidrNivo({
   caption,
   type,
   children,
+  xClusters,
+  yClusters,
 }: MaidrNivoProps): JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
   const warnedRef = useRef(false);
@@ -84,7 +86,7 @@ export function MaidrNivo({
     warnedRef.current = true;
     console.warn(`MAIDR: <MaidrNivo id="${id}"> found no Nivo chart element among its children.`);
   }
-  const maidrData = useNivoAdapter({ id, title, subtitle, caption, type, props: props ?? NO_PROPS }, containerRef);
+  const maidrData = useNivoAdapter({ id, title, subtitle, caption, type, props: props ?? NO_PROPS, xClusters, yClusters }, containerRef);
 
   return (
     <Maidr data={maidrData}>

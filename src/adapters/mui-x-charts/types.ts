@@ -1,3 +1,4 @@
+import type { HeatmapClusterOptions } from '@adapters/shared/heatmapClusters';
 import type { PercentileBandOption } from '@adapters/shared/percentileBandOption';
 import type { ReactNode } from 'react';
 
@@ -33,7 +34,7 @@ export type MuiChartKind
  * Configuration accepted by both the {@link MaidrMuiCharts} wrapper component
  * and the `useMuiChartsAdapter` hook.
  */
-export interface MuiChartsAdapterConfig {
+export interface MuiChartsAdapterConfig extends HeatmapClusterOptions {
   /** Unique identifier for the chart. Used for DOM element IDs. */
   id: string;
   /** Chart title displayed in text descriptions. */

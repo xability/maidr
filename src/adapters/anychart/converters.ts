@@ -65,6 +65,7 @@ import type {
   AnyChartTree,
   AnyChartTreeItem,
 } from './types';
+import { withHeatmapClusters } from '@adapters/shared/heatmapClusters';
 import { isAngle, pieGeometry } from '@adapters/shared/pieGeometry';
 import { nextId } from '@adapters/shared/selectorUtil';
 import { readTimesOfDay, timeOfDayOptions } from '@adapters/shared/timeOfDay';
@@ -8743,9 +8744,12 @@ function buildSubplot(
   };
 
   const finalize = (built: MaidrLayer[]): MaidrSubplot => {
-    const layers = isDateTimeScale(chart)
+    const dated = isDateTimeScale(chart)
       ? built.map(layer => withDateTimeAxis(layer))
       : built;
+    const layers = dated.map(layer => layer.type === TraceType.HEATMAP
+      ? { ...layer, data: withHeatmapClusters(layer.data as HeatmapData, options) }
+      : layer);
     if (panel) {
       for (const layer of layers) {
         // Layer ids must be unique across the WHOLE figure, not just within
@@ -9943,7 +9947,13 @@ function buildMaidrFromGrid(
   const id = options?.id ?? nextId('anychart-maidr');
   const tokenBase = sanitizePanelToken(id);
   const subplotOptions: AnyChartBinderOptions | undefined
-    = options?.axes ? { axes: options.axes } : undefined;
+    = options
+      ? {
+          ...(options.axes ? { axes: options.axes } : {}),
+          xClusters: options.xClusters,
+          yClusters: options.yClusters,
+        }
+      : undefined;
 
   const panels: PanelBinding[] = [];
   const subplots: MaidrSubplot[][] = [];
