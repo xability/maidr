@@ -225,7 +225,7 @@ function treemapLayer(
  * the text drawn on the node, which is what a sighted reader reads. Where
  * two nodes are drawn with the same text, every node is named by its DOT
  * name instead, since one name would merge the two into one node. A node no
- * edge touches has no link to be named in, and is not read.
+ * edge touches has no link to be named in, and is listed beside them.
  *
  * @param graph - What was read from the drawing
  * @param svgId - The drawing's id
@@ -243,21 +243,20 @@ function networkLayer(
   const unique = new Set(drawn.values()).size === drawn.size;
   const nameOf = (node: string): string => (unique ? drawn.get(node) : undefined) ?? node;
 
-  const data: NetworkPoint[] = graph.edges.map(edge => ({ source: nameOf(edge.tail), target: nameOf(edge.head) }));
+  const data: NetworkPoint[] = graph.edges.map(edge => ({
+    source: nameOf(edge.tail),
+    target: nameOf(edge.head),
+    ...(edge.label ? { label: edge.label } : {}),
+  }));
   const linked = new Set(graph.edges.flatMap(edge => [edge.tail, edge.head]));
-  const lone = graph.nodes.filter(node => !linked.has(node.name)).map(node => nameOf(node.name));
-  if (lone.length > 0) {
-    console.warn(
-      `[maidr/graphviz] ${lone.length} node${lone.length === 1 ? '' : 's'} with no edge `
-      + `(${lone.join(', ')}) cannot be read: a network names its nodes by their links.`,
-    );
-  }
+  const lone = graph.nodes.filter(node => !linked.has(node.name)).map(node => ({ name: nameOf(node.name) }));
   return {
     id: layerId,
     type: TraceType.NETWORK,
     ...(options.nodeLabel ? { axes: { x: { label: options.nodeLabel } } } : {}),
     selectors: selectorsFor(svgId, EDGE_MARK, graph.edges.map(edge => edge.element)),
     data,
+    ...(lone.length > 0 ? { nodes: lone } : {}),
   };
 }
 
