@@ -330,3 +330,19 @@ describe('anychart series that stay a layer each', () => {
     expect((layers[0].data as ScatterPoint[]).every(point => point.zGroup === undefined)).toBe(true);
   });
 });
+
+describe('an anychart scatter on a log scale', () => {
+  it('declares the axis logarithmic, one series or several', () => {
+    const log = { yScale: () => ({ ...Y_SCALE, getType: () => 'log' }) as unknown as AnyChartScale };
+    const [one] = layersOf(createChart([createSeries('marker', 'Bay', BAY, log)]));
+    const [several] = layersOf(createChart([
+      createSeries('marker', 'Bay', BAY, log),
+      createSeries('marker', 'Cape', CAPE, log),
+    ]));
+
+    for (const layer of [one, several]) {
+      expect(layer.axes?.y?.scale).toBe('log');
+      expect(layer.axes?.x?.scale).toBeUndefined();
+    }
+  });
+});

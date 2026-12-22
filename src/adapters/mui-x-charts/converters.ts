@@ -28,6 +28,7 @@ import type {
   MuiZAxisConfig,
 } from './types';
 import { withHeatmapClusters } from '@adapters/shared/heatmapClusters';
+import { withLogScale } from '@adapters/shared/logScale';
 import {
   percentileBandPoints,
   readPercentileBandOptions,
@@ -1154,10 +1155,10 @@ function convertScatter(props: MuiChartProps, scope: string): MuiConvertedChart 
         ...(grouped ? { zGroup: seriesLabel(all[index], index) } : {}),
       }];
     });
-  const axesOf = (measure: ScatterMeasure | undefined): MaidrLayer['axes'] => ({
+  const axesOf = (measure: ScatterMeasure | undefined): MaidrLayer['axes'] => withLogScale({
     ...layerAxes(props, { x: drawn.map(point => point.x), y: drawn.map(point => point.y) }),
     ...(measure?.label ? { z: { label: measure.label } } : {}),
-  });
+  }, { x: props.xAxis?.[0]?.scaleType === 'log', y: props.yAxis?.[0]?.scaleType === 'log' });
   const legend = nameEach ? all.map(seriesLabel) : undefined;
 
   if (grouped) {

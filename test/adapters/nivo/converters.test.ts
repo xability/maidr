@@ -814,3 +814,16 @@ describe('nivoToMaidr', () => {
     expect(toMaidrLayer(info, '#x rect').selectors).toBe('#x rect');
   });
 });
+
+describe('a nivo scatterplot on a log scale', () => {
+  it('declares the axis logarithmic', () => {
+    const layer = layerOf('scatterplot', {
+      xScale: { type: 'log', base: 10 },
+      yScale: { type: 'linear' },
+      data: [{ id: 'A', data: [{ x: 1, y: 2 }, { x: 1000, y: 3 }] }],
+    });
+
+    expect(layer.axes?.x?.scale).toBe('log');
+    expect(layer.axes?.y?.scale).toBeUndefined();
+  });
+});

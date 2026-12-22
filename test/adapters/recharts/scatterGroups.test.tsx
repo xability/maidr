@@ -373,3 +373,12 @@ describe('a recharts bubble chart', () => {
     expect(document.querySelectorAll(read.selectors as string)).toHaveLength(3);
   });
 });
+
+describe('a recharts scatter on a log scale', () => {
+  it('declares the axis the config says is logarithmic', () => {
+    const [layer] = layersOf({ scatterConfig: { xScale: 'log', yScale: 'linear' } });
+
+    expect(layer.axes?.x?.scale).toBe('log');
+    expect(layer.axes?.y?.scale).toBeUndefined();
+  });
+});

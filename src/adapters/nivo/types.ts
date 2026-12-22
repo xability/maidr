@@ -156,6 +156,8 @@ export interface NivoLayerInfo {
   xAxisFormat?: AxisFormat;
   /** How the up-the-page axis announces its values (a time scale's dates). */
   yAxisFormat?: AxisFormat;
+  /** Which of a scatter plot's axes is drawn on a `type: 'log'` scale. */
+  logAxes?: { x: boolean; y: boolean };
   /** Set when the magnitude runs across the page. */
   orientation?: Orientation;
   /** Names the layer when a chart splits into several of the same type. */

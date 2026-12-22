@@ -64,6 +64,7 @@ import {
 } from '@adapters/shared/percentileBandOption';
 import { ensureContainerId, nextId } from '@adapters/shared/selectorUtil';
 import { Orientation, TraceType } from '@type/grammar';
+import { withLogScale } from '../shared/logScale';
 import { toCategoryShares, toSegmentedShares } from '../shared/normalize';
 import { readTimesOfDay } from '../shared/timeOfDay';
 import {
@@ -1919,7 +1920,10 @@ function convertDot(
         id: token,
         type: TraceType.SCATTER,
         selectors: stampLayer(elements, context.containerId, token),
-        axes: typeof sizeLabel === 'string' && sizeLabel !== '' ? { ...axes, z: { label: sizeLabel } } : axes,
+        axes: withLogScale(
+          typeof sizeLabel === 'string' && sizeLabel !== '' ? { ...axes, z: { label: sizeLabel } } : axes,
+          { x: scales.x?.type === 'log', y: scales.y?.type === 'log' },
+        ),
         ...(groups ? { scatterGroups: groups } : {}),
         data: points,
       },
@@ -2118,7 +2122,7 @@ function convertSpike(facet: MarkFacet, context: ConversionContext): ConvertedMa
       id: token,
       type: TraceType.SCATTER,
       selectors: stampLayer(elements, context.containerId, token),
-      axes: axisConfig(context),
+      axes: withLogScale(axisConfig(context), { x: scales.x?.type === 'log', y: scales.y?.type === 'log' }),
       data: points,
     },
   };

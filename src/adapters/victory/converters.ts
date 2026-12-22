@@ -25,6 +25,7 @@ import type {
   VictoryPanelLayout,
   VictorySubplotInfo,
 } from './types';
+import { withLogScale } from '@adapters/shared/logScale';
 import {
   percentileBandPoints,
   readPercentileBandOptions,
@@ -482,6 +483,24 @@ interface ChartProps extends PolarAngles {
   children?: ReactNode;
   polar?: boolean;
   horizontal?: boolean;
+  scale?: unknown;
+}
+
+/**
+ * Which axes a `scale` prop draws logarithmically. Victory takes one scale
+ * for both axes or one for each, by name or as a d3 scale, and a d3 log scale
+ * is the one that has a `base`.
+ *
+ * @param scale - The prop, a chart's or a component's
+ * @returns The axes on a log scale, or undefined when there is no prop
+ */
+function logAxesOf(scale: unknown): { x: boolean; y: boolean } | undefined {
+  if (scale === undefined || scale === null)
+    return undefined;
+  const isLog = (one: unknown): boolean =>
+    one === 'log' || (typeof one === 'function' && 'base' in one);
+  const each = scale as { x?: unknown; y?: unknown };
+  return { x: isLog(each.x ?? scale), y: isLog(each.y ?? scale) };
 }
 
 /**
@@ -1032,6 +1051,8 @@ function extractWaterfallData(
  * `chartAngles` are the enclosing `<VictoryChart>`'s `startAngle` and
  * `endAngle`, which Victory draws a polar chart's data with whatever the data
  * component gives; a component outside a chart is drawn with its own.
+ * `chartLogAxes` are the axes the enclosing chart's `scale` draws
+ * logarithmically, which likewise wins over the component's.
  */
 function extractLayerFromElement(
   element: ReactElement,
@@ -1040,6 +1061,7 @@ function extractLayerFromElement(
   inheritedPolar: boolean | undefined,
   inheritedHorizontal: boolean | undefined,
   chartAngles?: PolarAngles,
+  chartLogAxes?: { x: boolean; y: boolean },
 ): VictoryLayerInfo | null {
   const name = getVictoryDisplayName(element.type);
   if (!name || !isDataComponent(name))
@@ -1097,6 +1119,7 @@ function extractLayerFromElement(
     xAxisLabel: axisLabels.x,
     yAxisLabel: axisLabels.y,
     dataCount: extracted.count,
+    ...(extracted.data.kind === 'scatter' ? { logAxes: chartLogAxes ?? logAxesOf(props.scale) } : {}),
     ...(typeof props.name === 'string' && props.name !== '' ? { componentName: props.name } : {}),
     ...(horizontal && isOrientedKind(extracted.data.kind)
       ? { orientation: Orientation.HORIZONTAL }
@@ -1593,6 +1616,7 @@ function collectDataLayers(
   chartPolar?: boolean,
   chartHorizontal?: boolean,
   chartAngles?: PolarAngles,
+  chartLogAxes?: { x: boolean; y: boolean },
 ): VictoryLayerInfo[] {
   const layers: VictoryLayerInfo[] = [];
 
@@ -1665,6 +1689,7 @@ function collectDataLayers(
         groupPolar,
         chartHorizontal,
         chartAngles,
+        chartLogAxes ?? logAxesOf(groupProps.scale),
       ));
       return;
     }
@@ -1677,6 +1702,7 @@ function collectDataLayers(
       chartPolar,
       chartHorizontal,
       chartAngles,
+      chartLogAxes,
     );
     if (layer)
       layers.push(layer);
@@ -1828,6 +1854,7 @@ export function extractVictoryLayers(children: ReactNode): VictoryLayerInfo[] {
           chartProps.polar,
           chartProps.horizontal,
           { startAngle: chartProps.startAngle, endAngle: chartProps.endAngle },
+          logAxesOf(chartProps.scale),
         ),
         invertedIndependent,
       ), chartProps.children));
@@ -1907,6 +1934,7 @@ export function extractVictorySubplots(children: ReactNode): VictorySubplotInfo[
           chartProps.polar,
           chartProps.horizontal,
           { startAngle: chartProps.startAngle, endAngle: chartProps.endAngle },
+          logAxesOf(chartProps.scale),
         ),
         invertedIndependent,
       ), chartProps.children),
@@ -2224,7 +2252,10 @@ function buildMaidrLayer(
         type: TraceType.SCATTER,
         // The field the bubbles are sized by is all a Victory chart says of
         // what their size measures.
-        axes: data.zLabel ? { ...axes, z: { label: data.zLabel } } : axes,
+        axes: withLogScale(
+          data.zLabel ? { ...axes, z: { label: data.zLabel } } : axes,
+          layer.logAxes ?? { x: false, y: false },
+        ),
         selectors: selector,
         ...(data.groups ? { scatterGroups: data.groups } : {}),
         data: data.points,

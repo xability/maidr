@@ -2012,6 +2012,14 @@ export interface AxisConfig {
   max?: number;
   /** Step size for scatter grid navigation, and the width of a rug's braille bins. */
   tickStep?: number;
+  /**
+   * How the axis is drawn. `'log'` is a logarithmic axis of any base, and cuts
+   * a scatter's grid evenly along it, each cell the same number of times wider
+   * than the last, rather than evenly in value; `tickStep` is then not read.
+   * The points stay the plain numbers, never their logarithms. Absent, the
+   * axis is linear.
+   */
+  scale?: 'linear' | 'log';
   /** Optional per-axis value formatting applied in text descriptions. */
   format?: AxisFormat;
 }

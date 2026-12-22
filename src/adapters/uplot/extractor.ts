@@ -39,6 +39,7 @@ import type {
 } from './types';
 import { Orientation, TraceType } from '../../type/grammar';
 import { legendText, MAX_SCATTER_VIEWS } from '../../util/scatterGroup';
+import { withLogScale } from '../shared/logScale';
 import { validateDeclaration } from '../shared/traceDeclaration';
 
 /**
@@ -369,7 +370,7 @@ function readAligned(u: UPlotInstance, options: MaidrUPlotOptions): BuiltLayers 
       type: kind === 'bar' ? TraceType.BAR : TraceType.SCATTER,
       ...layerName(series),
       ...(kind === 'bar' && horizontal ? { orientation: Orientation.HORIZONTAL, firstCategory } : {}),
-      axes: kind === 'bar' && horizontal ? { x: axes.y, y: axes.x } : axes,
+      axes: kind === 'scatter' ? withLogScale(axes, logScales(u, xScale, yScale)) : horizontal ? { x: axes.y, y: axes.x } : axes,
       data: points as BarPoint[] | ScatterPoint[],
     });
     sources.set(layerId, { kind, seriesIdxs: [i], sourceIdxs: [idxs], xScale, yScale });
@@ -451,7 +452,7 @@ function readFaceted(u: UPlotInstance, options: MaidrUPlotOptions): BuiltLayers 
       id: layerId,
       type: TraceType.SCATTER,
       ...layerName(series),
-      axes: layerAxes(u, toX.axis, yScale, series, options, xScale),
+      axes: withLogScale(layerAxes(u, toX.axis, yScale, series, options, xScale), logScales(u, xScale, yScale)),
       data: points,
     });
     sources.set(layerId, { kind: 'scatter', seriesIdxs: [i], sourceIdxs: [idxs], xScale, yScale });
@@ -539,7 +540,7 @@ function mergeScatterSeries(u: UPlotInstance, built: BuiltLayers, options: Maidr
     type: TraceType.SCATTER,
     // The axis names the scale, not any one series, unless the author
     // labelled the axis.
-    axes: layerAxes(u, clouds[0].axes?.x ?? {}, first.yScale, null, options),
+    axes: withLogScale(layerAxes(u, clouds[0].axes?.x ?? {}, first.yScale, null, options), logScales(u, first.xScale, first.yScale)),
     // uPlot's legend has no title, so the legend is named by MAIDR.
     scatterGroups: { levels },
     data: entries.map(entry => entry.point),
@@ -1025,6 +1026,11 @@ function layerAxes(
     ?? (series ? authoredLabel(series.label, false) : undefined)
     ?? 'Value';
   return { x: xAxis, y: { label: yLabel } };
+}
+
+/** Which of two scales uPlot draws logarithmically, its `distr: 3`. */
+function logScales(u: UPlotInstance, xScale: string, yScale: string): { x: boolean; y: boolean } {
+  return { x: u.scales[xScale]?.distr === 3, y: u.scales[yScale]?.distr === 3 };
 }
 
 /** The label of the first axis drawn against `scale`, when it has one. */

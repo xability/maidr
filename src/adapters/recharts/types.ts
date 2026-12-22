@@ -256,6 +256,13 @@ export interface ScatterSeriesConfig {
   groupKey?: string;
   /** What the groups are, as a legend's title would say: "Team", "Species". */
   groupLabel?: string;
+  /**
+   * `'log'` where the chart's `<XAxis scale="log">` is, so the grid the reader
+   * moves by is cut evenly along it.
+   */
+  xScale?: 'linear' | 'log';
+  /** `'log'` where the chart's `<YAxis scale="log">` is; see `xScale`. */
+  yScale?: 'linear' | 'log';
 }
 
 /**

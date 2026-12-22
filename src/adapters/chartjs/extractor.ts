@@ -62,6 +62,7 @@ import type { ChartJsChart, ChartJsDataset, ChartJsDataValue, ChartJsGeoValue, C
 import { Orientation, TraceType } from '../../type/grammar';
 import { legendText, MAX_SCATTER_VIEWS } from '../../util/scatterGroup';
 import { withHeatmapClusters } from '../shared/heatmapClusters';
+import { withLogScale } from '../shared/logScale';
 import { readTimesOfDay } from '../shared/timeOfDay';
 import { resolveFieldRef, validateDeclaration, warnUnresolvedRef } from '../shared/traceDeclaration';
 import { isJoinedSets } from '../shared/venn';
@@ -3129,7 +3130,7 @@ function extractScatterLayers(
       type: declaration?.type ?? TraceType.SCATTER,
       ...(declaration?.title !== undefined ? { title: declaration.title } : {}),
       ...(name !== undefined ? { name } : {}),
-      axes: {
+      axes: withLogScale({
         x: { label: getAxisLabel(chart, 'x', pluginOptions), ...(timeFormats.x ? { format: timeFormats.x } : {}) },
         y: { label: getAxisLabel(chart, 'y', pluginOptions), ...(timeFormats.y ? { format: timeFormats.y } : {}) },
         // Only when a radius was actually carried. This serves plain scatter
@@ -3138,7 +3139,10 @@ function extractScatterLayers(
         ...(points.some(point => point.z !== undefined) && {
           z: { label: pluginOptions?.axes?.z ?? DEFAULT_BUBBLE_SIZE_LABEL },
         }),
-      },
+      }, {
+        x: chart.options.scales?.x?.type === 'logarithmic',
+        y: chart.options.scales?.y?.type === 'logarithmic',
+      }),
       ...(thresholds !== undefined ? { thresholdOptions: thresholds } : {}),
       ...(series !== undefined ? { scatterGroups: series } : {}),
       data: points,

@@ -50,6 +50,7 @@ import type {
   ExcelTitleSnapshot,
 } from './types';
 import { Orientation, TraceType } from '../../type/grammar';
+import { withLogScale } from '../shared/logScale';
 import { drawsPrCurves } from '../shared/prCurveAxes';
 import { binValues, boxSummary, tidy } from './statistics';
 
@@ -576,6 +577,8 @@ interface Labels {
   readonly category: string | undefined;
   /** The value axis' label for a group, falling back to a lone series' name. */
   readonly value: (group: Group) => string | undefined;
+  /** Which of a group's two axes is logarithmic. */
+  readonly log: (group: Group) => { x: boolean; y: boolean };
   /** One label per category position. */
   readonly categories: readonly string[];
   /** How the chart plots a blank cell. */
@@ -858,7 +861,7 @@ function seriesAreCategories(series: readonly ExcelSeriesSnapshot[]): boolean {
  */
 function mergeClouds(
   clouds: readonly { readonly series: ExcelSeriesSnapshot; readonly data: ScatterPoint[] }[],
-  axes: NonNullable<MaidrLayer['axes']>,
+  axes: MaidrLayer['axes'],
 ): Built {
   return {
     layer: {
@@ -891,12 +894,12 @@ function buildScatter(group: Group, labels: Labels): Built[] {
     }))
     .filter(({ data }) => data.length > 0);
   if (seriesAreCategories(clouds.map(({ series }) => series))) {
-    return [mergeClouds(clouds, buildAxes(labels.category, labels.value(group)))];
+    return [mergeClouds(clouds, withLogScale(buildAxes(labels.category, labels.value(group)), labels.log(group)))];
   }
   return clouds.map(({ series, data }) => ({
     layer: {
       type: TraceType.SCATTER,
-      axes: buildAxes(labels.category, labels.value({ ...group, series: [series] })),
+      axes: withLogScale(buildAxes(labels.category, labels.value({ ...group, series: [series] })), labels.log(group)),
       data,
     },
     series: [series],
@@ -968,12 +971,12 @@ function buildBubbles(group: Group, labels: Labels): Built[] {
   const sizeLabel = (series: ExcelSeriesSnapshot): string => series.sizeHeader?.trim() || SIZE_LABEL;
   const drawn = clouds.map(({ series }) => series);
   if (seriesAreCategories(drawn) && new Set(drawn.map(sizeLabel)).size === 1) {
-    return [mergeClouds(clouds, buildAxes(labels.category, labels.value(group), sizeLabel(drawn[0])))];
+    return [mergeClouds(clouds, withLogScale(buildAxes(labels.category, labels.value(group), sizeLabel(drawn[0])), labels.log(group)))];
   }
   return clouds.map(({ series, data }) => ({
     layer: {
       type: TraceType.SCATTER,
-      axes: buildAxes(labels.category, labels.value({ ...group, series: [series] }), sizeLabel(series)),
+      axes: withLogScale(buildAxes(labels.category, labels.value({ ...group, series: [series] }), sizeLabel(series)), labels.log(group)),
       data,
     },
     series: [series],
@@ -1593,6 +1596,10 @@ export function convertExcelChartOutcome(
         const axis = group.secondary ? snapshot.axes?.secondaryValue : snapshot.axes?.value;
         return shownText(axis?.title) ?? (group.series.length === 1 ? group.series[0].name : undefined);
       },
+      log: group => ({
+        x: snapshot.axes?.category?.log === true,
+        y: (group.secondary ? snapshot.axes?.secondaryValue : snapshot.axes?.value)?.log === true,
+      }),
       blanks: snapshot.displayBlanksAs === 'Zero' ? 'zero' : 'gap',
     };
     subplots = [grouped.groups.flatMap(group => buildGroup(group, labels))];

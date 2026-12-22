@@ -61,6 +61,7 @@ import type {
   WaterfallPoint,
 } from '@type/grammar';
 import type { RechartsAdapterConfig, RechartsChartType, RechartsLayerConfig, RechartsRidgelineArea, RechartsSubplotConfig, RidgelineCurveConfig, ScatterSeriesConfig } from './types';
+import { withLogScale } from '@adapters/shared/logScale';
 import { toCategoryShares } from '@adapters/shared/normalize';
 import { clockFromCounterclockwiseOf3, pieGeometry } from '@adapters/shared/pieGeometry';
 import { cssEscape } from '@adapters/shared/selectorUtil';
@@ -2304,7 +2305,7 @@ function convertToScatterPoints(
  * @param scatterConfig - The chart's scatter config, if any
  * @param levels - The groups in legend order, when the caller knows it;
  *                 otherwise the order the rows first name them in
- * @returns `axes` with the z axis added, and `scatterGroups`, each when it applies
+ * @returns `axes` with the z axis added and a logarithmic one declared, and `scatterGroups`, each when it applies
  */
 function scatterExtras(
   points: ScatterPoint[],
@@ -2316,7 +2317,10 @@ function scatterExtras(
   const measured = zLabel !== undefined && points.some(point => point.z !== undefined);
   const named = levels ?? [...new Set(points.flatMap(point => (point.zGroup === undefined ? [] : [point.zGroup])))];
   return {
-    axes: measured ? { ...axes, z: { label: zLabel } } : axes,
+    axes: withLogScale(
+      measured ? { ...axes, z: { label: zLabel } } : axes,
+      { x: scatterConfig?.xScale === 'log', y: scatterConfig?.yScale === 'log' },
+    ),
     ...(named.length > 0
       ? {
           scatterGroups: {

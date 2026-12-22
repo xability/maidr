@@ -208,3 +208,14 @@ describe('an Observable Plot dot mark sized by an r channel', () => {
     expect(points.every(point => point.z === undefined && point.zGroup === undefined)).toBe(true);
   });
 });
+
+describe('an Observable Plot dot mark on a logarithmic scale', () => {
+  it('declares the axis logarithmic', () => {
+    const { layer } = layerOf('filledDotGroups', {
+      scale: (name, scale) => (name === 'x' ? { ...scale, type: 'log' } : scale),
+    });
+
+    expect(layer.axes?.x?.scale).toBe('log');
+    expect(layer.axes?.y?.scale).toBeUndefined();
+  });
+});

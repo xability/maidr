@@ -48,10 +48,12 @@ import type { AmDeclaredLayer } from './declaration';
 import type {
   AmChart,
   AmChartsBinderOptions,
+  AmEntity,
   AmRoot,
   AmXYSeries,
 } from './types';
 import { withHeatmapClusters } from '@adapters/shared/heatmapClusters';
+import { withLogScale } from '@adapters/shared/logScale';
 import { toSegmentedShares } from '@adapters/shared/normalize';
 import { clockFromClockwiseOf3, isAngle, pieGeometry } from '@adapters/shared/pieGeometry';
 import { readTimesOfDay } from '@adapters/shared/timeOfDay';
@@ -842,12 +844,20 @@ function buildDeclaredLayer(
         type: TraceType.SCATTER,
         name: declaration.name ?? cloudName(declared),
         ...cloudSelector(declared, containerEl),
-        axes: sizeLabel === undefined ? axes : { ...axes, z: { label: sizeLabel } },
+        axes: withLogScale(
+          sizeLabel === undefined ? axes : { ...axes, z: { label: sizeLabel } },
+          { x: isLogAxis(declared.series.get('xAxis')), y: isLogAxis(declared.series.get('yAxis')) },
+        ),
         ...(levels ? { scatterGroups: { levels } } : {}),
         data,
       };
     }
   }
+}
+
+/** Whether an am5 axis is a `ValueAxis` drawn with `logarithmic: true`. */
+function isLogAxis(axis: unknown): boolean {
+  return (axis as AmEntity | undefined)?.get?.('logarithmic') === true;
 }
 
 /** What a survival layer is called: every arm that has a name, in draw order. */

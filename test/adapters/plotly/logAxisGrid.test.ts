@@ -151,3 +151,11 @@ describe('a plotly linear-axis scatter is untouched', () => {
     expect(placed).toBe(4);
   });
 });
+
+describe('the scale a plotly scatter declares', () => {
+  it('is logarithmic on a log axis, and unsaid on a linear one', () => {
+    expect(layerFor(MEASURED.logWide, [1, 1e3, 1e6, 1e9]).axes?.x?.scale).toBe('log');
+    expect(layerFor(MEASURED.logNarrow, [1, 10, 100, 1000]).axes?.y?.scale).toBe('log');
+    expect(layerFor(MEASURED.linear, [1, 10, 100, 1000]).axes?.x?.scale).toBeUndefined();
+  });
+});

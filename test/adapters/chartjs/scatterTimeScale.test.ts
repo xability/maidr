@@ -110,3 +110,12 @@ describe('chart.js scatter charts on a time scale', () => {
     expect(layer.axes?.x?.format).toBeUndefined();
   });
 });
+
+describe('chart.js scatter charts on a logarithmic scale', () => {
+  it('declares the axis logarithmic', () => {
+    const layer = layerOf(scatterChart([{ x: 1, y: 3 }, { x: 1000, y: 5 }], { scales: { x: { type: 'logarithmic' } } }));
+
+    expect(layer.axes?.x?.scale).toBe('log');
+    expect(layer.axes?.y?.scale).toBeUndefined();
+  });
+});
