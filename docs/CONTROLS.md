@@ -548,7 +548,7 @@ direction of the arrow.
 | Open/Close Help (the list of shortcuts)   | Control + /                 | Command + /                 |
 | Open Command Palette                      | Control + Shift + P         | Command + Shift + P         |
 | Open Settings                             | Control + , (comma)         | Command + , (comma)         |
-| Open Chat (AI; needs an API key in Settings or a local Ollama server) | Shift + / (?) | Shift + / (?) |
+| Open Chat (AI; needs an API key in Settings, a local Ollama server, or your [ChatGPT plan](CHATGPT_PLAN.md)) | Shift + / (?) | Shift + / (?) |
 
 Escape closes the help menu, the command palette, the chat, the chart
 description, the Go To Extrema list and the object list. In the command

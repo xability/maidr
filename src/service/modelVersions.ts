@@ -41,6 +41,8 @@ export const MODEL_VERSIONS: Readonly<Record<Llm, ModelConfig>> = {
   // Suggestions only; the models installed on the local Ollama server
   // (/api/tags) replace these in the UI whenever the server is reachable.
   OLLAMA: toModelConfig(modelCatalog.OLLAMA),
+  // The same models, until the plan's own list is known.
+  CHATGPT: toModelConfig(modelCatalog.OPENAI),
 };
 
 /**

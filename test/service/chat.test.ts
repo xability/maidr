@@ -212,6 +212,72 @@ describe('ChatService provider requests', () => {
     expect(body.messages[1].images).toEqual(['QUJD']);
   });
 
+  describe('ChatGPT plan', () => {
+    const address = `http://127.0.0.1:14553/${'k'.repeat(32)}`;
+    const ask = (apiKey: string, history?: ChatTurn[]): ReturnType<ChatService['sendMessage']> =>
+      createService().sendMessage('CHATGPT', {
+        message: 'What is the trend?',
+        customInstruction: '',
+        expertise: 'basic',
+        apiKey,
+        version: 'gpt-6-luna',
+        history,
+      });
+
+    test('asks the command on this computer, plot image and history included', async () => {
+      mockJsonResponse({ text: 'Rising.' });
+      const response = await ask(`${address}/`, [{
+        timestamp: new Date().toISOString(),
+        positionText: 'point 0',
+        question: 'Earlier?',
+        answer: 'Yes.',
+      }]);
+      expect(response).toEqual({ success: true, data: 'Rising.' });
+
+      const { url, headers, body } = lastRequest();
+      expect(url).toBe(`${address}/chat`);
+      expect(headers).toEqual({ 'Content-Type': 'application/json' });
+      expect(body.model).toBe('gpt-6-luna');
+      expect(body.instructions).toBeTruthy();
+      expect(body.input.map((item: { role: string }) => item.role)).toEqual(['user', 'assistant', 'user']);
+      expect(body.input[1].content).toBe('Yes.');
+      expect(body.input[2].content.at(-1)).toEqual({
+        type: 'input_image',
+        image_url: 'data:image/jpeg;base64,QUJD',
+      });
+      expect(JSON.stringify(body.input[0])).not.toContain('input_image');
+    });
+
+    test.each([
+      'https://example.com:14553/kkkkkkkkkkkkkkkkkkkkkkkk',
+      'http://127.0.0.1.example.com:14553/kkkkkkkkkkkkkkkkkkkkkkkk',
+      'http://127.0.0.1@example.com:14553/kkkkkkkkkkkkkkkkkkkkkkkk',
+      'http://127.0.0.1:14553',
+      'sk-key',
+    ])('sends the chart nowhere for the address %s', async (apiKey) => {
+      const response = await ask(apiKey);
+      expect(response.success).toBe(false);
+      expect(response.error).toContain('npx maidr chatgpt');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    test('says what to do when the command reports a failure', async () => {
+      mockJsonResponse({ error: { code: 'usage_limit', message: 'raw' } });
+      expect((await ask(address)).error).toContain('chatgpt.com/settings/usage');
+      mockJsonResponse({ error: { code: 'other', message: 'raw' } });
+      expect((await ask(address)).error).toBe('raw');
+    });
+
+    test('tells a command that is not running from a wrong address', async () => {
+      const silenced = jest.spyOn(console, 'error').mockImplementation(() => {});
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      expect((await ask(address)).error).toContain('still running');
+      silenced.mockRestore();
+      fetchMock.mockResolvedValue({ ok: false, status: 403, statusText: '' } as Response);
+      expect((await ask(address)).error).toContain('not a ChatGPT connection address');
+    });
+  });
+
   test('Ollama: rejects MAIDR-proxy routing with a clear error', async () => {
     const response = await createService().sendMessage('OLLAMA', {
       message: 'Describe the chart.',

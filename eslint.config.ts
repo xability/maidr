@@ -206,6 +206,13 @@ const config: ReturnType<typeof antfu> = antfu({
   rules: {
     'jsonc/sort-array-values': 'off',
   },
+}, {
+  // Printing to the terminal is what a command does, as with `scripts/`.
+  files: ['bin/**/*.mjs'],
+  rules: {
+    'no-console': 'off',
+    'antfu/no-top-level-await': 'off',
+  },
 });
 
 export default config;

@@ -196,6 +196,37 @@ describe('LlmValidationService (Ollama)', () => {
     });
   });
 
+  describe('probeProvider (ChatGPT plan)', () => {
+    const address = `http://127.0.0.1:14553/${'k'.repeat(32)}`;
+    const answerWith = (body: object, ok = true): void => {
+      fetchMock.mockResolvedValue({ ok, json: async () => body } as Response);
+    };
+
+    test('offers the models the plan includes', async () => {
+      answerWith({ models: ['b', 'a'] });
+      expect(await LlmValidationService.probeProvider('CHATGPT', address))
+        .toEqual({ isValid: true, models: ['b', 'a'] });
+      expect(fetchMock.mock.calls[0][0]).toBe(`${address}/models`);
+    });
+
+    test('asks nothing of an address that is not on this computer', async () => {
+      const probe = await LlmValidationService.probeProvider('CHATGPT', address.replace('127.0.0.1', 'example.com'));
+      expect(probe.isValid).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    test('says what is wrong', async () => {
+      const errorOf = async (): Promise<string | undefined> =>
+        (await LlmValidationService.probeProvider('CHATGPT', address)).error;
+      answerWith({ error: { code: 'signed_out', message: 'raw' } });
+      expect(await errorOf()).toContain('sign-in has ended');
+      answerWith({}, false);
+      expect(await errorOf()).toContain('not a ChatGPT connection address');
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      expect(await errorOf()).toContain('still running');
+    });
+  });
+
   describe('probeOllamaServer', () => {
     test('answers reachability and installed models with a single request', async () => {
       mockTagsResponse(['llama3.2']);

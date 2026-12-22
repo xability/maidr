@@ -147,7 +147,11 @@
     }
   },
   "main": "dist/maidr.js",
+  "bin": {
+    "maidr": "bin/maidr.mjs"
+  },
   "files": [
+    "bin",
     "dist",
     "!dist/**/*.map",
     "!dist/dotpad"

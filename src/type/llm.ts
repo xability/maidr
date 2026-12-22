@@ -7,7 +7,8 @@ export type Llm
   = | 'OPENAI'
     | 'ANTHROPIC_CLAUDE'
     | 'GOOGLE_GEMINI'
-    | 'OLLAMA';
+    | 'OLLAMA'
+    | 'CHATGPT';
 
 /**
  * Default base URL of a locally running Ollama server.
@@ -37,7 +38,8 @@ export interface LlmRequest {
   expertise: 'basic' | 'intermediate' | 'advanced' | 'custom';
   /**
    * Provider credential. For cloud providers this is the API key; for Ollama
-   * it is the base URL of the local server (no key is required).
+   * it is the base URL of the local server (no key is required), and for the
+   * ChatGPT plan the address `npx maidr chatgpt` prints.
    */
   apiKey?: string;
   email?: string;
@@ -139,7 +141,7 @@ export interface Message {
  */
 export interface LlmModelSettings {
   name: string;
-  /** API key for cloud providers; server base URL for Ollama. */
+  /** API key for cloud providers; server address for Ollama and the ChatGPT plan. */
   apiKey: string;
   enabled: boolean;
   /** The model the user picked; blank for the provider's default. */

@@ -372,6 +372,14 @@ export const DEFAULT_SETTINGS: Settings = {
         name: 'Ollama',
         version: '',
       },
+      // The reader's ChatGPT plan, through `npx maidr chatgpt` on their own
+      // computer (bin/chatgpt.mjs); the apiKey field holds the address it prints.
+      CHATGPT: {
+        enabled: false,
+        apiKey: '',
+        name: 'ChatGPT plan',
+        version: '',
+      },
     },
   },
 };

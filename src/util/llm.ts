@@ -25,6 +25,18 @@ export function isValidOllamaBaseUrl(baseUrl?: string): boolean {
 }
 
 /**
+ * Reads the address `npx maidr chatgpt` prints. Only this computer's own
+ * addresses pass: the chart's data and the key in the address are sent there,
+ * so a mistyped or planted one must not reach another machine.
+ * @param address - What the reader pasted
+ * @returns The address without a trailing slash, or null when it is not one
+ */
+export function parseChatGptAddress(address?: string): string | null {
+  const trimmed = (address ?? '').trim().replace(/\/+$/, '');
+  return /^http:\/\/(?:127\.0\.0\.1|localhost):\d{1,5}\/[\w-]{20,}$/.test(trimmed) ? trimmed : null;
+}
+
+/**
  * Builds the selectable model options for a version dropdown: the live list
  * probed from the provider (or local Ollama server) when known, otherwise the
  * curated catalog suggestions, always keeping the saved model selectable even
@@ -62,6 +74,8 @@ export function getModelDisplayName(modelKey?: Llm | string): string {
       return 'Google Gemini';
     case 'OLLAMA':
       return 'Ollama';
+    case 'CHATGPT':
+      return 'ChatGPT plan';
     default:
       return t('llm.fallbackModelName');
   }
