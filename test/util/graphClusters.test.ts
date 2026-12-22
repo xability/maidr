@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { findClusters } from '@util/graphClusters';
+import { findClusters, isBeyondChance } from '@util/graphClusters';
 
 /**
  * An undirected adjacency list from edge pairs, listing each edge from both ends.
@@ -79,5 +79,36 @@ describe('findClusters', () => {
 
   test('should leave unlinked nodes alone', () => {
     expect(findClusters([[], []])).toEqual({ clusterOf: [0, 1], modularity: 0 });
+  });
+});
+
+describe('isBeyondChance', () => {
+  test('should turn down graphs linked at random', () => {
+    let state = 7;
+    const random = (): number => {
+      state = (state * 16807) % 2147483647;
+      return state / 2147483647;
+    };
+    let accepted = 0;
+    for (let graph = 0; graph < 100; graph++) {
+      const pairs = new Map<number, [number, number]>();
+      while (pairs.size < 60) {
+        const a = Math.floor(random() * 30);
+        const b = Math.floor(random() * 30);
+        if (a < b) {
+          pairs.set(a * 30 + b, [a, b]);
+        }
+      }
+      const adjacency = undirected(30, [...pairs.values()]);
+      accepted += isBeyondChance(adjacency, undefined, findClusters(adjacency).modularity) ? 1 : 0;
+    }
+
+    expect(accepted).toBeLessThanOrEqual(5);
+  });
+
+  test('should accept two squares joined by one link', () => {
+    const adjacency = undirected(8, TWO_SQUARES);
+
+    expect(isBeyondChance(adjacency, undefined, findClusters(adjacency).modularity)).toBe(true);
   });
 });

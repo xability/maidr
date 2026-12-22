@@ -14,7 +14,7 @@ import type { Centrality } from '@util/graphCentrality';
 import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
 import { defaultFormat } from '@util/format';
 import { centrality, withinCentralityBudget } from '@util/graphCentrality';
-import { findClusters } from '@util/graphClusters';
+import { findClusters, isBeyondChance } from '@util/graphClusters';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import {
@@ -75,9 +75,16 @@ function clusterRotorUnit(): RotorFilterUnit {
 const CLUSTERED_NODES = 8;
 
 /**
+ * The most links a group is looked at for clusters with. Finding them is paid
+ * for on a key press, and past this it would hold the chart up for a second or
+ * more.
+ */
+const CLUSTERED_LINKS = 10_000;
+
+/**
  * The least modularity that counts as clusters. The usual rule of thumb: under
- * it, the parts are about as linked to each other as within themselves, and
- * naming them would be inventing a finding.
+ * it, the parts are about as linked to each other as within themselves. It is
+ * not enough by itself -- see {@link isBeyondChance}.
  */
 const CLUSTERED_MODULARITY = 0.3;
 
@@ -319,8 +326,11 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
   /** The clusters, once something has asked for them. */
   private foundClusters: NetworkClusters | null = null;
 
-  /** The node the reader was on in each cluster they walked out of. */
-  private readonly leftInCluster = new Map<number, number>();
+  /**
+   * The nodes the reader has been on, latest last, so that a cluster is
+   * re-entered where they last were in it, whatever took them out of it.
+   */
+  private readonly visited = new Set<number>();
 
   /**
    * Where the reader was in each group when they last left it, by group, so
@@ -825,6 +835,29 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     return walk !== null && walk.at.row === this.row && walk.at.col === this.col ? walk : null;
   }
 
+  /** Notes where the reader now is, as every move ends by notifying. */
+  public override notifyStateUpdate(): void {
+    const node = this.isInitialEntry ? null : this.current;
+    if (node !== null) {
+      this.visited.delete(node.id);
+      this.visited.add(node.id);
+    }
+    super.notifyStateUpdate();
+  }
+
+  /**
+   * Where a move into a cluster lands: the node the reader was last on there,
+   * or its first node when they have not been.
+   *
+   * @param cluster - Its position among the clusters
+   * @returns The node, or undefined when there is no such cluster
+   */
+  private entryOf(cluster: number): number | undefined {
+    const { members, of } = this.clusters;
+    return [...this.visited].reverse().find(node => of.get(node) === cluster)
+      ?? members[cluster]?.[0];
+  }
+
   /** Ends any link walk, and forgets the way back along it. */
   private endLinkWalk(): void {
     this.linkWalk = null;
@@ -843,7 +876,8 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     if (this.foundClusters === null) {
       const members = this.components
         .filter(component => component.length > 1)
-        .flatMap(component => this.clustersWithin(component));
+        .flatMap(component => this.clustersWithin(component))
+        .sort((a, b) => b.length - a.length);
       this.foundClusters = {
         members,
         of: new Map(members.flatMap((nodes, cluster) =>
@@ -854,7 +888,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
   }
 
   /**
-   * Splits one group into its clusters, largest first.
+   * Splits one group into its clusters.
    *
    * @param component - The group's nodes, in walk order
    * @returns The clusters, each in walk order, or the group itself when it
@@ -865,28 +899,33 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       return [component];
     }
     const weights = component.flatMap(node => this.nodes[node].weights);
+    // Every link is listed from both of its ends.
+    if (weights.length / 2 > CLUSTERED_LINKS) {
+      return [component];
+    }
     // A negative link is not one that holds a cluster together, and there is
     // no agreed reading of a chart that mixes the two.
     if (weights.some(weight => weight !== null && weight < 0)) {
       return [component];
     }
     const place = new Map(component.map((node, at) => [node, at]));
+    const adjacency = component.map(node =>
+      this.nodes[node].links.map(other => place.get(other) ?? 0));
     // Weights count only where every link has one: a missing weight is
-    // unknown, and any number put in its place would be made up.
-    const { clusterOf, modularity } = findClusters(
-      component.map(node => this.nodes[node].links.map(other => place.get(other) ?? 0)),
-      weights.includes(null)
-        ? undefined
-        : component.map(node => this.nodes[node].weights.map(weight => weight ?? 0)),
-    );
-    if (modularity < CLUSTERED_MODULARITY) {
+    // unknown, and any number put in its place would be made up. Nor do they
+    // where a node's come to nothing, which would leave it a cluster of one.
+    const weighing = weights.includes(null) || component.some(node => this.nodes[node].strength === 0)
+      ? undefined
+      : component.map(node => this.nodes[node].weights.map(weight => weight ?? 0));
+    const { clusterOf, modularity } = findClusters(adjacency, weighing);
+    if (modularity < CLUSTERED_MODULARITY || !isBeyondChance(adjacency, weighing, modularity)) {
       return [component];
     }
     const found: number[][] = [];
     component.forEach((node, at) => {
       (found[clusterOf[at]] ??= []).push(node);
     });
-    return found.sort((a, b) => b.length - a.length);
+    return found;
   }
 
   /** Whether any group falls into clusters, and there is a level to walk. */
@@ -911,7 +950,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
   }
 
   /**
-   * What a cluster is called: its first node, which is its most connected.
+   * What a cluster is called: its first node, the hub the arrows reach first.
    *
    * @param cluster - Its position among the clusters
    * @returns The node's name
@@ -994,6 +1033,9 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    */
   public override setRotorFilterUnit(key: string | null): void {
     this.rotorUnit = key;
+    if (key !== LINK_ROTOR_KEY) {
+      this.endLinkWalk();
+    }
   }
 
   public override moveToRotorFilter(
@@ -1114,8 +1156,8 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    * Moves on the Clusters unit: left and right inside a cluster, up to the
    * next one and down to the previous, as the plain arrows change group.
    *
-   * A cluster is entered on its most connected node, and on the node the
-   * reader left it from after that.
+   * A cluster is entered on its hub, and after that on the node the reader
+   * was last on there.
    *
    * @param direction - The key's direction
    * @returns True when the cursor moved
@@ -1134,15 +1176,11 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     let target: number | undefined;
     if (node === null || cluster === undefined) {
       // On a node linked to nobody, past the last cluster.
-      target = direction === 'down' ? members[members.length - 1]?.[0] : undefined;
+      target = direction === 'down' ? this.entryOf(members.length - 1) : undefined;
     } else if (direction === 'left' || direction === 'right') {
       target = members[cluster][members[cluster].indexOf(node.id) + (direction === 'right' ? 1 : -1)];
     } else {
-      const next = cluster + (direction === 'up' ? 1 : -1);
-      target = this.leftInCluster.get(next) ?? members[next]?.[0];
-      if (target !== undefined) {
-        this.leftInCluster.set(cluster, node.id);
-      }
+      target = this.entryOf(cluster + (direction === 'up' ? 1 : -1));
     }
     if (target === undefined) {
       this.notifyRotorBounds();
@@ -1584,7 +1622,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    * What the description says about the clusters, on a chart that has them.
    *
    * The clumps a sighted reader sees before any one node, largest first and
-   * each named by its most connected node, and the nodes that hold them
+   * each named by its hub, and the nodes that hold them
    * together: the ones with links into the most other clusters.
    *
    * @returns The stats, in the order the dialog lists them

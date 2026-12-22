@@ -240,7 +240,8 @@ group to the next. On a large one, two rotor units save you that walk.
 to one another more than to the rest.
 
 - **Up and Down** go to the next and previous cluster, landing on its most
-  connected node, or on the node you left it from.
+  connected node -- by total link weight, where links have weights -- or on the
+  node you were last on there.
 - **Left and Right** stay inside the cluster. With Control they go to its last
   and first node.
 - Each move says which cluster you are in and which node it is named after,
@@ -263,7 +264,9 @@ then switch to Links at a node worth following.
 
 Clusters are worked out by maidr from the links, not declared by the chart, so
 take them as a guide. The unit is offered only where a group of eight or more
-nodes clearly falls into parts, and not where links have negative weights.
+nodes falls into parts more clearly than the same links dealt out at random
+would, and not where links have negative weights or
+number more than ten thousand.
 
 ### Exploring a scatter plot
 

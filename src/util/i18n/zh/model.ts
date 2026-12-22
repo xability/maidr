@@ -833,7 +833,7 @@ export const model = {
   'model.networkBridgesTo': '连接到的聚类中心',
   'model.terseBridgesTo': '连接到的聚类中心 {names}',
   'model.statClusters': '聚类',
-  'model.statClusterSizes': '聚类大小，按连接最多的节点',
+  'model.statClusterSizes': '聚类大小，按中心节点',
   'model.networkClusterSize': '{name} {size}',
   'model.statBridges': '连接其他聚类最多的节点',
   'model.objectFilterCluster': '以{name}为中心的聚类',

@@ -108,13 +108,29 @@ describe('walking a network cluster by cluster', () => {
     expect(press(network(), 'clusters', 'right', 'up', 'down')).toEqual(['A2', 'B1', 'A2']);
   });
 
+  test('and does so whatever took them out of it', () => {
+    const trace = network();
+    press(trace, 'clusters', 'right', 'right');
+    trace.moveToExtreme('UPWARD');
+
+    expect(press(trace, 'clusters', 'down', 'down')).toEqual(['B1', 'A3']);
+  });
+
+  test('leaving the Links unit ends its walk', () => {
+    const trace = network();
+    press(trace, 'links', 'right');
+    trace.setRotorFilterUnit('clusters');
+
+    expect(aside(trace, 'Link')).toBeUndefined();
+  });
+
   test('each move says which clump it is in and where it leads, not every name', () => {
     const trace = network();
     trace.setRotorFilterUnit('clusters');
 
     expect(textOf(trace).asides).toEqual([
       expect.objectContaining({ label: 'Cluster', value: '1 of 3 around A1, 5 nodes' }),
-      expect.objectContaining({ label: 'Links to clusters around', value: 'B1, C1' }),
+      expect.objectContaining({ label: 'Linked clusters', value: 'B1, C1' }),
     ]);
 
     // Off the unit, the announcement is the one it always was.
@@ -167,6 +183,30 @@ describe('clusters are offered only where there are some', () => {
     expect(units(star)).toEqual(['links']);
   });
 
+  test('not where only chance or a lack of links parts it', () => {
+    const names = Array.from({ length: 40 }, (_, at) => `n${at}`);
+    const link = (a: number, b: number): NetworkPoint => ({ source: names[a], target: names[b] });
+    const path = (n: number): NetworkPoint[] => names.slice(1, n).map((_, at) => link(at, at + 1));
+
+    for (const n of [8, 12, 20, 40]) {
+      expect(units(path(n))).toEqual(['links']);
+      expect(units([...path(n), link(n - 1, 0)])).toEqual(['links']);
+      // A binary tree: each node hangs from the one at half its number.
+      expect(units(names.slice(1, n).map((_, at) => link(at + 1, at >> 1)))).toEqual(['links']);
+    }
+  });
+
+  test('a node whose links weigh nothing is no clump of its own', () => {
+    const trace = network([
+      ...clique('A1', 'A2', 'A3', 'A4', 'A5').map(one => ({ ...one, weight: 1 })),
+      ...clique('B1', 'B2', 'B3', 'B4', 'B5').map(one => ({ ...one, weight: 1 })),
+      { source: 'A1', target: 'B1', weight: 1 },
+      { source: 'A1', target: 'Z', weight: 0 },
+    ]);
+
+    expect(trace.description.stats.find(one => one.label === 'Clusters')?.value).toBe(2);
+  });
+
   test('not on a chart short enough to walk', () => {
     expect(units([...clique('a', 'b', 'c'), ...clique('x', 'y', 'z'), { source: 'a', target: 'x' }]))
       .toEqual(['links']);
@@ -190,12 +230,19 @@ describe('clusters are offered only where there are some', () => {
 });
 
 describe('the overview names the clusters', () => {
+  test('largest first, whichever group each is in', () => {
+    const big = clique(...Array.from({ length: 7 }, (_, at) => `Z${at}`));
+    const sizes = network([...CLUMPS, ...big]).description.stats.find(one => one.label === 'Cluster sizes, by leading node')?.value;
+
+    expect(sizes).toBe('Z0 7, A1 5, B1 4, C1 3');
+  });
+
   test('in the description, with the nodes that join them', () => {
     const { stats } = network().description;
     const stat = (label: string): unknown => stats.find(one => one.label === label)?.value;
 
     expect(stat('Clusters')).toBe(3);
-    expect(stat('Cluster sizes, by most connected node')).toBe('A1 5, B1 4, C1 3');
+    expect(stat('Cluster sizes, by leading node')).toBe('A1 5, B1 4, C1 3');
     expect(stat('Links to most other clusters')).toBe('A1 2, B1 1, C1 1');
   });
 

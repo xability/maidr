@@ -837,7 +837,7 @@ export const model = {
   'model.networkBridgesTo': '이어지는 군집의 중심',
   'model.terseBridgesTo': '이어지는 군집의 중심 {names}',
   'model.statClusters': '군집 수',
-  'model.statClusterSizes': '군집 크기, 연결이 가장 많은 노드 기준',
+  'model.statClusterSizes': '군집 크기, 중심 노드 기준',
   'model.networkClusterSize': '{name} {size}',
   'model.statBridges': '다른 군집과 가장 많이 이어진 노드',
   'model.objectFilterCluster': '{name} 중심의 군집',

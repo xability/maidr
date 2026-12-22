@@ -19,6 +19,16 @@ const MAX_PASSES = 50;
 /** The least gain that counts as one, so rounding cannot move a node forever. */
 const MIN_GAIN = 1e-10;
 
+/** Shuffles a graph is compared with: this many, or fewer on a large one. */
+const MOST_SHUFFLES = 20;
+const FEWEST_SHUFFLES = 3;
+
+/** Links shuffled in all before the number of shuffles is cut. */
+const SHUFFLED_LINKS = 20_000;
+
+/** How many standard deviations above chance counts as clustered. */
+const ABOVE_CHANCE = 3;
+
 /** A partition of a graph's nodes. */
 export interface Clustering {
   /** Which cluster each node is in, numbered from 0 with none empty. */
@@ -77,6 +87,113 @@ export function findClusters(
     return sum + (own - leaving) / total - (own / total) ** 2;
   }, 0);
   return { clusterOf, modularity };
+}
+
+/**
+ * Whether a graph's clusters are more distinct than chance would make them.
+ *
+ * Modularity alone cannot say. A ring, a path, a tree and a graph linked at
+ * random all have cuts that score well, only because they have few links, and
+ * calling those clusters would tell the reader of a structure nobody can see.
+ * So the graph is shuffled -- every node keeps its number of links, and only
+ * whom they go to changes -- and has to beat what the shuffles score.
+ *
+ * The shuffles are seeded, so one graph always gives one answer.
+ *
+ * @param adjacency - As {@link findClusters} takes it
+ * @param weights - As {@link findClusters} takes it
+ * @param modularity - What {@link findClusters} scored the graph
+ * @returns True when the clusters are not what chance gives
+ */
+export function isBeyondChance(
+  adjacency: readonly (readonly number[])[],
+  weights: readonly (readonly number[])[] | undefined,
+  modularity: number,
+): boolean {
+  const links = adjacency.flatMap((neighbours, node) =>
+    neighbours.flatMap((other, at) =>
+      (other > node ? [{ a: node, b: other, weight: weights?.[node][at] ?? 1 }] : [])));
+  const random = seededRandom();
+  const shuffles = Math.max(
+    FEWEST_SHUFFLES,
+    Math.min(MOST_SHUFFLES, Math.floor(SHUFFLED_LINKS / links.length)),
+  );
+
+  const scores = Array.from({ length: shuffles }, () => {
+    const shuffled = shuffle(links, adjacency.length, random);
+    const nextTo = adjacency.map((): number[] => []);
+    const weighing = adjacency.map((): number[] => []);
+    for (const { a, b, weight } of shuffled) {
+      nextTo[a].push(b);
+      nextTo[b].push(a);
+      weighing[a].push(weight);
+      weighing[b].push(weight);
+    }
+    return findClusters(nextTo, weighing).modularity;
+  });
+  const mean = scores.reduce((sum, score) => sum + score, 0) / shuffles;
+  const spread = Math.sqrt(scores.reduce((sum, score) => sum + (score - mean) ** 2, 0) / shuffles);
+  return modularity > mean + ABOVE_CHANCE * spread + MIN_GAIN;
+}
+
+/** A link between two nodes. */
+interface Link {
+  readonly a: number;
+  readonly b: number;
+  readonly weight: number;
+}
+
+/**
+ * Swaps the ends of links at random, never doubling a link or making a loop,
+ * and deals the weights out again -- which is all that can change on a graph
+ * linked all to all.
+ *
+ * @param links - The links
+ * @param nodes - How many nodes there are
+ * @param random - Gives a number from 0 up to 1
+ * @returns The shuffled links
+ */
+function shuffle(links: readonly Link[], nodes: number, random: () => number): Link[] {
+  const ends = links.map(({ a, b }): [number, number] => [a, b]);
+  const keyOf = (a: number, b: number): number => Math.min(a, b) * nodes + Math.max(a, b);
+  const taken = new Set(ends.map(([a, b]) => keyOf(a, b)));
+  const pick = (count: number): number => Math.floor(random() * count);
+
+  for (let swap = 0; swap < links.length * 5; swap++) {
+    const one = pick(ends.length);
+    const two = pick(ends.length);
+    const [a, b] = ends[one];
+    const [c, d] = random() < 0.5 ? ends[two] : [ends[two][1], ends[two][0]];
+    if (a === d || c === b || taken.has(keyOf(a, d)) || taken.has(keyOf(c, b))) {
+      continue;
+    }
+    taken.delete(keyOf(a, b));
+    taken.delete(keyOf(c, d));
+    taken.add(keyOf(a, d));
+    taken.add(keyOf(c, b));
+    ends[one] = [a, d];
+    ends[two] = [c, b];
+  }
+
+  const weights = links.map(link => link.weight);
+  for (let at = weights.length - 1; at > 0; at--) {
+    const other = pick(at + 1);
+    [weights[at], weights[other]] = [weights[other], weights[at]];
+  }
+  return ends.map(([a, b], at) => ({ a, b, weight: weights[at] }));
+}
+
+/**
+ * A random number generator that always gives the same sequence.
+ *
+ * @returns A function giving numbers from 0 up to 1
+ */
+function seededRandom(): () => number {
+  let state = 1;
+  return () => {
+    state = (state * 48271) % 2147483647;
+    return state / 2147483647;
+  };
 }
 
 /**
