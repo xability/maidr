@@ -17,8 +17,8 @@ import type { CopyPlace } from '@util/copyPlacement';
  *
  * After the trace groups no trace's lookup reaches a copy, and the copy is
  * drawn where its mark is, as nothing between the two moves or clips it. A
- * mark under a group that does -- a gauge's arc, a word cloud's word -- keeps
- * its copies beside it.
+ * mark under a group that does keeps its copies beside it, except for
+ * scatter labels whose textpoint transform can travel with the copy.
  *
  * @param mark - An element MAIDR copies
  * @returns The end of the mark's layer, or null to leave the copies beside it
@@ -32,10 +32,18 @@ export function plotlyCopyPlace(mark: Element): CopyPlace | null {
   if (layer === null) {
     return null;
   }
+  let parentTransform: string | undefined;
   for (let group = mark.parentElement; group !== null && group !== layer; group = group.parentElement) {
-    if (group.hasAttribute('transform') || group.hasAttribute('clip-path')) {
+    if (group.hasAttribute('clip-path')) {
+      return null;
+    }
+    // Plotly reads the bound datum of every text child of a textpoint on
+    // resize. Leaving a contrast copy there makes a focused ranking throw.
+    if (group === mark.parentElement && mark.matches('text') && group.matches('g.textpoint')) {
+      parentTransform = group.getAttribute('transform') ?? undefined;
+    } else if (group.hasAttribute('transform')) {
       return null;
     }
   }
-  return { parent: layer, before: null };
+  return { parent: layer, before: null, parentTransform };
 }

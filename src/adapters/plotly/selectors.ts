@@ -255,7 +255,7 @@ export function lineSelectors(traces: readonly PlotlyTrace[]): string[] | undefi
  * @param marks  - The selector for the marks within the trace's group
  * @returns The scoped selector, or undefined when the trace cannot be named
  */
-function scatterTraceScope(
+export function scatterTraceScope(
   prefix: string,
   trace: PlotlyTrace | undefined,
   marks: string,

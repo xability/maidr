@@ -63,6 +63,10 @@ import type {
 import { Orientation, PieDirection, TraceType } from '../../type/grammar';
 import { readTimesOfDay } from '../shared/timeOfDay';
 import { readDeclarationSlot, resolveFieldRef, warnUnresolvedRef, warnWrongConstruct } from '../shared/traceDeclaration';
+import { bibliometricCurves, quadrantBubbles } from './bibliometricCurves';
+import { publicationCounts, readMapLayers } from './geo';
+import { isEmptyScatter, markerSegments } from './markerSegments';
+import { applyBubbleCounts, bibliometricMap, degreeNodeNames, densityLabels, factorTicks, scatterLabel, scatterPosition } from './scatterLabels';
 import {
   barGroupSelector,
   barPointSelector,
@@ -77,6 +81,8 @@ import {
   subplotCssPrefix,
 } from './selectors';
 import { boxPartSelector, splitBoxes } from './split';
+import { plainPlotlyText } from './text';
+import { extractThematicPanel } from './thematic';
 
 // Monotonic counter for generating unique IDs when the graph div has no id.
 let plotlyIdCounter = 0;
@@ -331,11 +337,11 @@ function extractGivenTitle(
 }
 
 function extractTitle(layout: PlotlyLayout): string | undefined {
-  return extractGivenTitle(layout.title, layout);
+  return plainPlotlyText(extractGivenTitle(layout.title, layout)) || undefined;
 }
 
 function extractAxisLabel(axis: PlotlyAxis | undefined, layout: PlotlyLayout): string | undefined {
-  return extractGivenTitle(axis?.title, layout);
+  return plainPlotlyText(extractGivenTitle(axis?.title, layout)) || undefined;
 }
 
 function getAxis(layout: PlotlyFullLayout, axisId: string): PlotlyAxis | undefined {
@@ -1024,10 +1030,32 @@ function buildSubplotLayers(
   layout: PlotlyFullLayout,
   gd: PlotlyGraphDiv,
 ): MaidrLayer[] {
-  const xLabel = resolveAxisLabel(layout, group.xAxisId);
-  const yLabel = resolveAxisLabel(layout, group.yAxisId);
+  const thematic = extractThematicPanel(group.traces, group.traceIndices, gd);
+  if (thematic !== null)
+    return thematic;
 
-  const layers: MaidrLayer[] = [];
+  const yLabel = resolveAxisLabel(layout, group.yAxisId);
+  const horizontal = resolveAxisLabel(layout, group.xAxisId);
+  const curves = bibliometricCurves(group.traces, horizontal, yLabel);
+  const xLabel = curves && horizontal === 'Source log(Rank)' ? 'Rank, source and zone' : horizontal;
+
+  const { layers, consumed } = readMapLayers(group, (trace, id, selectors) => {
+    const measure = markerMeasureOf([trace]);
+    // A Cartesian panel elsewhere in the figure may have categorical or
+    // date axes. Its ticks say nothing about a longitude or latitude.
+    const data = readScatterPoints(trace, measure);
+    if (!data.length)
+      return null;
+    const label = measure && markerMeasureLabel(trace, measure, layout);
+    return {
+      id,
+      type: TraceType.SCATTER,
+      name: traceName(trace, layout),
+      selectors,
+      axes: { x: { label: 'Longitude' }, y: { label: 'Latitude' }, ...(label && { z: { label } }) },
+      data,
+    };
+  });
 
   // Group traces that need multi-trace handling.
   const lineTraces: TraceEntry[] = [];
@@ -1053,7 +1081,15 @@ function buildSubplotLayers(
   const otherTraces: TraceEntry[] = [];
 
   for (let i = 0; i < group.traces.length; i++) {
-    const trace = group.traces[i];
+    if (consumed.has(i))
+      continue;
+    const trace = curves ? curves[i] : group.traces[i];
+    if (!trace)
+      continue;
+    // ggplotly emits one invisible (null, null) trace for a logo. Counting
+    // it as a second line creates a series with no points to navigate.
+    if (trace.showlegend === false && trace.x?.length === 1 && trace.y?.length === 1 && isEmptyScatter(trace))
+      continue;
     // Resolved once per trace: mapping an unsupported type warns, and doing it
     // again below would log the same line twice.
     const entry: TraceEntry = {
@@ -1104,6 +1140,20 @@ function buildSubplotLayers(
   // line however many layers the panel ends up with.
   const declarations = group.traces.map((trace, i) =>
     readTraceDeclaration(trace, group.traceIndices[i]));
+
+  if (lineTraces.length === 1 && declarations.every(declaration => declaration === null)) {
+    const joined = markerSegments(group.traces, group.traceIndices, getAxis(layout, group.yAxisId), {
+      ...(xLabel ? { x: { label: xLabel } } : {}),
+      ...(yLabel ? { y: { label: yLabel } } : {}),
+    }, gd);
+    if (joined?.type === TraceType.LOLLIPOP)
+      return [joined];
+    if (joined) {
+      // Keep the bubbles as a separate layer for their frequency readings.
+      layers.push(joined);
+      lineTraces.length = 0;
+    }
+  }
 
   // A declared precision-recall figure takes its curves out of the line and
   // step buckets before either is built: a declaration beats every heuristic.
@@ -1281,9 +1331,15 @@ function buildSubplotLayers(
     const layer = extractLayer(trace, maidrType, cd, globalIdx, xLabel, yLabel, gd);
     if (layer)
       layers.push(layer);
+    if (layer?.type === TraceType.HEATMAP && group.traces.length === 1) {
+      const labels = densityLabels(trace, layer.id, layout.annotations, getAxis(layout, group.xAxisId), getAxis(layout, group.yAxisId));
+      if (labels)
+        layers.push(labels);
+    }
   }
 
-  return inTraceOrder(layers);
+  const bubbles = quadrantBubbles(group.traces, layers);
+  return bubbles ? [bubbles] : inTraceOrder(layers);
 }
 
 /**
@@ -1516,7 +1572,9 @@ function applyFacetTitles(grid: PositionedPanel[][], layout: PlotlyFullLayout): 
   applyPaperRefTitles(grid, annotations, addLabel);
 
   for (const [panel, texts] of labels) {
-    panel.subplot.layers[0].title = texts.join(', ');
+    // An explicit title belongs to this panel. A heading inferred from
+    // the column above may belong to a different document section.
+    panel.subplot.layers[0].title ??= texts.join(', ');
   }
 }
 
@@ -1996,19 +2054,27 @@ function markerMeasureLabel(
  *
  * @param trace - The trace
  * @param measure - The marker attribute each point's `z` is read from, if any
- * @param group - The legend name each point is listed under, if any
+ * @param options - Resolved Cartesian axes and the legend group, when present
+ * @param options.layout - Plotly layout containing the category order of each axis
+ * @param options.group - Legend name shared by the points in this trace
  * @returns The points, none when the trace has no positions
  */
 function readScatterPoints(
   trace: PlotlyTrace,
   measure: MarkerMeasure | undefined,
-  group?: string,
+  { layout, group }: { layout?: PlotlyFullLayout; group?: string } = {},
 ): ScatterPoint[] {
   const x = trace.x;
   const y = trace.y;
   if (!x || !y)
     return [];
 
+  const readX = scatterPosition(getAxis(layout ?? {}, trace.xaxis ?? 'x'));
+  const readY = scatterPosition(getAxis(layout ?? {}, trace.yaxis ?? 'y'));
+  // Biblioshiny keeps map labels in tooltips even when markers overlap.
+  // Do not read arbitrary hover text as the name of a numeric point.
+  const named = trace.type === 'scattergeo' || trace.mode?.includes('text')
+    || (layout && bibliometricMap(resolveAxisLabel(layout, trace.xaxis ?? 'x'), resolveAxisLabel(layout, trace.yaxis ?? 'y')));
   const measured = measure === undefined ? undefined : markerNumbers(trace.marker?.[measure]);
   const len = Math.min(x.length, y.length);
   const data: ScatterPoint[] = [];
@@ -2017,11 +2083,18 @@ function readScatterPoints(
     // the NaN filter as a fabricated (0, 0) point.
     if (x[i] == null || y[i] == null)
       continue;
-    const xVal = Number(x[i]);
-    const yVal = Number(y[i]);
-    if (Number.isNaN(xVal) || Number.isNaN(yVal))
+    const col = readX(x[i]);
+    const row = readY(y[i]);
+    if (!Number.isFinite(col.value) || !Number.isFinite(row.value))
       continue;
-    const point: ScatterPoint = { x: xVal, y: yVal };
+    const point: ScatterPoint = { x: col.value, y: row.value };
+    if (col.label)
+      point.xLabel = col.label;
+    if (row.label)
+      point.yLabel = row.label;
+    const label = named || col.label || row.label ? scatterLabel(trace, i) : '';
+    if (label && label !== col.label && label !== row.label)
+      point.label = label;
     // A marker with no measurement keeps no `z`, for the same reason: read as
     // 0 it would be heard at one end of the range.
     const z = measured?.[i];
@@ -2088,16 +2161,20 @@ function extractScatterLayer(
   gd: PlotlyGraphDiv,
 ): MaidrLayer | null {
   const measure = markerMeasureOf([trace]);
-  const data = readScatterPoints(trace, measure);
+  const data = readScatterPoints(trace, measure, { layout: gd._fullLayout });
   if (data.length === 0)
     return null;
 
+  const count = measure === 'size' || (measure === undefined && typeof trace.marker?.size === 'number')
+    ? applyBubbleCounts(data, axes)
+    : undefined;
+  const labels = scatterAxes(trace, axes, measure, data, gd);
   return {
     id,
     type: TraceType.SCATTER,
     name,
     selectors,
-    axes: scatterAxes(trace, axes, measure, data, gd),
+    axes: count ? { ...labels, z: { label: count } } : labels,
     data,
   };
 }
@@ -2164,7 +2241,7 @@ function extractGroupedScatterLayer(
   const data: ScatterPoint[] = [];
   const selectors: string[] = [];
   for (const i of order) {
-    const points = readScatterPoints(scatters[i].trace, measure, names[i]);
+    const points = readScatterPoints(scatters[i].trace, measure, { layout, group: names[i] });
     // A trace with no point draws no marker, but would still be a legend
     // entry no view could be made for.
     if (points.length === 0)
@@ -2249,12 +2326,13 @@ function barPoint(
   x: string | number,
   y: string | number,
   isHorizontal: boolean,
+  ticks?: ReadonlyMap<number, string>,
 ): BarPoint {
   const size = cd?.s;
   const drawn = typeof size === 'number' && Number.isFinite(size) ? size : undefined;
   return isHorizontal
-    ? { x: drawn ?? x, y }
-    : { x, y: drawn ?? y };
+    ? { x: drawn ?? x, y: ticks?.get(Number(y)) ?? y }
+    : { x: ticks?.get(Number(x)) ?? x, y: drawn ?? y };
 }
 
 /**
@@ -2424,9 +2502,10 @@ function extractBarLayer(
   const isHorizontal = horizontal ?? trace.orientation === 'h';
   const len = Math.min(x.length, y.length);
   const data: BarPoint[] = [];
+  const ticks = factorTicks(getAxis(layout ?? {}, isHorizontal ? trace.yaxis ?? 'y' : trace.xaxis ?? 'x'));
 
   for (let i = 0; i < len; i++) {
-    data.push(barPoint(calcdata[i], x[i], y[i], isHorizontal));
+    data.push(barPoint(calcdata[i], x[i], y[i], isHorizontal, ticks));
   }
 
   if (data.length === 0)
@@ -2458,15 +2537,39 @@ function extractBarLayer(
     }
   }
 
+  const section = type === TraceType.BAR && isHorizontal ? termSection(trace) : undefined;
   return {
     id,
     type,
     name,
     selectors: orderedSelectors,
-    axes,
+    ...(section ? { title: section } : {}),
+    axes: section ? { x: { label: 'TF-IDF' }, y: { label: 'Term' }, ...axes } : axes,
     ...(isHorizontal ? { orientation: Orientation.HORIZONTAL } : {}),
     data: orderedData,
   };
+}
+
+/**
+ * Biblioshiny 5.6 lays out TF-IDF panels in two columns. It places the
+ * headings between rows, but also names each bar trace after its section.
+ * Match every tooltip against the term and the score rounded for display.
+ */
+function termSection(trace: PlotlyTrace): string | undefined {
+  const { name, x, y, text } = trace;
+  if (trace.type !== 'bar' || trace.showlegend !== false || !name || !Array.isArray(text)
+    || text.length !== x?.length || text.length !== y?.length) {
+    return undefined;
+  }
+  for (const [i, label] of text.entries()) {
+    const match = /^Term: (.+) TF-IDF: (\S+) Count: \d+ Type: (?:unigram|bigram)$/.exec(plainPlotlyText(label));
+    const score = x[i];
+    if (!match || match[1] !== plainPlotlyText(y[i]) || typeof score !== 'number'
+      || !(Math.abs(Number(match[2]) - score) <= 0.00005 + Number.EPSILON)) {
+      return undefined;
+    }
+  }
+  return plainPlotlyText(name);
 }
 
 /** The two dimensions a funnel has, for a chart that names neither. */
@@ -3006,6 +3109,9 @@ function extractMultiLineLayer(
     // in the legend. A lone line plotly draws no legend for is named nowhere
     // on the chart, so its points carry no name.
     const named = lineTraces.length > 1 || listedInLegend(trace, gd._fullLayout);
+    const nodes = lineTraces.length === 1 && !variant ? degreeNodeNames(trace, xLabel, yLabel) : undefined;
+    const xTicks = factorTicks(getAxis(gd._fullLayout ?? {}, trace.xaxis ?? 'x'));
+    const yTicks = factorTicks(getAxis(gd._fullLayout ?? {}, trace.yaxis ?? 'y'));
 
     for (let i = 0; i < len; i++) {
       // Plotly uses `null` for line gaps (`y: [1, null, 3]`). Skip them (rather
@@ -3014,9 +3120,11 @@ function extractMultiLineLayer(
       // Skipping keeps indices aligned with the DOM, which omits null points.
       if (y[i] == null || !Number.isFinite(Number(y[i])))
         continue;
+      const label = yTicks?.get(Number(y[i]));
       series.push({
-        x: x[i] as number | string,
+        x: nodes?.[i] ?? xTicks?.get(Number(x[i])) ?? x[i],
         y: Number(y[i]),
+        ...(label ? { label } : {}),
         ...(named ? { z: seriesName } : {}),
       });
     }
@@ -4238,12 +4346,12 @@ function extractHeatmapLayer(
   };
 
   // Set the z axis label for z-values from the colorbar title, or default.
-  // A cell of a 2D histogram holds however many samples fell in it, and
-  // `histfunc` is what plotly calls that; its default is counting.
-  const binnedDefault = trace.type === 'histogram2d'
-    && (trace.histfunc === undefined || trace.histfunc === 'count')
-    ? 'Count'
-    : 'Value';
+  // In density mode Plotly has already divided the count by the bin area.
+  let binnedDefault = 'Value';
+  if (binned && trace.histnorm === 'density')
+    binnedDefault = 'Density';
+  else if (binned && !trace.histnorm && (!trace.histfunc || trace.histfunc === 'count'))
+    binnedDefault = 'Count';
   const fillLabel = extractColorbarTitle(trace, gd._fullLayout ?? gd.layout) ?? binnedDefault;
   const heatmapAxes: MaidrLayer['axes'] = { ...axes, z: { label: fillLabel } };
 
@@ -4958,18 +5066,19 @@ function extractChoroplethLayer(
     ...(region.ct ? { lon: Number(region.ct[0]), lat: Number(region.ct[1]) } : {}),
   }));
 
-  const valueLabel = extractColorbarTitle(trace, gd._fullLayout ?? gd.layout);
+  const counts = publicationCounts(data);
+  const valueLabel = counts ? 'Publications' : extractColorbarTitle(trace, gd._fullLayout ?? gd.layout);
 
   return {
     id,
     type: TraceType.CHOROPLETH,
-    name,
+    name: name ?? (counts ? 'Publications by country' : undefined),
     selectors: choroplethRegionSelectors(gd, traceIndex, regions.map(region => region.index)),
     axes: {
-      x: { label: CHOROPLETH_REGION_AXIS },
+      x: { label: counts ? 'Country' : CHOROPLETH_REGION_AXIS },
       y: { label: valueLabel ?? CHOROPLETH_VALUE_AXIS },
     },
-    data,
+    data: counts ?? data,
   };
 }
 
@@ -6192,12 +6301,8 @@ function extractSegmentedBarLayer(
 
   // Check orientation from first trace (all traces in a group share orientation).
   const isHorizontal = barTraces[0]?.trace.orientation === 'h';
-  const categoryAxis = mosaic
-    ? getAxis(
-        gd._fullLayout ?? {},
-        isHorizontal ? group.yAxisId : group.xAxisId,
-      )
-    : undefined;
+  const categoryAxis = getAxis(gd._fullLayout ?? {}, isHorizontal ? group.yAxisId : group.xAxisId);
+  const ticks = mosaic ? undefined : factorTicks(categoryAxis);
 
   // Which traces actually contributed a series, in that order. A trace with
   // no `x` or no `y` is skipped below, so the panel's list and the layer's
@@ -6229,7 +6334,7 @@ function extractSegmentedBarLayer(
       : undefined;
 
     for (let i = 0; i < len; i++) {
-      const point: SegmentedPoint = { ...barPoint(cd[i], x[i], y[i], isHorizontal), z };
+      const point: SegmentedPoint = { ...barPoint(cd[i], x[i], y[i], isHorizontal, ticks), z };
       const column = columns?.[i];
       if (column) {
         series.push({

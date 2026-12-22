@@ -66,7 +66,7 @@ export interface PlotlyTrace {
    * and `spline` interpolate, while `hv`, `vh`, `hvh` and `vhv` draw a
    * piecewise-constant staircase.
    */
-  line?: { shape?: string };
+  line?: { shape?: string; dash?: string };
   /**
    * What the trace fills towards: `tozeroy`, `tonexty`, `toself`, … Plotly
    * resolves an unfilled trace to the string `'none'` rather than dropping
@@ -119,6 +119,8 @@ export interface PlotlyTrace {
   text?: (number | string)[] | string;
   /** Hover-only text. Plotly.py's `hover_name` resolves to this. */
   hovertext?: (number | string)[] | string;
+  /** A trace can be excluded from hover and clicks with `skip`. */
+  hoverinfo?: string | string[];
   /**
    * Glyph styling for the text marks. An ARRAY of sizes is what makes a text
    * scatter a word cloud: the size is per term rather than per trace.
@@ -172,6 +174,9 @@ export interface PlotlyTrace {
   high?: number[];
   low?: number[];
   close?: number[];
+  // Smoothed density grids (heatmap and histogram2d).
+  zsmooth?: 'fast' | 'best' | false;
+  showscale?: boolean;
   // Histogram-specific
   xbins?: { start?: number; end?: number; size?: number };
   /**
@@ -186,6 +191,8 @@ export interface PlotlyTrace {
    * trace says otherwise.
    */
   histfunc?: 'count' | 'sum' | 'avg' | 'min' | 'max';
+  /** How Plotly normalizes each bin after applying histfunc. */
+  histnorm?: '' | 'percent' | 'probability' | 'density' | 'probability density';
   // Pie-specific, and shared with the hierarchy traces below, which name and
   // size their sectors through the same two arrays.
   /** Slice labels, in the order the trace was authored. */
@@ -207,13 +214,20 @@ export interface PlotlyTrace {
   level?: number | string;
   // Sankey-specific
   /** The nodes the flows run between. */
-  node?: { label?: (number | string)[]; groups?: number[][] };
+  node?: { label?: (number | string)[]; groups?: number[][]; x?: number[] };
   /**
    * The flows themselves, held as three parallel arrays. `source` and
    * `target` are INDICES into {@link node}'s labels rather than the names a
    * MAIDR flow carries.
    */
-  link?: { source?: number[]; target?: number[]; value?: number[] };
+  link?: {
+    source?: number[];
+    target?: number[];
+    value?: number[];
+    color?: string | string[];
+    customdata?: unknown[];
+    hovertemplate?: string | string[];
+  };
   // Indicator-specific (gauge and bullet charts)
   /** The measure a gauge draws. */
   value?: number;
@@ -233,7 +247,10 @@ export interface PlotlyTrace {
   r?: (number | string)[];
   /** Angular coordinates — which spoke each value sits on. */
   theta?: (number | string)[];
-  // Choropleth-specific
+  // Geographic traces
+  /** A scattergeo point or route vertex, in degrees. */
+  lon?: (number | null)[];
+  lat?: (number | null)[];
   /**
    * Which geo subplot the trace is drawn on (`geo`, `geo2`, …). A choropleth
    * carries this instead of an `xaxis`/`yaxis` pair.
@@ -371,6 +388,8 @@ export interface PlotlySankeyNode {
  * numbers. Both are admitted here because both are reachable.
  */
 export interface PlotlySankeyLink {
+  /** Index of the ribbon in the authored link arrays, before filtering. */
+  pointNumber?: number;
   source?: number | PlotlySankeyNode;
   target?: number | PlotlySankeyNode;
   value?: number;
@@ -446,6 +465,7 @@ export interface PlotlyLayout {
  * such as `'x2 domain'`. Both shapes are recognised by the extractor.
  */
 export interface PlotlyAnnotation {
+  visible?: boolean;
   text?: string;
   xref?: string;
   yref?: string;
@@ -493,6 +513,7 @@ export interface PlotlyDfltTitle {
 }
 
 export interface PlotlyAxis {
+  showticklabels?: boolean;
   title?: { text?: string } | string;
   range?: [number, number];
   dtick?: number | string;
@@ -595,7 +616,9 @@ export interface PlotlyCalcData {
   // Sankey: plotly stashes the whole graph on the first entry
   /** The flows plotly kept, in the order it drew the ribbons. */
   _links?: PlotlySankeyLink[];
-  // Choropleth
+  // Geographic traces
+  /** Plotly also resolves a scattergeo location code to this coordinate. */
+  lonlat?: [number | null, number | null];
   /** The region this entry shades, as the trace addressed it. */
   loc?: number | string | null;
   /**
