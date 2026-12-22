@@ -366,6 +366,10 @@ describe('Network density overlays', () => {
     const ordinary = layers([{ ...binned, histnorm: '' }], hidden, hidden, [term], grid);
     expect(ordinary).toHaveLength(1);
     expect(ordinary[0].axes?.z?.label).toBe('Count');
+    for (const histnorm of ['percent', 'probability'] as const) {
+      const [normalized] = layers([{ ...binned, histnorm }], hidden, hidden, [term], grid);
+      expect(normalized.axes?.z?.label).toBe('Value');
+    }
   });
 });
 
@@ -476,5 +480,46 @@ describe('Biblioshiny guide lines and fitted values', () => {
     expect(result[0].data).toHaveProperty('0.1.x', '2, K, Zone 2, 6 articles');
     expect(result[0].data).toHaveProperty('1.0.z', 'Observed');
     expect(run({ ...observed, y: [11, 16] }).length).toBeGreaterThan(1);
+  });
+});
+
+describe('Section term weights', () => {
+  it('uses each section name in an incomplete two-column grid', () => {
+    const gd = new JSDOM('<div></div>').window.document.querySelector('div') as PlotlyGraphDiv;
+    const sections = ['Introduction', 'Methods', 'Discussion'];
+    gd._fullData = sections.map((name, i) => ({
+      type: 'bar',
+      orientation: 'h',
+      showlegend: false,
+      name,
+      xaxis: i ? `x${i + 1}` : 'x',
+      yaxis: i ? `y${i + 1}` : 'y',
+      x: [0.37003],
+      y: ['research'],
+      text: ['<b>Term:</b> research<br><b>TF-IDF:</b> 0.37<br><b>Count:</b> 4<br><b>Type:</b> unigram'],
+    }));
+    gd._fullLayout = {
+      xaxis: { domain: [0, 0.44] },
+      xaxis2: { domain: [0.56, 1] },
+      xaxis3: { domain: [0, 0.44] },
+      yaxis: { domain: [0.56, 1] },
+      yaxis2: { domain: [0.56, 1] },
+      yaxis3: { domain: [0, 0.44] },
+      annotations: sections.map((name, i) => ({
+        text: `<b>${name}</b>`,
+        xref: 'paper',
+        yref: 'paper',
+        showarrow: false,
+        x: i === 1 ? 0.75 : 0.25,
+        y: i === 2 ? 0.505 : 1.005,
+      })),
+    };
+    const bars = extractPlotlyData(gd)!.subplots.flat().map(s => s.layers[0]);
+    expect(bars.map(bar => bar.title)).toEqual(sections);
+    expect(bars[2].axes).toMatchObject({ x: { label: 'TF-IDF' }, y: { label: 'Term' } });
+    expect(bars[2].data).toMatchObject([{ x: 0.37003, y: 'research' }]);
+    const [other] = layers([{ ...gd._fullData[0], x: [2] }], {}, {});
+    expect(other.axes?.x?.label).toBeUndefined();
+    expect(other.title).toBeUndefined();
   });
 });

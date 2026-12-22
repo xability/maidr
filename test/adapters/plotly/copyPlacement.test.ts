@@ -162,6 +162,14 @@ describe('copies of the marks of a focused plotly chart', () => {
     }
   });
 
+  it('keeps a clipped textpoint label under the same clip path', () => {
+    const svg = plotlyChart('<g class="scatterlayer mlayer"><g class="trace scatter"><g class="text">'
+      + '<g class="textpoint" clip-path="url(#limit)" transform="translate(0,3)"><text id="word">word</text></g></g></g></g>', 'text');
+    const [copy] = Svg.selectAllElements('#word');
+    expect(copy.parentElement).toBe(svg.querySelector('g.textpoint'));
+    expect(copy.getAttribute('transform')).toBeNull();
+  });
+
   it('keeps marks under other transformed groups beside the originals', () => {
     const svg = plotlyChart('<g class="scatterlayer mlayer"><g class="trace scatter"><g class="text">'
       + '<g transform="translate(40,40)"><text id="word">word</text></g></g></g></g>', 'text');

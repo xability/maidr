@@ -1043,7 +1043,7 @@ function buildSubplotLayers(
     const measure = markerMeasureOf([trace]);
     // A Cartesian panel elsewhere in the figure may have categorical or
     // date axes. Its ticks say nothing about a longitude or latitude.
-    const data = readScatterPoints(trace, measure, undefined);
+    const data = readScatterPoints(trace, measure);
     if (!data.length)
       return null;
     const label = measure && markerMeasureLabel(trace, measure, layout);
@@ -1572,7 +1572,9 @@ function applyFacetTitles(grid: PositionedPanel[][], layout: PlotlyFullLayout): 
   applyPaperRefTitles(grid, annotations, addLabel);
 
   for (const [panel, texts] of labels) {
-    panel.subplot.layers[0].title = texts.join(', ');
+    // An explicit title belongs to this panel. A heading inferred from
+    // the column above may belong to a different document section.
+    panel.subplot.layers[0].title ??= texts.join(', ');
   }
 }
 
@@ -2052,15 +2054,15 @@ function markerMeasureLabel(
  *
  * @param trace - The trace
  * @param measure - The marker attribute each point's `z` is read from, if any
- * @param layout - The resolved axes, including each panel's category order
- * @param group - The legend name each point is listed under, if any
+ * @param options - Resolved Cartesian axes and the legend group, when present
+ * @param options.layout - Plotly layout containing the category order of each axis
+ * @param options.group - Legend name shared by the points in this trace
  * @returns The points, none when the trace has no positions
  */
 function readScatterPoints(
   trace: PlotlyTrace,
   measure: MarkerMeasure | undefined,
-  layout: PlotlyFullLayout | undefined,
-  group?: string,
+  { layout, group }: { layout?: PlotlyFullLayout; group?: string } = {},
 ): ScatterPoint[] {
   const x = trace.x;
   const y = trace.y;
@@ -2159,7 +2161,7 @@ function extractScatterLayer(
   gd: PlotlyGraphDiv,
 ): MaidrLayer | null {
   const measure = markerMeasureOf([trace]);
-  const data = readScatterPoints(trace, measure, gd._fullLayout);
+  const data = readScatterPoints(trace, measure, { layout: gd._fullLayout });
   if (data.length === 0)
     return null;
 
@@ -2239,7 +2241,7 @@ function extractGroupedScatterLayer(
   const data: ScatterPoint[] = [];
   const selectors: string[] = [];
   for (const i of order) {
-    const points = readScatterPoints(scatters[i].trace, measure, layout, names[i]);
+    const points = readScatterPoints(scatters[i].trace, measure, { layout, group: names[i] });
     // A trace with no point draws no marker, but would still be a legend
     // entry no view could be made for.
     if (points.length === 0)
@@ -2535,15 +2537,39 @@ function extractBarLayer(
     }
   }
 
+  const section = type === TraceType.BAR && isHorizontal ? termSection(trace) : undefined;
   return {
     id,
     type,
     name,
     selectors: orderedSelectors,
-    axes,
+    ...(section ? { title: section } : {}),
+    axes: section ? { x: { label: 'TF-IDF' }, y: { label: 'Term' }, ...axes } : axes,
     ...(isHorizontal ? { orientation: Orientation.HORIZONTAL } : {}),
     data: orderedData,
   };
+}
+
+/**
+ * Biblioshiny 5.6 lays out TF-IDF panels in two columns. It places the
+ * headings between rows, but also names each bar trace after its section.
+ * Match every tooltip against the term and the score rounded for display.
+ */
+function termSection(trace: PlotlyTrace): string | undefined {
+  const { name, x, y, text } = trace;
+  if (trace.type !== 'bar' || trace.showlegend !== false || !name || !Array.isArray(text)
+    || text.length !== x?.length || text.length !== y?.length) {
+    return undefined;
+  }
+  for (const [i, label] of text.entries()) {
+    const match = /^Term: (.+) TF-IDF: (\S+) Count: \d+ Type: (?:unigram|bigram)$/.exec(plainPlotlyText(label));
+    const score = x[i];
+    if (!match || match[1] !== plainPlotlyText(y[i]) || typeof score !== 'number'
+      || !(Math.abs(Number(match[2]) - score) <= 0.00005 + Number.EPSILON)) {
+      return undefined;
+    }
+  }
+  return plainPlotlyText(name);
 }
 
 /** The two dimensions a funnel has, for a chart that names neither. */
