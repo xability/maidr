@@ -10,6 +10,7 @@ import type { TreeNode } from '../tree';
 import type { DiagramContext, DiagramConversion } from '../types';
 import type { Say, WordKey } from '../words';
 import { DiagramType } from '@type/grammar';
+import { astMatcher, partOf } from '../astPairing';
 import { directedGraphLayer } from '../graph';
 import { all, call, drawnText, findById, formatted, num, plain, rows, str } from '../read';
 import { textMatcher, treeLayer } from '../tree';
@@ -34,10 +35,11 @@ function single(layer: ReturnType<typeof treeLayer>): DiagramConversion {
 export function mindmap(context: DiagramContext): DiagramConversion {
   const root = call(context.db, 'getMindmap') as Row | undefined;
   const candidates = all(context.svg, 'g.node[id], g[id].node');
+  const drawn = astMatcher(context.svg);
   const used = new Set<Element>();
   const visit = (node: Row): TreeNode => ({
     name: formatted(node.descr) || plain(node.nodeId),
-    element: findById(candidates, context.svgId, [`node_${str(node.id) ?? ''}`], used),
+    element: drawn(node) ?? findById(candidates, context.svgId, [`node_${str(node.id) ?? ''}`], used),
     children: rows(node.children).map(visit),
   });
   return single(root
@@ -66,6 +68,7 @@ export function kanban(context: DiagramContext): DiagramConversion {
   const data = call(context.db, 'getData') as Row | undefined;
   const nodes = rows(data?.nodes);
   const candidates = all(context.svg, 'g.node[id], g.cluster[id], g[id].node, g[id].cluster');
+  const drawn = astMatcher(context.svg);
   const used = new Set<Element>();
   const columns: TreeNode[] = [];
   const byId = new Map<string, TreeNode>();
@@ -73,7 +76,7 @@ export function kanban(context: DiagramContext): DiagramConversion {
     const column: TreeNode = {
       name: formatted(row.label) || (str(row.id) ?? ''),
       kind: context.say('kind.column'),
-      element: findById(candidates, context.svgId, [str(row.id)], used),
+      element: drawn(row) ?? findById(candidates, context.svgId, [str(row.id)], used),
       children: [],
     };
     columns.push(column);
@@ -90,7 +93,7 @@ export function kanban(context: DiagramContext): DiagramConversion {
     const card: TreeNode = {
       name: details.length > 0 ? `${label} (${details.join(', ')})` : label,
       kind: context.say('kind.card'),
-      element: findById(candidates, context.svgId, [str(row.id)], used),
+      element: drawn(row) ?? findById(candidates, context.svgId, [str(row.id)], used),
     };
     const column = byId.get(str(row.parentId) ?? '');
     if (column) {
@@ -111,11 +114,12 @@ export function kanban(context: DiagramContext): DiagramConversion {
 export function treeView(context: DiagramContext): DiagramConversion {
   const root = call(context.db, 'getRoot') as Row | undefined;
   const match = textMatcher(all(context.svg, 'text.treeView-node-label, .treeView-node-label'));
+  const drawn = astMatcher(context.svg);
   const visit = (node: Row): TreeNode => {
     const name = plain(node.name);
     return {
       name: str(node.nodeType) === 'directory' && name !== '/' ? `${name}/` : name,
-      element: match(name),
+      element: partOf(drawn(node), '.treeView-node-label') ?? match(name),
       children: rows(node.children).map(visit),
     };
   };
@@ -141,6 +145,7 @@ export function treeView(context: DiagramContext): DiagramConversion {
 export function ishikawa(context: DiagramContext): DiagramConversion {
   const root = call(context.db, 'getRoot') as Row | undefined;
   const match = textMatcher(all(context.svg, 'g.ishikawa-head-group, g.ishikawa-label-group, g.ishikawa-sub-group'));
+  const drawn = astMatcher(context.svg);
   // A cause may have causes of its own, so every level below the categories
   // is a cause.
   const kinds: WordKey[] = ['kind.effect', 'kind.category'];
@@ -149,7 +154,7 @@ export function ishikawa(context: DiagramContext): DiagramConversion {
     return {
       name,
       kind: context.say(kinds[depth] ?? 'kind.cause'),
-      element: match(name),
+      element: drawn(node) ?? match(name),
       children: rows(node.children).map(child => visit(child, depth + 1)),
     };
   };
@@ -167,25 +172,30 @@ export function ishikawa(context: DiagramContext): DiagramConversion {
  * @returns The conversion
  */
 export function timeline(context: DiagramContext): DiagramConversion {
-  const sections = (call(context.db, 'getSections') as unknown[] | undefined ?? []).map(plain);
+  const sections = call(context.db, 'getSections') as unknown[] | undefined ?? [];
   const tasks = rows(call(context.db, 'getTasks'));
   const match = textMatcher(all(context.svg, 'g.timeline-node'));
+  const drawn = astMatcher(context.svg);
+  // Mermaid 13 wraps a period or an event in a group with the line it hangs by.
+  const element = (one: unknown, name: string): Element | null =>
+    partOf(drawn(one as Row), 'g.timeline-node') ?? match(name);
   const period = (task: Row): TreeNode => {
     const name = plain(task.task);
     return {
       name,
       kind: context.say('kind.period'),
-      element: match(name),
+      element: element(task, name),
       children: (Array.isArray(task.events) ? task.events : []).map((event) => {
         const text = plain(event);
-        return { name: text, kind: context.say('kind.event'), element: match(text) };
+        return { name: text, kind: context.say('kind.event'), element: element(event, text) };
       }),
     };
   };
   const roots: TreeNode[] = [];
   const bySection = new Map<string, TreeNode>();
-  for (const name of sections) {
-    const section: TreeNode = { name, kind: context.say('kind.section'), element: match(name), children: [] };
+  for (const one of sections) {
+    const name = plain(one);
+    const section: TreeNode = { name, kind: context.say('kind.section'), element: element(one, name), children: [] };
     bySection.set(name, section);
     roots.push(section);
   }
@@ -295,7 +305,11 @@ function cynefinDescriptions(svg: Element): Map<string, string[]> {
   const lines = new Map<string, string[]>();
   for (const line of all(svg, 'text.cynefinSubtitle')) {
     const text = drawnText(line);
-    const y = num(line.getAttribute('y'));
+    // Mermaid 13 names the domain on both, and places the line's words
+    // rather than the line.
+    const domain = line.getAttribute('data-id');
+    const named = domain === null ? undefined : labels.find(label => label.getAttribute('data-id') === domain);
+    const y = num(line.getAttribute('y')) ?? (named === undefined ? undefined : 0);
     if (text === '' || y === undefined) {
       continue;
     }
@@ -308,7 +322,7 @@ function cynefinDescriptions(svg: Element): Map<string, string[]> {
         ownerY = labelY;
       }
     }
-    const name = drawnText(owner);
+    const name = drawnText(named ?? owner);
     if (name !== '') {
       lines.set(name, [...(lines.get(name) ?? []), text]);
     }

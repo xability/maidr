@@ -40,13 +40,16 @@ export interface TactileScene {
   endCaps?: boolean;
 
   /**
-   * Whether a line drawn with an arrow marker gets a raised arrowhead.
+   * Those of `marks` that join the others, such as a graph's arrows.
    *
-   * The chart draws the head as an SVG marker, which has no geometry of its
-   * own to trace, so without this an arrow arrives as a bare line and which
-   * of its two boxes it runs to is not said.
+   * A chart that has any is one whose arrows say something -- on any other a
+   * marker is a point, not a direction -- so every line of it drawn with an
+   * arrow marker gets a raised arrowhead. The marker has no geometry of its
+   * own to trace, and without this an arrow arrives as a bare line that does
+   * not say which of its two boxes it runs to. A head drawn as a shape beside
+   * its line is among these connectors, and is raised no smaller than one.
    */
-  arrowheads?: boolean;
+  connectors?: ReadonlySet<Element>;
 }
 
 /**
@@ -400,9 +403,40 @@ export abstract class TactileRenderer {
   /**
    * The names chart libraries give the markers that are arrowheads. A marker
    * can as well be a crow's foot, a circle or a message's number, none of
-   * which points anywhere.
+   * which points anywhere. Matched as a whole word of the marker's id, which
+   * the chart's own id is often the start of: `url(#endpoints_er-onlyOneEnd)`.
    */
-  private static readonly ARROW_MARKER = /arrow|point|barb|extension|dependency|filled-?head/i;
+  private static readonly ARROW_MARKER = /(?:^|[^a-z])(?:arrow|point|barb|extension|dependency|filled-?head)(?:head|end|start)?(?![a-z])/i;
+
+  /**
+   * A small closed shape among the connectors -- an arrowhead drawn as a
+   * triangle -- scaled about its middle to the size of the heads
+   * {@link drawArrowheads} raises, so it keeps its direction under a finger.
+   *
+   * @param ring - The shape, in dot coordinates
+   * @returns The shape, no smaller than an arrowhead
+   */
+  private static asLargeAsAHead(ring: DotRing): DotRing {
+    if (!ring.closed) {
+      return ring;
+    }
+    const xs = ring.points.map(point => point.x);
+    const ys = ring.points.map(point => point.y);
+    const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const extent = Math.max(right - left, bottom - top);
+    if (!(extent > 0) || extent >= this.HEAD_LENGTH) {
+      return ring;
+    }
+    const scale = this.HEAD_LENGTH / extent;
+    const middle = { x: (left + right) / 2, y: (top + bottom) / 2 };
+    return {
+      ...ring,
+      points: ring.points.map(point => ({
+        x: middle.x + (point.x - middle.x) * scale,
+        y: middle.y + (point.y - middle.y) * scale,
+      })),
+    };
+  }
 
   /**
    * Raises the arrowheads of a line drawn with arrow markers, the same size
@@ -467,11 +501,12 @@ export abstract class TactileRenderer {
         continue;
       }
       const shade = scene.shades?.get(mark);
-      const rings = TactileSvgGeometry.ringsOf(mark, viewport);
+      const connector = scene.connectors?.has(mark) === true;
+      const rings = TactileSvgGeometry.ringsOf(mark, viewport).map(ring => connector ? this.asLargeAsAHead(ring) : ring);
       for (const ring of rings) {
         this.drawRing(raster, ring, false, shade, endCaps, viewport.zoom);
       }
-      if (scene.arrowheads === true) {
+      if ((scene.connectors?.size ?? 0) > 0) {
         this.drawArrowheads(raster, mark, rings, viewport.zoom);
       }
     }
@@ -481,7 +516,7 @@ export abstract class TactileRenderer {
       for (const ring of rings) {
         this.drawRing(raster, ring, true, undefined, endCaps, viewport.zoom, true);
       }
-      if (scene.arrowheads === true) {
+      if ((scene.connectors?.size ?? 0) > 0) {
         this.drawArrowheads(raster, mark, rings, viewport.zoom);
       }
     }

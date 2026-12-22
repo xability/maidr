@@ -19,6 +19,7 @@ import type { DiagramContext, DiagramConversion } from '../types';
 import type { Say, WordKey } from '../words';
 import { DiagramType, Orientation, TraceType } from '@type/grammar';
 import { cssEscape } from '../../shared/selectorUtil';
+import { astMatcher, partOf } from '../astPairing';
 import { all, call, findById, num, plain, rows, selectorsFor, str } from '../read';
 import { treeLayer } from '../tree';
 
@@ -83,6 +84,7 @@ export function gantt(context: DiagramContext): DiagramConversion {
     time instanceof Date ? time.getTime() / perUnit : Number.NaN;
 
   const candidates = all(context.svg, 'rect[id]');
+  const drawn = astMatcher(context.svg);
   const used = new Set<Element>();
   const lanes: GanttPoint[][] = [];
   const laneNames: string[] = [];
@@ -106,7 +108,7 @@ export function gantt(context: DiagramContext): DiagramConversion {
       end: at(task.endTime),
       label: status.length > 0 ? `${name} (${status.join(', ')})` : name,
     });
-    elements[lane].push(findById(candidates, context.svgId, [str(task.id)], used));
+    elements[lane].push(drawn(task) ?? findById(candidates, context.svgId, [str(task.id)], used));
   }
 
   const selectors = selectorsFor(elements.flat());
@@ -363,7 +365,9 @@ export function radar(context: DiagramContext): DiagramConversion {
  * @returns The columns, or undefined when the drawing cannot be paired
  */
 function sankeyColumns(context: DiagramContext): string[][] | undefined {
-  const names = rows(call(context.db, 'getNodes')).map(node => plain(node.ID ?? node.id ?? node.name));
+  const nodes = rows(call(context.db, 'getNodes'));
+  const names = nodes.map(node => plain(node.ID ?? node.id ?? node.name));
+  const drawn = astMatcher(context.svg);
   const groups = all(context.svg, '.nodes > .node');
   // An outlined label is drawn twice, a halo under the text.
   const labels = all(context.svg, '.node-labels > text:not(.sankey-label-bg)');
@@ -373,6 +377,17 @@ function sankeyColumns(context: DiagramContext): string[][] | undefined {
 
   const placed: { name: string; x: number; y: number }[] = [];
   for (const [at, name] of names.entries()) {
+    // Mermaid 13 says which node a group is, and moves it to its place.
+    const group = drawn(nodes[at]);
+    if (group !== null) {
+      const [, across, down] = /translate\(([^,)]+),([^)]+)\)/.exec(group.getAttribute('transform') ?? '') ?? [];
+      const [x, y] = [num(across), num(down)];
+      if (x === undefined || y === undefined) {
+        return undefined;
+      }
+      placed.push({ name, x, y });
+      continue;
+    }
     // The label is the name, then the value on a line of its own. Drawn text
     // is read as shown, as drawnText reads it, never put through plain().
     const label = (labels[at].textContent ?? '').split('\n')[0].replace(/\s+/g, ' ').trim();
@@ -520,9 +535,11 @@ export function treemap(context: DiagramContext): DiagramConversion {
   if (root === undefined) {
     return { layers: [] };
   }
+  const drawn = astMatcher(context.svg);
   const visit = (node: Row): TreeNode => ({
     name: plain(node.name),
     value: num(node.value),
+    element: partOf(drawn(node), 'rect.treemapSection, rect.treemapLeaf'),
     children: rows(node.children).map(visit),
   });
   const whole = visit(root);

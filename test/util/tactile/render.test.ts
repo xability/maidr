@@ -1309,15 +1309,15 @@ describe('tactileRenderer.render with arrowheads', () => {
    * Draws a horizontal line carrying the given markers.
    *
    * @param markers - Its marker attributes
-   * @param arrowheads - Whether the scene asks for arrowheads
+   * @param connects - Whether the scene says the line joins its marks
    * @returns The pins
    */
-  function draw(markers: Record<string, string>, arrowheads = true): DotRaster {
+  function draw(markers: Record<string, string>, connects = true): DotRaster {
     ringsOf.mockReset();
     ringsOf.mockReturnValue([line]);
     const mark = { getAttribute: (name: string) => markers[name] ?? null } as unknown as SVGGraphicsElement;
     return TactileRenderer.render(
-      { marks: [mark], focused: [], arrowheads },
+      { marks: [mark], focused: [], connectors: new Set(connects ? [mark as unknown as Element] : []) },
       new TactileViewport({ left: 0, top: 0, width: DOTS - 1, height: DOTS - 1 }, DOTS, DOTS),
       DOTS,
       DOTS,
@@ -1351,6 +1351,28 @@ describe('tactileRenderer.render with arrowheads', () => {
   it('should raise none for a marker that points nowhere, or when none were asked for', () => {
     expect(headAt(draw({ 'marker-end': 'url(#er-zeroOrMoreEnd)' }), 15)).toBe(false);
     expect(headAt(draw({ 'marker-start': 'url(#sequencenumber)' }), 3)).toBe(false);
+    // The words of the chart's own id say nothing of the marker.
+    expect(headAt(draw({ 'marker-end': 'url(#endpoints_er-onlyOneEnd)' }), 15)).toBe(false);
     expect(headAt(draw({ 'marker-end': 'url(#flow_pointEnd)' }, false), 15)).toBe(false);
+  });
+
+  it('should raise a head drawn as a shape beside its line no smaller than one it draws', () => {
+    // Mermaid 13 draws its arrowheads as triangles, and one is under a dot
+    // across once a flowchart is fitted to the pins.
+    const triangle: DotRing = { points: [{ x: 10.4, y: 10 }, { x: 10, y: 10.3 }, { x: 10, y: 9.7 }], closed: true };
+    const head = { getAttribute: () => null } as unknown as SVGGraphicsElement;
+    const pins = (connectors: ReadonlySet<Element>): number => {
+      ringsOf.mockReset();
+      ringsOf.mockReturnValue([triangle]);
+      const raster = TactileRenderer.render(
+        { marks: [head], focused: [], connectors },
+        new TactileViewport({ left: 0, top: 0, width: DOTS - 1, height: DOTS - 1 }, DOTS, DOTS),
+        DOTS,
+        DOTS,
+      );
+      return Array.from({ length: DOTS * DOTS }, (_, at) => raster.get(at % DOTS, Math.floor(at / DOTS))).filter(Boolean).length;
+    };
+
+    expect(pins(new Set([head as unknown as Element]))).toBeGreaterThan(pins(new Set()));
   });
 });

@@ -1,6 +1,7 @@
 /**
  * ZenUML sequence diagrams, drawn by Mermaid's `@mermaid-js/mermaid-zenuml`
- * plugin.
+ * plugin, or by Mermaid itself from version 13, which draws the same groups
+ * under class names of its own.
  *
  * The plugin hands Mermaid an empty parser -- ZenUML parses its own text
  * inside `@zenuml/core` -- so there is no database to read. The text is read
@@ -439,7 +440,7 @@ function drawnAt(group: Element): number | null {
  */
 function numberDrawnIn(group: Element): string | null {
   const number = Array.from(group.children)
-    .find(child => child.localName === 'text' && child.classList.contains('seq-number'));
+    .find(child => child.localName === 'text' && (child.classList.contains('seq-number') || child.classList.contains('zenuml-seq-num')));
   const text = number?.textContent?.trim() ?? '';
   return text === '' ? null : text;
 }
@@ -466,7 +467,7 @@ export function zenuml(context: DiagramContext): DiagramConversion {
   // in time order by that. A group with no height to read would have to be
   // paired blindly, and an outline on the wrong message misleads more than
   // none does, so the highlight is withdrawn instead.
-  const placed = all(context.svg, 'g.message, g.return, g.creation').map(group => ({ group, y: drawnAt(group) }));
+  const placed = all(context.svg, 'g.message, g.return, g.creation, g.zenuml-message').map(group => ({ group, y: drawnAt(group) }));
   const drawn = placed.every(one => one.y !== null)
     ? placed.sort((a, b) => (a.y ?? 0) - (b.y ?? 0)).map(one => one.group)
     : [];

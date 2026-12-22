@@ -18,6 +18,7 @@ import type { DiagramContext, DiagramConversion } from '../types';
 import type { WordKey } from '../words';
 import { DiagramType, TraceType } from '@type/grammar';
 import { cssEscape } from '../../shared/selectorUtil';
+import { astMatcher, partOf } from '../astPairing';
 import { directedGraphLayer } from '../graph';
 import { all, call, first, num, plain, rows, selectorsFor, str } from '../read';
 import { sayKnown } from '../words';
@@ -137,13 +138,16 @@ export function sequence(context: DiagramContext): DiagramConversion {
   const createdAt = new Set(created instanceof Map ? [...created.values()].map(Number) : []);
   const destroyedAt = new Set(destroyed instanceof Map ? [...destroyed.values()].map(Number) : []);
 
+  const drawn = astMatcher(context.svg);
   const messages: SequenceMessage[] = [];
   const elements: (Element | null)[] = [];
   const fragments: string[] = [];
   // The label each open fragment opened with, so a later section names the
   // fragment it belongs to rather than only its operator word.
   const openers: string[] = [];
-  let numbering = call(db, 'showSequenceNumbers') === true;
+  // Turned on in the diagram's config rather than in its text, the numbers are
+  // only in the drawing: the database knows of `autonumber` alone.
+  let numbering = call(db, 'showSequenceNumbers') === true || context.svg.querySelector('text.sequenceNumber') !== null;
   let next = 1;
   let step = 1;
   const list = rows(call(db, 'getMessages'));
@@ -197,7 +201,8 @@ export function sequence(context: DiagramContext): DiagramConversion {
         kind: 'note',
         ...(fragments.length > 0 ? { fragments: [...fragments] } : {}),
       });
-      elements.push(first(context.svg, `[data-et="note"][data-id="i${cssEscape(id)}"], .note.i${cssEscape(id)}`));
+      elements.push(partOf(drawn(message), 'rect.note')
+        ?? first(context.svg, `[data-et="note"][data-id="i${cssEscape(id)}"], .note.i${cssEscape(id)}`));
       return;
     }
     let kind: SequenceMessageKind = /DOTTED/.test(type) ? 'reply' : /OPEN|POINT/.test(type) ? 'async' : 'sync';
@@ -217,7 +222,8 @@ export function sequence(context: DiagramContext): DiagramConversion {
     if (numbering) {
       next += step;
     }
-    elements.push(first(context.svg, `[data-et="message"][data-id="i${cssEscape(id)}"], line.message.i${cssEscape(id)}, path.message.i${cssEscape(id)}`));
+    elements.push(partOf(drawn(message), '.messageLine0, .messageLine1')
+      ?? first(context.svg, `[data-et="message"][data-id="i${cssEscape(id)}"], line.message.i${cssEscape(id)}, path.message.i${cssEscape(id)}`));
   });
 
   if (participants.length === 0 && messages.length === 0) {

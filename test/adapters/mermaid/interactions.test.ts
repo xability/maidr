@@ -60,6 +60,16 @@ describe('a sequence diagram', () => {
     ]);
   });
 
+  it('reads numbers its config turned on, which only the drawing shows', () => {
+    const quiet = { ...db, showSequenceNumbers: () => false };
+    const numbers = (svg: SVGSVGElement): unknown[] => (layersOf(convert('sequence', quiet, svg))[0].data as SequenceData)
+      .messages
+      .map(message => message.number);
+
+    expect(numbers(drawn('n', `${markup}<text class="sequenceNumber">1</text>`))).toEqual([1, 2, 3, undefined, 4]);
+    expect(numbers(drawn('s', markup)).filter(Boolean)).toEqual([]);
+  });
+
   it('names each else with the fragment it is the alternative of, nested ones too', () => {
     // `alt, else` said nothing about which alternative a reader had reached,
     // and two alts' else branches read the same.

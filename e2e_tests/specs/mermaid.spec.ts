@@ -118,6 +118,36 @@ const DESCRIBED_AS: Record<string, string[]> = {
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
 /**
+ * The packages the examples load, by the name jsDelivr serves them under.
+ */
+const PACKAGES: [name: string, dist: string][] = [
+  ['mermaid', mermaidDist],
+  ['@mermaid-js/mermaid-zenuml', zenumlDist],
+];
+
+/**
+ * An example page with the integrity hash taken off each script whose
+ * installed version is not the one the page names.
+ *
+ * The hash is of the version named, so with any other installed, as the
+ * weekly check against the newest Mermaid has it, the browser refuses the
+ * script and every test waits out its timeout. Where the versions agree the
+ * hash stays, so a wrong one still fails here before it reaches a reader.
+ *
+ * @param html - The page
+ * @returns The page to serve
+ */
+function withoutStaleHashes(html: string): string {
+  return PACKAGES.reduce((page, [name, dist]) => {
+    const { version } = JSON.parse(fs.readFileSync(path.join(dist, '../package.json'), 'utf8')) as { version: string };
+    return page.replace(
+      new RegExp(`(src="https://cdn\\.jsdelivr\\.net/npm/${name}@([^/]+)/[^"]*")\\s+integrity="[^"]*"`, 'g'),
+      (whole, src: string, named: string) => named === version ? whole : src,
+    );
+  }, html);
+}
+
+/**
  * Opens an example with Mermaid served locally, and waits for MAIDR to take
  * the diagram.
  *
@@ -125,11 +155,12 @@ test.use({ timezoneId: 'UTC', locale: 'en-US' });
  * @param name - The example's file name, without `.html`
  */
 async function openExample(page: Page, name: string): Promise<void> {
-  for (const [pattern, dist] of [
-    ['https://cdn.jsdelivr.net/npm/mermaid@*/dist/*', mermaidDist],
-    ['https://cdn.jsdelivr.net/npm/@mermaid-js/mermaid-zenuml@*/dist/*', zenumlDist],
-  ]) {
-    await page.route(pattern, async (route) => {
+  await page.route(`**/examples/mermaid/${name}.html`, route => route.fulfill({
+    body: withoutStaleHashes(fs.readFileSync(path.join(repoRoot, `examples/mermaid/${name}.html`), 'utf8')),
+    contentType: 'text/html',
+  }));
+  for (const [packageName, dist] of PACKAGES) {
+    await page.route(`https://cdn.jsdelivr.net/npm/${packageName}@*/dist/*`, async (route) => {
       const file = path.join(dist, path.basename(new URL(route.request().url()).pathname));
       await route.fulfill({
         body: fs.readFileSync(file),

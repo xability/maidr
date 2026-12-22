@@ -14,9 +14,11 @@ import { cssEscape } from '../shared/selectorUtil';
 /**
  * The edges of a diagram Mermaid lays out with its unified renderer. Not the
  * ones it lays out and does not draw, nor those tying a note to its box,
- * which lead to a note that is read with the box rather than shown.
+ * which lead to a note that is read with the box rather than shown. Mermaid 13
+ * groups an edge with its arrowheads, drawn as shapes of their own, and with
+ * an entity's crow's feet, which say how many and point nowhere.
  */
-const EDGES = '.edgePaths path:not(.edge-thickness-invisible, .note-edge, [id*="edgeNote"])';
+const EDGES = '.edgePaths path:not(.edge-thickness-invisible, .edge-thickness-invisible > *, .note-edge, .note-edge > *, [id*="edgeNote"], g.marker > *)';
 
 /** What is drawn around the marks, by diagram type and the layer read from it. */
 const CONTEXT: Record<string, Partial<Record<TraceType, string[]>>> = {
@@ -33,23 +35,25 @@ const CONTEXT: Record<string, Partial<Record<TraceType, string[]>>> = {
   'er': { [TraceType.DIRECTED_GRAPH]: [EDGES] },
   'requirement': { [TraceType.DIRECTED_GRAPH]: [EDGES] },
   'usecase': { [TraceType.DIRECTED_GRAPH]: [EDGES] },
-  'c4': { [TraceType.DIRECTED_GRAPH]: ['line[marker-end]', 'path[marker-end]'] },
-  'block': { [TraceType.DIRECTED_GRAPH]: ['path.flowchart-link'] },
+  'c4': { [TraceType.DIRECTED_GRAPH]: ['line[marker-end]', 'path[marker-end]', '.c4-relation > path'] },
+  'block': { [TraceType.DIRECTED_GRAPH]: ['path.flowchart-link', 'path.marker'] },
   'architecture': { [TraceType.DIRECTED_GRAPH]: ['path.edge', 'polygon.arrow'] },
   'gitGraph': { [TraceType.DIRECTED_GRAPH]: ['.commit-arrows path'] },
-  'eventmodeling': { [TraceType.DIRECTED_GRAPH]: ['path.em-relation'] },
-  'mindmap': { [TraceType.TREE]: [EDGES] },
+  'eventmodeling': { [TraceType.DIRECTED_GRAPH]: ['path.em-relation', 'path.em-relation + polygon'] },
+  'mindmap': { [TraceType.TREE]: [EDGES, '.mindmap-edges path'] },
   'ishikawa': { [TraceType.TREE]: ['line.ishikawa-spine', 'line.ishikawa-branch'] },
   'treeView': { [TraceType.TREE]: ['line.treeView-node-line'] },
-  'timeline': { [TraceType.TREE]: ['.lineWrapper line'] },
+  'timeline': { [TraceType.TREE]: ['.lineWrapper line', '.lineWrapper path.arrowhead'] },
   'cynefin': {
     [TraceType.TREE]: ['path.cynefinBoundary', 'path.cynefinCliff', 'path.cynefinConfusion'],
-    [TraceType.DIRECTED_GRAPH]: ['path.cynefinArrowLine'],
+    [TraceType.DIRECTED_GRAPH]: ['path.cynefinArrowLine', 'path.cynefinArrowHead'],
   },
   'wardley': { [TraceType.DIRECTED_GRAPH]: ['line.wardley-link'] },
   'quadrantChart': { [TraceType.SCATTER]: ['.border line'] },
-  'sequence': { [TraceType.SEQUENCE]: ['line.actor-line', 'rect.actor', '.actor-man line', '.actor-man circle'] },
-  'zenuml': { [TraceType.SEQUENCE]: ['line.lifeline', 'rect.participant-box'] },
+  'sequence': { [TraceType.SEQUENCE]: ['line.actor-line', 'rect.actor', '.actor-man line', '.actor-man circle', '.message > .arrowhead'] },
+  'zenuml': {
+    [TraceType.SEQUENCE]: ['line.lifeline', 'rect.participant-box', 'line.zenuml-lifeline', 'rect.zenuml-actor-box', '.zenuml-arrowhead path'],
+  },
 };
 
 /**

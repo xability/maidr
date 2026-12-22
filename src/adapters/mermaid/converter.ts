@@ -27,11 +27,13 @@ import type {
   DiagramConverter,
   MermaidAdapterOptions,
   MermaidApi,
+  MermaidDiagram,
 } from './types';
 import { isLocale } from '@util/i18n/locale';
 import { leaveRoomForFocusRing } from '../shared/focusRing';
 import { adapterLocale, followReaderLanguage, stopFollowingReaderLanguage } from '../shared/language';
 import { withContext } from './context';
+import { canPrepare, prepareDiagram } from './prepared';
 import { call, plain } from './read';
 import { DIAGRAM_CONVERTERS } from './registry';
 import { sayIn } from './words';
@@ -226,6 +228,27 @@ export async function createMaidrFromMermaid(
 }
 
 /**
+ * Parses a diagram's text with whichever parser this Mermaid has.
+ *
+ * @param mermaid - The Mermaid API
+ * @param text - The diagram's source text
+ * @returns The parsed diagram
+ * @throws Error when it has neither, or the text does not parse
+ */
+function parseDiagram(mermaid: MermaidApi, text: string): Promise<MermaidDiagram> {
+  if (typeof mermaid.mermaidAPI?.getDiagramFromText === 'function') {
+    return mermaid.mermaidAPI.getDiagramFromText(text);
+  }
+  if (canPrepare(mermaid)) {
+    return prepareDiagram(mermaid, text);
+  }
+  throw new Error(
+    '[maidr/mermaid] This Mermaid has neither mermaidAPI.getDiagramFromText (Mermaid 11 and 12) '
+    + 'nor prepare (Mermaid 13), so its diagrams cannot be read.',
+  );
+}
+
+/**
  * Parses a rendered diagram's text and converts it, writing the adapter's
  * words in a language.
  *
@@ -243,7 +266,7 @@ async function convertIn(
   options: MermaidAdapterOptions,
   language: Locale,
 ): Promise<Maidr> {
-  const diagram = await mermaid.mermaidAPI.getDiagramFromText(text);
+  const diagram = await parseDiagram(mermaid, text);
   // Read before anything else awaits: some diagram databases are shared
   // between parses, and another diagram on the page parsing in between
   // would replace what this one read.
