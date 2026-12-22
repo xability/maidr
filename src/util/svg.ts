@@ -217,6 +217,9 @@ export abstract class Svg {
     'dominant-baseline',
   ];
 
+  /** The longest side, in pixels, of a picture sent to the AI; larger charts are scaled down. */
+  private static readonly MAX_PICTURE_SIDE = 2048;
+
   /**
    * Draws a chart as the reader sees it, as a Base64-encoded JPEG data URL.
    *
@@ -243,8 +246,11 @@ export abstract class Svg {
       const left = Math.min(...pictures.map(({ box }) => box.left));
       const top = Math.min(...pictures.map(({ box }) => box.top));
       const canvas = document.createElement('canvas');
-      canvas.width = Math.ceil(Math.max(...pictures.map(({ box }) => box.right)) - left);
-      canvas.height = Math.ceil(Math.max(...pictures.map(({ box }) => box.bottom)) - top);
+      const width = Math.max(...pictures.map(({ box }) => box.right)) - left;
+      const height = Math.max(...pictures.map(({ box }) => box.bottom)) - top;
+      const scale = Math.min(1, this.MAX_PICTURE_SIDE / Math.max(width, height));
+      canvas.width = Math.ceil(width * scale);
+      canvas.height = Math.ceil(height * scale);
       const ctx = canvas.getContext('2d');
       if (!ctx) {
         console.error('Error drawing the chart for the AI: Canvas context unavailable');
@@ -254,11 +260,20 @@ export abstract class Svg {
       // JPEG has no transparency: without a ground, an unpainted one is black.
       ctx.fillStyle = background;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      const images = await Promise.all(pictures.map(({ image }) => image));
+      ctx.scale(scale, scale);
+      // One layer the browser cannot decode does not cost the others.
+      const images = await Promise.allSettled(pictures.map(({ image }) => image));
+      let drawn = 0;
       images.forEach((image, i) => {
-        const { box } = pictures[i];
-        ctx.drawImage(image!, box.left - left, box.top - top, box.width, box.height);
+        if (image.status === 'fulfilled') {
+          const { box } = pictures[i];
+          ctx.drawImage(image.value!, box.left - left, box.top - top, box.width, box.height);
+          drawn++;
+        }
       });
+      if (drawn === 0) {
+        throw new Error('No part of the chart could be decoded');
+      }
       return canvas.toDataURL('image/jpeg', 0.92);
     } catch (error) {
       console.error('Error drawing the chart for the AI:', error instanceof Error ? error.message : error);
