@@ -147,7 +147,7 @@ graph Team {
 maidrGraphviz.bindGraphviz(document.getElementById('diagram'), { nodeLabel: 'Person' });
 ```
 
-A network names its nodes by the text drawn on them. Where two nodes are drawn with the same text, every node is named by its DOT name instead, so the two stay two. A node no edge touches has no link to be named in, and is not read -- the adapter names such nodes in a console warning; a loop (`a -- a`) is reported apart from the node's links.
+A network names its nodes by the text drawn on them. Where two nodes are drawn with the same text, every node is named by its DOT name instead, so the two stay two. The text drawn on an edge is announced after the name of the person at its other end. A node no edge touches is read as a group of its own, with no links; a loop (`a -- a`) is reported apart from the node's links.
 
 A move announces the person, their number of links, whom they are linked to and their group: `Person is Ana, Links is 2, Linked to is Chloe, Ben, Group is 1 of 2, 4 nodes`. Terse mode drops the labels but keeps a word of the last two, so the names and the group stay apart: `Ana, 2, linked to Chloe, Ben, group 1 of 2, 4 nodes`.
 

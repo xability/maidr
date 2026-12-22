@@ -1,5 +1,5 @@
 import type { ExtremaTarget } from '@type/extrema';
-import type { MaidrLayer, NetworkPoint } from '@type/grammar';
+import type { MaidrLayer, NetworkNodePoint, NetworkPoint } from '@type/grammar';
 import type { MovableDirection, Node } from '@type/movable';
 import type { PointCloudHighlightable } from '@type/navigation';
 import type {
@@ -11,12 +11,19 @@ import type {
 } from '@type/objectList';
 import type { AudioState, BrailleState, DescriptionState, TextAside, TextState } from '@type/state';
 import type { Centrality } from '@util/graphCentrality';
+import type { NodeAttributes } from '@util/nodeAttributes';
 import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
 import { defaultFormat } from '@util/format';
 import { centrality, withinCentralityBudget } from '@util/graphCentrality';
 import { findClusters, isBeyondChance } from '@util/graphClusters';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
+import {
+  attributeFilterId,
+  attributeMeasureId,
+  attributeMeasures,
+  listedAttributes,
+} from '@util/nodeAttributes';
 import {
   chartOrderSort,
   counter,
@@ -188,6 +195,13 @@ interface NetworkNode {
    */
   weights: (number | null)[];
   /**
+   * What each of those links is called, in the same order, or undefined for
+   * a link that declared no label.
+   */
+  labels: (string | undefined)[];
+  /** What the layer says about the node beyond its links. */
+  attributes: NodeAttributes;
+  /**
    * The total weight of its links, each counted by its size, so a difference
    * network's negative links add to it rather than cancel. Zero on a chart
    * that declares no weights.
@@ -357,7 +371,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     const links = layer.data as NetworkPoint[];
     this.weighted = links.some(link =>
       String(link.source) !== String(link.target) && Number.isFinite(link.weight));
-    this.nodes = NetworkTrace.buildNodes(links, this.weighted);
+    this.nodes = NetworkTrace.buildNodes(links, layer.nodes ?? [], this.weighted);
     this.components = this.findComponents();
     for (const [component, members] of this.components.entries()) {
       for (const [index, node] of members.entries()) {
@@ -408,12 +422,23 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    * A weight is taken from the declaration that drew the pair's line, the
    * first, for the same reason: the second is the same link said again.
    *
+   * A label has no such reason: a pair joined by two lines, each called
+   * something else, keeps both.
+   *
+   * The declared nodes come after the links', so listing one a link already
+   * names moves nothing in the walk.
+   *
    * @param links - The declared edges
+   * @param declared - The nodes the layer lists beside them
    * @param weighted - Whether the chart declares weights, which then order
    *   each node's links in place of its neighbours' degrees
    * @returns Every node, with its neighbours attached
    */
-  private static buildNodes(links: NetworkPoint[], weighted: boolean): NetworkNode[] {
+  private static buildNodes(
+    links: NetworkPoint[],
+    declared: NetworkNodePoint[],
+    weighted: boolean,
+  ): NetworkNode[] {
     const byName = new Map<string, number>();
     const nodes: NetworkNode[] = [];
     const neighbours: Set<number>[] = [];
@@ -423,6 +448,8 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     // The weight of each pair: the first finite one declared for it, so a
     // pair emitted twice with the weight on only one of them keeps it.
     const weightBy: Map<number, number>[] = [];
+    // Every distinct label of each pair, in declared order.
+    const labelsBy: Map<number, Set<string>>[] = [];
 
     /**
      * The node with a name, created on first sight.
@@ -442,6 +469,8 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
         links: [],
         linkAt: [],
         weights: [],
+        labels: [],
+        attributes: {},
         strength: 0,
         component: 0,
         index: 0,
@@ -449,6 +478,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       neighbours.push(new Set<number>());
       drawnBy.push(new Map<number, number>());
       weightBy.push(new Map<number, number>());
+      labelsBy.push(new Map<number, Set<string>>());
       return nodes.length - 1;
     }
 
@@ -473,6 +503,18 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
         weightBy[from].set(to, weight);
         weightBy[to].set(from, weight);
       }
+      const label = String(link.label ?? '').trim();
+      if (label !== '') {
+        const labels = labelsBy[from].get(to) ?? new Set<string>();
+        labels.add(label);
+        labelsBy[from].set(to, labels);
+        labelsBy[to].set(from, labels);
+      }
+    }
+
+    for (const { name, attributes } of declared) {
+      const node = nodes[ensure(String(name))];
+      node.attributes = { ...node.attributes, ...attributes };
     }
 
     /**
@@ -498,6 +540,10 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
         || (neighbours[b].size - neighbours[a].size));
       node.linkAt = node.links.map(one => drawnBy[index].get(one) ?? -1);
       node.weights = node.links.map(one => weightOf(index, one));
+      node.labels = node.links.map((one) => {
+        const labels = labelsBy[index].get(one);
+        return labels === undefined ? undefined : [...labels].join(', ');
+      });
       node.strength = tidy(node.weights.reduce<number>(
         (total, weight) => total + Math.abs(weight ?? 0),
         0,
@@ -639,19 +685,31 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
   }
 
   /**
-   * A linked node as a list names it: by name alone, or with the weight of
-   * the link to it where one was declared.
+   * A linked node as a list names it: by name alone, or with the weight and
+   * the label of the link to it where those were declared.
    *
    * @param node - The node whose link it is
    * @param at - The link's position in the node's own list
-   * @returns The neighbour's name, and the link's weight when it has one
+   * @returns The neighbour's name, and what the link declared
    */
   private linkedName(node: NetworkNode, at: number): string {
     const name = this.nodes[node.links[at]].name;
     const weight = node.weights[at];
-    return weight === null || weight === undefined
+    const weighed = weight === null || weight === undefined
       ? name
       : t('model.networkLinkWeight', { name, weight: defaultFormat(weight) });
+    return NetworkTrace.labelled(weighed, node.labels[at]);
+  }
+
+  /**
+   * A name with the label of the link it was reached by.
+   *
+   * @param name - The name
+   * @param label - The link's label, when it has one
+   * @returns The name, labelled
+   */
+  private static labelled(name: string, label: string | undefined): string {
+    return label === undefined ? name : t('model.dagEdgeLabelled', { name, label });
   }
 
   protected get values(): number[][] {
@@ -743,7 +801,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       const position = t('model.walkPositionFrom', {
         index: walk.index + 1,
         total: walk.total,
-        name: walk.from.name,
+        name: NetworkTrace.labelled(walk.from.name, walk.from.labels[walk.index]),
       });
       asides.push({
         label: t('model.nounLink'),
@@ -783,6 +841,10 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
         value: position,
         terse: t('model.terseGroup', { position }),
       });
+    }
+
+    for (const [label, value] of Object.entries(node.attributes)) {
+      asides.push({ label, value: String(value) });
     }
 
     return {
@@ -1208,6 +1270,8 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     const current = this.isInitialEntry ? null : this.current;
     const linkedToCurrent = new Set(current?.links ?? []);
     const clustered = this.isClustered;
+    const { numeric, shared } = listedAttributes(this.nodes.map(node => node.attributes));
+    const filtered = new Set(shared.map(([key]) => key));
 
     const objects: ChartObject[] = this.components.flatMap((members, component) =>
       members.map((at, index): ChartObject => {
@@ -1226,6 +1290,11 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
         if (node.links.length === 0) {
           groups.push(UNLINKED);
         }
+        for (const [key, value] of Object.entries(node.attributes)) {
+          if (filtered.has(key)) {
+            groups.push(attributeFilterId(key, String(value)));
+          }
+        }
         return {
           key: node.name,
           label: node.name,
@@ -1240,6 +1309,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
           measures: {
             degree: node.links.length,
             ...(this.weighted ? { strength: node.strength } : {}),
+            ...attributeMeasures(node.attributes, numeric),
           },
           groups,
         };
@@ -1261,6 +1331,9 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       label: t('model.objectMeasureCloseness'),
       spoken: false,
     };
+    const attributes: ObjectMeasure[] = numeric
+      .map(key => ({ id: attributeMeasureId(key), label: key, spoken: false }))
+      .filter(measure => measureVaries(objects, measure.id));
     // Every degree alike -- a ring, a set of pairs -- and a sort by it would
     // only repeat another order under a new name.
     const byDegree = measureVaries(objects, degree.id);
@@ -1281,6 +1354,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       ...(central
         ? [measureSort(betweenness, 'descending'), measureSort(closeness, 'descending')]
         : []),
+      ...attributes.map(measure => measureSort(measure, 'descending')),
       chartOrderSort(t('model.objectOrderGroups')),
     ];
 
@@ -1311,6 +1385,14 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       });
     }
     candidates.push({ id: UNLINKED, label: t('model.objectFilterUnlinked') });
+    for (const [name, values] of shared) {
+      for (const value of values) {
+        candidates.push({
+          id: attributeFilterId(name, value),
+          label: t('model.objectFilterAttribute', { name, value }),
+        });
+      }
+    }
 
     return {
       title: t('model.objectsNodes'),
@@ -1320,6 +1402,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
         ...(byStrength ? [strength] : []),
         ...(byDegree ? [degree] : []),
         ...(central ? [betweenness, closeness] : []),
+        ...attributes,
       ],
       sorts,
       filters: offerFilters(objects, candidates),
@@ -1453,6 +1536,9 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       });
     }
 
+    // Every attribute any node declares, in first-seen order, one column each.
+    const keys = [...new Set(this.nodes.flatMap(node => Object.keys(node.attributes)))];
+
     return {
       chartType: this.getChartTypeLabel(),
       title: this.title,
@@ -1465,6 +1551,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
           this.linkLabel,
           ...(grouped ? [t('model.nounGroup')] : []),
           t('model.tableLinkedTo'),
+          ...keys,
         ],
         // The node sits on x and its degree on y, as `text` announces them.
         // `Group` is a position among the components and `Linked to` is
@@ -1478,6 +1565,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
           ...(this.weighted ? [undefined] : []),
           ...(grouped ? [undefined] : []),
           undefined,
+          ...keys.map(() => undefined),
         ],
         // Walked component by component, most connected first, which is the
         // order the arrows take a reader through the chart and the order the
@@ -1488,6 +1576,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
         rows: this.components.flatMap((members, component) =>
           members.map((at) => {
             const node = this.nodes[at];
+            const attributes = new Map(Object.entries(node.attributes));
             return [
               node.name,
               ...(this.weighted ? [node.strength] : []),
@@ -1499,6 +1588,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
                   })]
                 : []),
               node.links.map((_, link) => this.linkedName(node, link)).join(', '),
+              ...keys.map(key => String(attributes.get(key) ?? '')),
             ];
           })),
       },

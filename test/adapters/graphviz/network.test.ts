@@ -22,7 +22,6 @@ function layerOf(svg: SVGSVGElement): MaidrLayer {
   return layers[0];
 }
 
-// friends draws a node no edge touches, which the adapter warns about.
 const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
 afterEach(() => {
@@ -52,17 +51,26 @@ describe('an undirected Graphviz graph', () => {
     ]);
   });
 
-  test('warns about a node no edge touches, which a network cannot read', () => {
-    createMaidrFromGraphviz(mount(friends)[0]);
+  test('lists a node no edge touches beside the links', () => {
+    const layer = layerOf(mount(friends)[0]);
 
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toContain('1 node with no edge (Loner)');
+    expect(layer.nodes).toEqual([{ name: 'Loner' }]);
+    expect(warn).not.toHaveBeenCalled();
   });
 
-  test('does not warn when every node has an edge', () => {
-    createMaidrFromGraphviz(mount(undirected)[0]);
+  test('gives a link the text drawn on its edge', () => {
+    const [svg] = mount(friends);
+    const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    text.textContent = 'colleagues';
+    svg.querySelector('g.edge')?.append(text);
 
-    expect(warn).not.toHaveBeenCalled();
+    const data = layerOf(svg).data as NetworkPoint[];
+    expect(data[0]).toEqual({ source: 'Ada', target: 'Grace', label: 'colleagues' });
+    expect(data[1]).not.toHaveProperty('label');
+  });
+
+  test('lists no nodes when every node has an edge', () => {
+    expect(layerOf(mount(undirected)[0])).not.toHaveProperty('nodes');
   });
 
   test('names every node by its DOT name when two are drawn with the same text', () => {

@@ -1393,9 +1393,13 @@ A node-link diagram: nodes joined by undirected links. `data` is one entry per
   },
   selectors: '#chart line.link',          // optional: one element per link, in declared order
   data: [
-    { source: 'Data', target: 'Design reasoning', weight: 0.31 },
+    { source: 'Data', target: 'Design reasoning', weight: 0.31, label: 'supports' },
     { source: 'Data', target: 'Client requests', weight: 0.12 },
     { source: 'Design reasoning', target: 'Client requests', weight: 0.2 },
+  ],
+  nodes: [                                // optional: what the links do not say
+    { name: 'Data', attributes: { 'Times coded': 42 } },
+    { name: 'Collaboration' },            // linked to nobody
   ],
 }
 ```
@@ -1407,6 +1411,20 @@ A node-link diagram: nodes joined by undirected links. `data` is one entry per
   a width or a colour. It may be negative, as in a network drawn as the
   difference of two others. Read by maidr.js 5.3.0 and later; an earlier
   version ignores it and reads the network by degree.
+- `label` is optional: what the chart writes on the link, such as the relation
+  between two people. It is announced in brackets after the node at the other
+  end, wherever that node is named as linked. A pair declared more than once
+  keeps each distinct label. A label on a loop, a link from a node to itself,
+  is not read.
+- `nodes`, beside `data`, is optional, and lists only the nodes the links do
+  not fully describe: one linked to nobody, or one with `attributes` to
+  announce. `name` is the name the links use. `attributes` is free-form and
+  read as a directed graph's is: announced as clauses in declared order, a
+  column each in the description's table, and a sort or a filter in the
+  object list. It adds nothing to `selectors`, which stays one element per
+  link.
+- `label` and `nodes` are read by maidr.js releases after 5.2.0; an earlier
+  version ignores both, so a node linked to nobody is missing from its reading.
 
 Left and right walk the nodes of a connected group and up and down change
 group; the rotor's **Links** unit steps through the nodes linked to the one

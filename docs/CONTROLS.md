@@ -593,7 +593,7 @@ layout, a map).
 
 | Chart | Orders | Filters |
 | ----- | ------ | ------- |
-| Network | Name A to Z; links, highest or lowest first; betweenness and closeness centrality, highest first; by group | Linked to the node you are on; each group of linked nodes; each cluster; unlinked nodes |
+| Network | Name A to Z; links, highest or lowest first; betweenness and closeness centrality, highest first; each numeric attribute, highest first; by group | Linked to the node you are on; each group of linked nodes; each cluster; unlinked nodes; each value of an attribute that nodes share |
 | Directed graph | Graph order; name; connections; betweenness; each numeric attribute, highest first | Upstream and downstream of the node you are on; graph inputs and outputs, branch and merge points, unconnected nodes; each nesting level; scopes; the values of the first categorical attributes, such as layer type |
 | Sankey, alluvial or chord whose flows run one way | Stage order; value, highest or lowest first; name | Each stage; ending nodes |
 | Flows that loop back, as most chord diagrams do | Value, highest or lowest first; name; chart order | Starting and ending nodes |

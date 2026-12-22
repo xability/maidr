@@ -1497,6 +1497,40 @@ export interface NetworkPoint {
    * { source: 'Data', target: 'Design reasoning', weight: 0.31 }
    */
   weight?: number;
+  /**
+   * What the link is called, where the chart writes that on it: the relation
+   * between two people, the road between two towns.
+   *
+   * Announced beside the name of the node at the other end, wherever that is
+   * named as linked. A pair declared more than once carries each distinct
+   * label it was given. A label on a link from a node to itself is not read,
+   * as that link leads nowhere.
+   *
+   * @example
+   * { source: 'Ada', target: 'Charles', label: 'colleague' }
+   */
+  label?: string;
+}
+
+/**
+ * What a `network` layer says about one node beyond its links, in
+ * {@link MaidrLayer.nodes}.
+ *
+ * @example
+ * { name: 'Ada', attributes: { Role: 'Mathematician', Born: 1815 } }
+ */
+export interface NetworkNodePoint {
+  /**
+   * The node, as the links' `source` and `target` name it. A name no link
+   * mentions is a node linked to nobody.
+   */
+  name: string | number;
+  /**
+   * Anything else the reader should hear about the node, announced as
+   * `key, value` clauses in declared order and tabulated in the description,
+   * as {@link DirectedGraphPoint.attributes} is.
+   */
+  attributes?: Record<string, string | number | boolean>;
 }
 
 /**
@@ -2230,6 +2264,18 @@ export interface MaidrLayer {
    * diagramType: DiagramType.FLOWCHART // "flowchart" in JSON
    */
   diagramType?: DiagramType;
+  /**
+   * The nodes of a `network` layer that its links do not fully describe: one
+   * linked to nobody, or one with attributes to announce. Every other node is
+   * named by the links in `data` and need not be listed.
+   *
+   * Beside `data` rather than in it, so `data` and `selectors` stay one entry
+   * per link. Other layer types do not read it.
+   *
+   * @example
+   * nodes: [{ name: 'Ada', attributes: { Role: 'Mathematician' } }, { name: 'Emmy' }]
+   */
+  nodes?: NetworkNodePoint[];
   /**
    * Which element of the chart each point of the layer is drawn as.
    *
