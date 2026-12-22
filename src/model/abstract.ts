@@ -556,7 +556,7 @@ export abstract class AbstractTrace extends AbstractPlot<TraceState> implements 
     this.name = layer.name?.trim() || undefined;
     // Resolved here rather than when asked for, while the selectors are still
     // matched inside this chart rather than against the whole page.
-    this.contextElements = [layer.contextSelectors ?? []].flat().flatMap(selector => Svg.selectAllElements<SVGElement>(selector, false));
+    this.contextElements = [...new Set([layer.contextSelectors ?? []].flat().flatMap(selector => Svg.selectAllElements<SVGElement>(selector, false)))];
   }
 
   /** The elements the layer names in `contextSelectors`. */

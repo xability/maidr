@@ -403,9 +403,10 @@ export abstract class TactileRenderer {
   /**
    * The names chart libraries give the markers that are arrowheads. A marker
    * can as well be a crow's foot, a circle or a message's number, none of
-   * which points anywhere.
+   * which points anywhere. Matched as a whole word of the marker's id, which
+   * the chart's own id is often the start of: `url(#endpoints_er-onlyOneEnd)`.
    */
-  private static readonly ARROW_MARKER = /arrow|point|barb|extension|dependency|filled-?head/i;
+  private static readonly ARROW_MARKER = /(?:^|[^a-z])(?:arrow|point|barb|extension|dependency|filled-?head)(?:head|end|start)?(?![a-z])/i;
 
   /**
    * A small closed shape among the connectors -- an arrowhead drawn as a

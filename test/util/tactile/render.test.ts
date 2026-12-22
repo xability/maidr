@@ -1351,6 +1351,8 @@ describe('tactileRenderer.render with arrowheads', () => {
   it('should raise none for a marker that points nowhere, or when none were asked for', () => {
     expect(headAt(draw({ 'marker-end': 'url(#er-zeroOrMoreEnd)' }), 15)).toBe(false);
     expect(headAt(draw({ 'marker-start': 'url(#sequencenumber)' }), 3)).toBe(false);
+    // The words of the chart's own id say nothing of the marker.
+    expect(headAt(draw({ 'marker-end': 'url(#endpoints_er-onlyOneEnd)' }), 15)).toBe(false);
     expect(headAt(draw({ 'marker-end': 'url(#flow_pointEnd)' }, false), 15)).toBe(false);
   });
 
