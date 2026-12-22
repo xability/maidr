@@ -2,12 +2,14 @@ import type { ExtremaTarget } from '@type/extrema';
 import type { MaidrLayer, ViolinKdePoint } from '@type/grammar';
 import type { Movable, MovableDirection } from '@type/movable';
 import type { XValue } from '@type/navigation';
+import type { ChartObjectList } from '@type/objectList';
 import type { AudioState, AutoplayState, BrailleState, DescriptionState, TextState } from '@type/state';
 import type { Dimension, NearestPoint } from './abstract';
 import { Orientation } from '@type/grammar';
 import { defaultFormat, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
+import { buildObjectList, counter, valueMeasure } from '@util/objectList';
 import { Svg } from '@util/svg';
 import { watchViewport } from '@util/viewport';
 import { AbstractTrace } from './abstract';
@@ -697,21 +699,28 @@ export class ViolinKdeTrace extends AbstractTrace {
 
   // ── Text ────────────────────────────────────────────────────────────
 
+  /**
+   * What a violin is called: the name its curve carries, or its place.
+   *
+   * @param row - Which violin
+   * @returns The name
+   */
+  private violinNameAt(row: number): string {
+    const name = this.points[row]?.[0]?.x;
+    return typeof name === 'string'
+      ? name
+      : t('model.fallbackNumbered', { noun: t('model.nounViolin'), index: row + 1 });
+  }
+
   protected get text(): TextState {
     const currentPoint = this.points[this.row][this.col];
     const roundTo4 = (num: number): number => Math.round(num * 10000) / 10000;
     const isHorizontal = this.orientation === Orientation.HORIZONTAL;
 
     // Categorical label for the violin (shared across all points in a row)
-    let categoricalValue: number | string;
-    if (typeof currentPoint.x === 'string') {
-      categoricalValue = currentPoint.x;
-    } else {
-      const firstInRow = this.points[this.row][0];
-      categoricalValue = typeof firstInRow?.x === 'string'
-        ? firstInRow.x
-        : t('model.fallbackNumbered', { noun: t('model.nounViolin'), index: this.row + 1 });
-    }
+    const categoricalValue = typeof currentPoint.x === 'string'
+      ? currentPoint.x
+      : this.violinNameAt(this.row);
 
     const roundedY = roundTo4(Number(currentPoint.y));
 
@@ -1045,5 +1054,33 @@ export class ViolinKdeTrace extends AbstractTrace {
     const { row: safeRow, col: safeCol } = this.getSafeIndices();
     this.row = safeRow;
     this.col = safeCol;
+  }
+
+  /**
+   * Every violin, as the `o` list offers them: by where it is densest, which is
+   * also where choosing one lands.
+   *
+   * @returns The list, or null for fewer than two
+   */
+  public override getObjectList(): ChartObjectList | null {
+    const label = t('model.objectMeasureDensest');
+    const isHorizontal = this.orientation === Orientation.HORIZONTAL;
+    return buildObjectList({
+      count: counter('model.objectGroupsOne', 'model.objectGroupsMany'),
+      items: this.points.flatMap((line, row) => {
+        if (line.length === 0) {
+          return [];
+        }
+        const densities = this.densityValues[row];
+        const peak = densities.reduce((best, density, col) => (density > densities[best] ? col : best), 0);
+        return [{
+          label: this.violinNameAt(row),
+          row,
+          col: !this.isInitialEntry && row === this.row ? this.col : peak,
+          value: { label, value: this.yValues[row][peak], axis: isHorizontal ? 'x' as const : 'y' as const },
+        }];
+      }),
+      measures: [valueMeasure(label)],
+    });
   }
 }

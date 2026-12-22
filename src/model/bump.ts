@@ -3,6 +3,7 @@ import type { ExtremaTarget } from '@type/extrema';
 import type { LinePoint, MaidrLayer } from '@type/grammar';
 import type { MovableDirection } from '@type/movable';
 import type { BrailleState, DescriptionState, TextState, TraceState } from '@type/state';
+import type { ListedMeasure } from '@util/objectList';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { isMeasured } from './bar';
@@ -693,5 +694,24 @@ export class BumpTrace extends LineTrace {
 
     this.notifyRotorBounds();
     return false;
+  }
+
+  /**
+   * A competitor is ranked by the places it gained from first period to
+   * last, counted up as it climbs, though its rank counts down.
+   *
+   * @returns The measures
+   */
+  protected override listedMeasures(): ListedMeasure[] {
+    return [{ id: 'places-gained', label: t('model.asidePlacesGained'), of: ({ row }) => -this.changeOver(row) }];
+  }
+
+  /**
+   * First place first: a rank counts down as it gets better.
+   *
+   * @returns Both ways, the lowest first
+   */
+  protected override get listedDirections(): readonly ('ascending' | 'descending')[] {
+    return ['ascending', 'descending'];
   }
 }

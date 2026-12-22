@@ -60,8 +60,8 @@ interface Session {
 }
 
 /**
- * The object list behind `o`: every node, tile or region of a chart without
- * axes, sorted and filtered the ways that chart offers, and the jump to the
+ * The object list behind `o`: every node, tile, category or series of a
+ * chart, sorted and filtered the ways that chart offers, and the jump to the
  * one the reader picks.
  *
  * Owns what the list is -- which objects, in what order, under which filter,
@@ -131,7 +131,7 @@ export class ObjectListService implements Disposable {
 
     const current = trace.isInitialEntry
       ? undefined
-      : list.objects.find(object => object.row === trace.row && object.col === trace.col);
+      : list.objects.find(object => trace.isAtObject(object));
 
     this.session = {
       layerId: trace.getId(),
@@ -283,7 +283,8 @@ export class ObjectListService implements Disposable {
 
     const filter = session.filterIndex < 0 ? null : list.filters[session.filterIndex];
     const shown = arrangeObjects(session.objects, sort.order, filter?.id ?? null);
-    const rows = shown.map(object => this.row(session, object, sort));
+    const number = new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 3 });
+    const rows = shown.map(object => this.row(session, object, sort, number));
 
     const total = session.objects.length;
     const summary = filter === null
@@ -345,9 +346,15 @@ export class ObjectListService implements Disposable {
    * @param session - The open list
    * @param object - The object
    * @param sort - The sort in force
+   * @param number - How the active language writes a measure, made once for all the rows
    * @returns The row
    */
-  private row(session: Session, object: ChartObject, sort: ObjectSortOption): ObjectListRow {
+  private row(
+    session: Session,
+    object: ChartObject,
+    sort: ObjectSortOption,
+    number: Intl.NumberFormat,
+  ): ObjectListRow {
     const parts: string[] = [];
     if (object.value !== undefined && Number.isFinite(object.value.value)) {
       parts.push(t('dialogs.objectDetail', {
@@ -362,7 +369,10 @@ export class ObjectListService implements Disposable {
       if (measure !== undefined && !measure.spoken && value !== undefined && Number.isFinite(value)) {
         parts.push(t('dialogs.objectDetail', {
           label: measure.label,
-          value: new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 3 }).format(value),
+          // Rounded past float noise first, which subtracting two values leaves.
+          value: measure.axis === undefined
+            ? number.format(value)
+            : this.formatter.formatSingleValue(Number(value.toPrecision(12)), session.layerId, measure.axis),
         }));
       }
     }

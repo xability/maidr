@@ -652,4 +652,26 @@ export class SurvivalTrace extends StepTrace {
     }
     return held;
   }
+
+  /**
+   * Where an arm is entered from the reader's time, as Up and Down enter it:
+   * on the step it is at then. It has a value there while it is followed up,
+   * the one its last step carries forward.
+   *
+   * @param row - The arm
+   * @param x - The time the reader is at
+   * @returns The column, and whether the arm has a value at that time
+   */
+  protected override placeIn(row: number, x: number | string | undefined): { col: number; holds: boolean } {
+    const place = super.placeIn(row, x);
+    const time = Number(x);
+    const arm = this.survivalPoints[row];
+    if (place.holds || !Number.isFinite(time)) {
+      return place;
+    }
+    const col = SurvivalTrace.stepAt(arm, time);
+    return col === null
+      ? place
+      : { col, holds: Number(arm[col].x) <= time && arm.some(point => Number(point.x) >= time) };
+  }
 }

@@ -2,6 +2,7 @@ import type { ExtremaTarget } from '@type/extrema';
 import type { LinePoint, MaidrLayer } from '@type/grammar';
 import type { MovableDirection, Node } from '@type/movable';
 import type { XValue } from '@type/navigation';
+import type { ChartObjectList } from '@type/objectList';
 import type {
   AudioState,
   BrailleState,
@@ -10,6 +11,7 @@ import type {
   TraceEmptyState,
   TraceState,
 } from '@type/state';
+import type { ListedMeasure } from '@util/objectList';
 import type { ShapeOutline } from '@util/svg';
 import type { TurningPoint } from '@util/turningPoints';
 import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
@@ -18,6 +20,7 @@ import { Constant } from '@util/constant';
 import { defaultFormat, defaultLabelFormat, FormatUtil } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
+import { buildObjectList, counter, objectDetail, VALUE_MEASURE } from '@util/objectList';
 import { warnSelectors } from '@util/selectors';
 import { Svg } from '@util/svg';
 import { findTurningPoints } from '@util/turningPoints';
@@ -3102,5 +3105,131 @@ export class LineTrace extends AbstractTrace {
     this.col = target;
     this.finalizeNavigation();
     return true;
+  }
+
+  /**
+   * Every series, as the `o` list offers them on a chart of two or more.
+   *
+   * Each is entered at the x the reader is on, or the nearest it has, so
+   * choosing a series compares it with the one they left. Its value there is
+   * what the list ranks first; {@link LineTrace.listedMeasures} adds what
+   * describes the series as a whole.
+   *
+   * @returns The list, or null for fewer than two series
+   */
+  public override getObjectList(): ChartObjectList | null {
+    if (this.points.length < 2) {
+      return null;
+    }
+    const here = this.points[this.row]?.[this.col]?.x;
+    const label = here === undefined
+      ? this.yAxis
+      : t('model.objectMeasureAt', { measure: this.yAxis, place: this.axisNamer('x')(here) });
+
+    return buildObjectList({
+      count: counter('model.objectSeriesOne', 'model.objectSeriesMany'),
+      items: this.points.flatMap((line, row) => {
+        if (line.length === 0) {
+          return [];
+        }
+        const { col, holds } = row === this.row
+          ? { col: this.col, holds: true }
+          : this.placeIn(row, here);
+        // A level drawn by name is announced by its name, not its number.
+        const level = holds ? line[col].label : undefined;
+        const named = level !== undefined && level !== '';
+        return [{
+          label: this.groupNameAt(row),
+          row,
+          col,
+          ...(!holds || named
+            ? {}
+            : { value: { label, value: this.lineValues[row][col], axis: 'y' as const } }),
+          ...(named ? { detail: objectDetail(label, level) } : {}),
+          here: holds ? this.lineValues[row][col] : Number.NaN,
+        }];
+      }),
+      measures: [
+        { id: VALUE_MEASURE, label, spoken: true, directions: this.listedDirections, of: item => item.here },
+        // Levels are announced by name, and the number under one means nothing
+        // to a reader who has only heard the name.
+        ...(this.points.some(line => line.some(point => Boolean(point.label))) ? [] : this.listedMeasures()),
+      ],
+    });
+  }
+
+  /**
+   * Where a series is entered from the x the reader is on: its sample there,
+   * or the nearest it has.
+   *
+   * @param row - The series
+   * @param x - The x the reader is on
+   * @returns The column, and whether the series has a value at that x
+   */
+  protected placeIn(row: number, x: number | string | undefined): { col: number; holds: boolean } {
+    const exact = x === undefined ? -1 : this.findColumnByXValue(row, x);
+    return exact === -1
+      ? { col: LineTrace.nearestColumn(this.points[row], x), holds: false }
+      : { col: exact, holds: true };
+  }
+
+  /**
+   * Which way the value at the reader's x is ranked first.
+   *
+   * @returns Both ways, the highest first unless a subclass counts down
+   */
+  protected get listedDirections(): readonly ('ascending' | 'descending')[] {
+    return ['descending', 'ascending'];
+  }
+
+  /**
+   * The numbers a series can be ranked by as a whole: its highest and lowest
+   * values, and how far it moved from its first to its last.
+   *
+   * A subclass whose series are read some other way -- a curve by the area
+   * under it, a competitor by the places it gained -- answers with that.
+   *
+   * @returns The measures
+   */
+  protected listedMeasures(): ListedMeasure[] {
+    return [
+      { id: 'highest', label: t('model.statHighest'), axis: 'y', directions: ['descending'], of: ({ row }) => this.max[row] },
+      { id: 'lowest', label: t('model.statLowest'), axis: 'y', directions: ['ascending'], of: ({ row }) => this.min[row] },
+      { id: 'change', label: t('model.tableChange'), axis: 'y', of: ({ row }) => this.changeOver(row) },
+    ];
+  }
+
+  /**
+   * How far a series moved from its first measured value to its last.
+   *
+   * @param row - The series
+   * @returns The change, or NaN when it measured nothing
+   */
+  protected changeOver(row: number): number {
+    const measured = (this.lineValues[row] ?? []).filter(isMeasured);
+    return measured.length === 0 ? Number.NaN : measured[measured.length - 1] - measured[0];
+  }
+
+  /**
+   * The column of a series nearest a place it has no sample at.
+   *
+   * @param line - The series
+   * @param x - The place
+   * @returns The column, or the first when the place is not a number
+   */
+  private static nearestColumn(line: readonly LinePoint[], x: number | string | undefined): number {
+    if (typeof x !== 'number') {
+      return 0;
+    }
+    let best = 0;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (let col = 0; col < line.length; col++) {
+      const distance = Math.abs(Number(line[col].x) - x);
+      if (distance < bestDistance) {
+        best = col;
+        bestDistance = distance;
+      }
+    }
+    return best;
   }
 }

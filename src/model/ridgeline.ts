@@ -1,11 +1,13 @@
 import type { ExtremaTarget } from '@type/extrema';
 import type { MaidrLayer, ViolinKdePoint } from '@type/grammar';
 import type { Movable, MovableDirection } from '@type/movable';
+import type { ChartObjectList } from '@type/objectList';
 import type { AudioState, BrailleState, DescriptionState, TextState } from '@type/state';
 import type { Dimension, NearestPoint } from './abstract';
 import { defaultFormat, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
+import { buildObjectList, counter, valueMeasure } from '@util/objectList';
 import { Svg } from '@util/svg';
 import { AbstractTrace, MAX_DESCRIPTION_TABLE_ROWS, named } from './abstract';
 import { extremumAt } from './extremaTarget';
@@ -703,5 +705,32 @@ export class RidgelineTrace extends AbstractTrace {
     if (target.groupIndex !== undefined && target.categoryIndex !== undefined) {
       this.moveToIndex(target.groupIndex, target.categoryIndex);
     }
+  }
+
+  /**
+   * Every ridge, as the `o` list offers them: by where it is densest, which is
+   * also where choosing one lands.
+   *
+   * @returns The list, or null for fewer than two
+   */
+  public override getObjectList(): ChartObjectList | null {
+    const label = t('model.objectMeasureDensest');
+    return buildObjectList({
+      count: counter('model.objectGroupsOne', 'model.objectGroupsMany'),
+      items: this.points.flatMap((line, row) => {
+        if (line.length === 0) {
+          return [];
+        }
+        const densities = this.densities[row];
+        const peak = densities.reduce((best, density, col) => (density > densities[best] ? col : best), 0);
+        return [{
+          label: this.groupNameAt(row),
+          row,
+          col: !this.isInitialEntry && row === this.row ? this.col : peak,
+          value: { label, value: this.positions[row][peak], axis: 'x' as const },
+        }];
+      }),
+      measures: [valueMeasure(label)],
+    });
   }
 }

@@ -1,5 +1,6 @@
 import type { ExtremaTarget } from '@type/extrema';
 import type { LinePoint, MaidrLayer, PercentileBandPoint } from '@type/grammar';
+import type { ChartObjectList } from '@type/objectList';
 import type { DescriptionState, TextState, TraceState } from '@type/state';
 import { defaultLabelFormat, FormatUtil, numberText } from '@util/format';
 import { t } from '@util/i18n';
@@ -861,5 +862,15 @@ export class PercentileBandTrace extends LineTrace {
       ? [this.layer.selectors]
       : this.layer.selectors as string[] | undefined;
     return this.namesBands(selectors) ? null : super.mapSvgElementsToCenters();
+  }
+
+  /**
+   * No list: the bands are nested percentiles of one distribution, which Up
+   * and Down already walk in order.
+   *
+   * @returns Null
+   */
+  public override getObjectList(): ChartObjectList | null {
+    return null;
   }
 }

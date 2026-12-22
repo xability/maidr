@@ -1,6 +1,7 @@
 import type { ExtremaTarget } from '@type/extrema';
 import type { FormatFunction, GanttData, GanttPoint, MaidrLayer } from '@type/grammar';
 import type { Coordinate, MovableDirection } from '@type/movable';
+import type { ChartObjectList } from '@type/objectList';
 import type { AudioState, BrailleState, DescriptionState, TextAside, TextState, TraceEmptyState } from '@type/state';
 import type { DurationUnit } from '@util/duration';
 import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
@@ -9,6 +10,7 @@ import { durationText, namedTimeUnit, unitCount } from '@util/duration';
 import { defaultFormat, FormatUtil } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
+import { buildObjectList, counter, objectDetail, sharedFilter, valueMeasure } from '@util/objectList';
 import { Svg } from '@util/svg';
 import { watchViewport } from '@util/viewport';
 import { AbstractTrace, MAX_DESCRIPTION_TABLE_ROWS } from './abstract';
@@ -1308,5 +1310,68 @@ export class GanttTrace extends AbstractTrace {
     this.highlightCenters = null;
 
     super.dispose();
+  }
+
+  /**
+   * Every interval, as the `o` list offers them: lane by lane, or by when it
+   * starts or how long it lasts, narrowed to what runs beside the one the
+   * reader is on or to one lane.
+   *
+   * @returns The list, or null for fewer than two intervals
+   */
+  public override getObjectList(): ChartObjectList | null {
+    const isHorizontal = this.orientation === Orientation.HORIZONTAL;
+    const timeLabel = isHorizontal ? this.xAxis : this.yAxis;
+    const laneLabel = isHorizontal ? this.yAxis : this.xAxis;
+    const here = this.isInitialEntry ? undefined : this.placedAt(this.row, this.col);
+    const beside = new Set(here === undefined
+      ? []
+      : this.placed
+          .filter(other => other !== here && sharedTime(here, other) !== null)
+          .map(other => `${other.row},${other.col}`));
+
+    return buildObjectList({
+      count: counter('model.objectIntervalsOne', 'model.objectIntervalsMany'),
+      items: this.lanes.flatMap((lane, row) => lane.map((point, col) => {
+        const length = this.lengths[row][col];
+        return {
+          label: this.nameOf(row, col),
+          row,
+          col,
+          value: { label: timeLabel, value: Number(point.start), axis: isHorizontal ? 'x' as const : 'y' as const },
+          ...(isMeasured(length)
+            ? {
+                detail: objectDetail(
+                  t('model.asideLength'),
+                  this.unit === undefined ? defaultFormat(length) : this.withUnit(length),
+                ),
+              }
+            : {}),
+          groups: [`lane:${row}`, ...(beside.has(`${row},${col}`) ? ['beside'] : [])],
+        };
+      })),
+      measures: [
+        {
+          ...valueMeasure(t('model.tableStart')),
+          directions: ['ascending', 'descending'],
+        },
+        {
+          id: 'length',
+          label: t('model.asideLength'),
+          spoken: true,
+          of: ({ row, col }) => this.lengths[row][col],
+        },
+      ],
+      filters: [
+        ...(here === undefined
+          ? []
+          : [{ id: 'beside', label: t('model.objectFilterOverlapping', { name: this.nameOf(here.row, here.col) }) }]),
+        // A lane of one interval is found by its name; a filter for each
+        // would be as long as the list.
+        ...this.lanes.flatMap((lane, row) => (lane.length < 2
+          ? []
+          : [sharedFilter(`lane:${row}`, laneLabel, String(this.laneNameAt(row)))])),
+      ],
+    });
   }
 }

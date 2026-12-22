@@ -2,12 +2,14 @@ import type { ExtremaTarget } from '@type/extrema';
 import type { DumbbellData, DumbbellPoint, MaidrLayer } from '@type/grammar';
 import type { Movable } from '@type/movable';
 import type { XValue } from '@type/navigation';
+import type { ChartObjectList } from '@type/objectList';
 import type { AudioState, AxisType, BrailleState, DescriptionState, TextState } from '@type/state';
 import type { Dimension, NearestPoint } from './abstract';
 import { Orientation } from '@type/grammar';
 import { defaultFormat } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
+import { buildObjectList, counter, objectDetail } from '@util/objectList';
 import { Svg } from '@util/svg';
 import { AbstractTrace } from './abstract';
 import { isMeasured, missingText } from './bar';
@@ -936,5 +938,51 @@ export class DumbbellTrace extends AbstractTrace {
     }
 
     return nearest;
+  }
+
+  /**
+   * Every pair, as the `o` list offers them: by how far it moved, or by
+   * either end. Choosing one keeps the end the reader is on.
+   *
+   * @returns The list, or null for fewer than two pairs
+   */
+  public override getObjectList(): ChartObjectList | null {
+    const isHorizontal = this.orientation === Orientation.HORIZONTAL;
+    const nameOf = this.axisNamer(isHorizontal ? 'y' : 'x');
+    return buildObjectList({
+      count: counter('model.objectCategoriesOne', 'model.objectCategoriesMany'),
+      items: this.points.map((point, col) => {
+        const change = this.changes[col];
+        return {
+          label: nameOf(point.x),
+          row: this.row,
+          col,
+          ...(isMeasured(change)
+            ? {
+                detail: objectDetail(
+                  t(change > 0
+                    ? 'model.asideIncrease'
+                    : change < 0 ? 'model.asideDecrease' : 'model.asideChange'),
+                  defaultFormat(Math.abs(change)),
+                ),
+              }
+            : {}),
+          groups: change > 0 ? ['increased'] : change < 0 ? ['decreased'] : [],
+        };
+      }),
+      measures: [
+        { id: 'change', label: t('model.tableChange'), spoken: true, of: ({ col }) => this.changes[col] },
+        ...ENDS.map((end, row) => ({
+          id: end,
+          label: this.endLabels[end],
+          axis: isHorizontal ? 'x' as const : 'y' as const,
+          of: ({ col }: { col: number }) => this.endValues[row][col],
+        })),
+      ],
+      filters: [
+        { id: 'increased', label: t('model.statIncreased') },
+        { id: 'decreased', label: t('model.statDecreased') },
+      ],
+    });
   }
 }

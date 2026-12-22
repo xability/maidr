@@ -59,7 +59,7 @@ export enum Scope {
   GRID_DIVISION = 'GRID_DIVISION',
   HELP = 'HELP',
   FIGURE_LABEL = 'FIGURE_LABEL',
-  /** The `o` object list: every node, tile or region of a chart without axes. */
+  /** The `o` object list: every node, category or series of a chart. */
   OBJECT_LIST = 'OBJECT_LIST',
   /** Choosing which categories of a scatter plot to include (Shift+Z). */
   SCATTER_FILTER = 'SCATTER_FILTER',

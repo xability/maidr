@@ -2,6 +2,7 @@ import type { ExtremaTarget } from '@type/extrema';
 import type { HeatmapData, MaidrLayer } from '@type/grammar';
 import type { Movable } from '@type/movable';
 import type { XValue } from '@type/navigation';
+import type { ChartObjectList } from '@type/objectList';
 import type { AudioState, AxisType, BrailleState, DescriptionState, TextAside, TextState } from '@type/state';
 import type { BinRange } from '@util/binEdges';
 import type { ClusterRun } from '@util/clusters';
@@ -11,6 +12,7 @@ import { clusterRuns, heatmapClusters } from '@util/clusters';
 import { defaultFormat, listSeparator } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
+import { buildObjectList, counter, NO_DATA_FILTER, noDataFilter, sharedFilter, valueMeasure } from '@util/objectList';
 import { joinSelectorList, legacyListProblem, warnSelectors } from '@util/selectors';
 import { Svg } from '@util/svg';
 import { watchViewport } from '@util/viewport';
@@ -1206,5 +1208,41 @@ export class Heatmap extends AbstractTrace {
       // Use common finalization method
       this.finalizeNavigation();
     }
+  }
+
+  /**
+   * Every cell, as the `o` list offers them: by its value, narrowed to the
+   * column or the row the reader is on.
+   *
+   * @returns The list, or null for fewer than two cells
+   */
+  public override getObjectList(): ChartObjectList | null {
+    const columns = this.x.map((_, col) => this.columnLabel(col));
+    const rows = this.y.map((_, row) => this.cellLabels(row, 0)[1]);
+    const entered = !this.isInitialEntry;
+    return buildObjectList({
+      count: counter('model.objectCellsOne', 'model.objectCellsMany'),
+      items: this.heatmapValues.flatMap((values, row) => values.map((value, col) => ({
+        label: t('model.ganttLabelled', { name: columns[col] ?? '', label: rows[row] ?? '' }),
+        row,
+        col,
+        value: { label: this.z, value, axis: 'z' as const },
+        groups: [
+          ...(col === this.col ? ['column'] : []),
+          ...(row === this.row ? ['row'] : []),
+          ...(isMeasured(value) ? [] : [NO_DATA_FILTER]),
+        ],
+      }))),
+      measures: [valueMeasure(this.z)],
+      filters: [
+        ...(entered
+          ? [
+              sharedFilter('column', this.xAxis, columns[this.col] ?? ''),
+              sharedFilter('row', this.yAxis, rows[this.row] ?? ''),
+            ]
+          : []),
+        noDataFilter(),
+      ],
+    });
   }
 }

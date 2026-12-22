@@ -2,12 +2,14 @@ import type { ExtremaTarget } from '@type/extrema';
 import type { MaidrLayer, WaterfallKind, WaterfallPoint } from '@type/grammar';
 import type { Movable } from '@type/movable';
 import type { XValue } from '@type/navigation';
+import type { ChartObjectList } from '@type/objectList';
 import type { AudioState, BrailleState, DescriptionState, TextState } from '@type/state';
 import type { MessageKey } from '@util/i18n';
 import type { Dimension, NearestPoint } from './abstract';
 import { defaultFormat } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
+import { buildObjectList, counter } from '@util/objectList';
 import { Svg } from '@util/svg';
 import { AbstractTrace } from './abstract';
 import { isMeasured, missingText } from './bar';
@@ -453,5 +455,39 @@ export class WaterfallTrace extends AbstractTrace {
     }
 
     return null;
+  }
+
+  /**
+   * Every step, as the `o` list offers them: by what it contributed.
+   *
+   * A total contributes nothing, so it has no place in that order and sorts
+   * after the steps that do.
+   *
+   * @returns The list, or null for fewer than two steps
+   */
+  public override getObjectList(): ChartObjectList | null {
+    const nameOf = this.axisNamer('x');
+    return buildObjectList({
+      count: counter('model.objectStepsOne', 'model.objectStepsMany'),
+      items: this.points.map((point, col) => ({
+        label: nameOf(point.x),
+        row: 0,
+        col,
+        value: { label: this.yAxis, value: Number(point.delta), axis: 'y' as const },
+        detail: kindLabel(point.kind),
+        groups: [point.kind],
+      })),
+      measures: [{
+        id: 'contribution',
+        label: this.yAxis,
+        spoken: true,
+        of: ({ col }) => (this.points[col].kind === 'total' ? Number.NaN : Number(this.points[col].delta)),
+      }],
+      filters: [
+        { id: 'increase', label: t('model.statIncreases') },
+        { id: 'decrease', label: t('model.statDecreases') },
+        { id: 'total', label: t('model.objectFilterTotals') },
+      ],
+    });
   }
 }

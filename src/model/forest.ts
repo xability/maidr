@@ -1,8 +1,10 @@
 import type { ForestPoint, MaidrLayer } from '@type/grammar';
 import type { DescriptionState, TextState } from '@type/state';
+import type { IntervalListing } from './errorBar';
 import { defaultFormat, percentText } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
+import { counter } from '@util/objectList';
 import { ErrorBarTrace, intervalWidth } from './errorBar';
 
 /**
@@ -356,5 +358,39 @@ export class ForestTrace extends ErrorBarTrace {
       }
     }
     return best;
+  }
+
+  /**
+   * A forest plot lists its studies, by the weight each carries as well, and
+   * narrows them to the verdict each gives and to the pooled estimates.
+   *
+   * @returns The studies' part of the list
+   */
+  protected override listing(): IntervalListing {
+    return {
+      count: counter('model.objectStudiesOne', 'model.objectStudiesMany'),
+      measures: [{
+        id: 'weight',
+        label: `${t('model.asideWeight')} (%)`,
+        directions: ['descending'],
+        of: ({ point }) => {
+          const { weight } = point as ForestPoint;
+          return typeof weight === 'number' ? weight * 100 : Number.NaN;
+        },
+      }],
+      filters: [
+        { id: 'clear-of-null', label: t('model.forestVerdictDoesNotCross') },
+        { id: 'crosses-null', label: t('model.forestVerdictCrosses') },
+        { id: 'pooled', label: t('model.forestPooledEstimate') },
+      ],
+      groupsOf: (point) => {
+        const study = point as ForestPoint;
+        const crosses = this.crossesNull(study);
+        return [
+          ...(crosses === null ? [] : [crosses ? 'crosses-null' : 'clear-of-null']),
+          ...(study.pooled === true ? ['pooled'] : []),
+        ];
+      },
+    };
   }
 }

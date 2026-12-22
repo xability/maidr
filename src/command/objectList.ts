@@ -6,7 +6,7 @@ import type { Command } from './command';
 import { t } from '@util/i18n';
 
 /**
- * Opens the object list on a chart without axes, or closes it.
+ * Opens the object list on a chart that has one, or closes it.
  */
 export class ObjectListToggleCommand implements Command {
   private readonly objectListViewModel: ObjectListViewModel;

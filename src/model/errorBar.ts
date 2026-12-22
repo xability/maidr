@@ -2,12 +2,15 @@ import type { ExtremaTarget } from '@type/extrema';
 import type { ErrorBarPoint, MaidrLayer } from '@type/grammar';
 import type { Movable } from '@type/movable';
 import type { XValue } from '@type/navigation';
+import type { ChartObjectList, ObjectFilterOption } from '@type/objectList';
 import type { AudioState, AxisType, BrailleState, DescriptionState, TextState } from '@type/state';
 import type { MessageKey } from '@util/i18n';
+import type { ListedItem, ListedMeasure } from '@util/objectList';
 import type { Dimension, NearestPoint } from './abstract';
 import { Orientation } from '@type/grammar';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
+import { buildObjectList, counter, sharedFilter, valueMeasure } from '@util/objectList';
 import { Svg } from '@util/svg';
 import { AbstractTrace, named } from './abstract';
 import { missingText } from './bar';
@@ -294,6 +297,19 @@ function toGroups(
   return Array.isArray(data[0])
     ? (data as ErrorBarPoint[][])
     : [data as ErrorBarPoint[]];
+}
+
+/** A sample of the object list, with the point it stands for. */
+interface ListedSample extends ListedItem {
+  readonly point: ErrorBarPoint;
+}
+
+/** What a chart drawn with intervals adds to its object list; see {@link ErrorBarTrace.listing}. */
+export interface IntervalListing {
+  readonly count: (count: number) => string;
+  readonly measures: readonly ListedMeasure<ListedSample>[];
+  readonly filters: readonly ObjectFilterOption[];
+  readonly groupsOf: (point: ErrorBarPoint) => string[];
 }
 
 /**
@@ -1054,5 +1070,74 @@ export class ErrorBarTrace extends AbstractTrace {
     }
 
     return nearest;
+  }
+
+  /**
+   * Every sample, as the `o` list offers them: by its estimate, or by how
+   * wide its interval is. Choosing one keeps the bound or the estimate the
+   * reader is on.
+   *
+   * @returns The list, or null for fewer than two samples
+   */
+  public override getObjectList(): ChartObjectList | null {
+    const count = this.sections.length;
+    if (count === 0) {
+      return null;
+    }
+    const isHorizontal = this.orientation === Orientation.HORIZONTAL;
+    const nameOf = this.axisNamer(isHorizontal ? 'y' : 'x');
+    const axis = isHorizontal ? 'x' as const : 'y' as const;
+    const valueOf = this.axisNamer(axis);
+    const label = isHorizontal ? this.xAxis : this.yAxis;
+    const section = this.isInitialEntry ? this.valueRow : this.row % count;
+    const listing = this.listing();
+    const groupLabel = named(this.layer.axes?.z?.label, t('model.nounGroup'));
+
+    return buildObjectList({
+      count: listing.count,
+      items: this.groups.flatMap((group, at) => {
+        const groupName = this.groupNameAt(at);
+        return group.map((point, col) => {
+          const low = magnitudeOf(point, 'lower');
+          const high = magnitudeOf(point, 'upper');
+          const name = nameOf(point.x);
+          return {
+            label: groupName === undefined ? name : t('model.ganttLabelled', { name, label: groupName }),
+            row: at * count + section,
+            col,
+            ...(this.hasEstimate ? { value: { label, value: magnitudeOf(point, 'value'), axis } } : {}),
+            ...(isMeasured(low) && isMeasured(high)
+              ? { detail: t('model.spanRange', { min: valueOf(low), max: valueOf(high) }) }
+              : {}),
+            groups: [`group:${at}`, ...listing.groupsOf(point)],
+            point,
+          };
+        });
+      }),
+      measures: [
+        valueMeasure(label),
+        { id: 'width', label: t('model.objectMeasureIntervalWidth'), axis, of: ({ point }) => intervalWidth(point) },
+        ...listing.measures,
+      ],
+      filters: [
+        ...listing.filters,
+        ...this.groups.map((_, at) => sharedFilter(`group:${at}`, groupLabel, this.groupNameAt(at) ?? '')),
+      ],
+    });
+  }
+
+  /**
+   * What a chart drawn with intervals adds to the list of its samples.
+   *
+   * @returns Its word for them, its further orders, and its filters with the
+   *   ones a sample belongs to
+   */
+  protected listing(): IntervalListing {
+    return {
+      count: counter('model.objectIntervalsOne', 'model.objectIntervalsMany'),
+      measures: [],
+      filters: [],
+      groupsOf: () => [],
+    };
   }
 }

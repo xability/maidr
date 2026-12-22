@@ -1,10 +1,13 @@
 import type {
   ChartObject,
+  ChartObjectList,
   ObjectFilterOption,
   ObjectMeasure,
   ObjectOrder,
   ObjectSortOption,
+  ObjectValue,
 } from '@type/objectList';
+import type { AxisType } from '@type/state';
 import type { MessageKey } from '@util/i18n';
 import { getLocale, t } from '@util/i18n';
 
@@ -225,4 +228,149 @@ export function occurrenceKeys(): (name: string) => string {
     seen.set(name, count + 1);
     return JSON.stringify([name, count]);
   };
+}
+
+/** The id of the order by the value each row of the list opens with. */
+export const VALUE_MEASURE = 'value';
+
+/** The id of the filter for objects the chart names but measured nothing for. */
+export const NO_DATA_FILTER = 'no-data';
+
+/** One thing a chart lists, before the list works out its key and its orders. */
+export interface ListedItem {
+  /** What it is called, as its announcement names it. */
+  readonly label: string;
+  readonly row: number;
+  readonly col: number;
+  readonly value?: ObjectValue;
+  readonly detail?: string;
+  /** Its place in the author's data, where the chart lists it in another order. */
+  readonly declared?: number;
+  /** The ids of the filters it belongs to. */
+  readonly groups?: readonly string[];
+}
+
+/** A number the list can be ordered by, and how to read it off an item. */
+export interface ListedMeasure<T extends ListedItem = ListedItem> {
+  readonly id: string;
+  readonly label: string;
+  /** Whether each row already says it; see {@link ObjectMeasure.spoken}. */
+  readonly spoken?: boolean;
+  /** The axis whose format it is read in; see {@link ObjectMeasure.axis}. */
+  readonly axis?: AxisType;
+  /** Which ways it can be sorted, first offered first. Both, highest first, by default. */
+  readonly directions?: readonly ('ascending' | 'descending')[];
+  /** The item's number, or NaN where it has none. */
+  readonly of: (item: T) => number;
+}
+
+/** What a chart says to have its list built. */
+export interface ObjectListSpec<T extends ListedItem = ListedItem> {
+  /** How many there are, in words: "12 categories". */
+  readonly count: (count: number) => string;
+  /** Every item, in the chart's own order. */
+  readonly items: readonly T[];
+  /** The numbers to order by, the most useful first. */
+  readonly measures?: readonly ListedMeasure<T>[];
+  /** The filters the chart could offer, in order. */
+  readonly filters?: readonly ObjectFilterOption[];
+}
+
+/**
+ * The order by the value each row opens with.
+ * @param label - What the value is called: "Revenue"
+ * @returns The measure
+ */
+export function valueMeasure(label: string): ListedMeasure {
+  return { id: VALUE_MEASURE, label, spoken: true, of: item => item.value?.value ?? Number.NaN };
+}
+
+/**
+ * Builds a chart's object list from its items.
+ *
+ * What every chart's list has to get right is settled here once: a key taken
+ * from the item's name, so it survives a rebuild; an order only where it
+ * tells two items apart; a filter only where it narrows the list. A chart
+ * gives what it alone knows, its items, its numbers and its groups.
+ *
+ * One item is not a list: there is nothing to choose between, and no other
+ * item to find.
+ * @param spec - The items, and what they can be ordered and narrowed by
+ * @returns The list, or null for fewer than two items
+ */
+export function buildObjectList<T extends ListedItem>(spec: ObjectListSpec<T>): ChartObjectList | null {
+  const { items } = spec;
+  if (items.length < 2) {
+    return null;
+  }
+
+  const measures = spec.measures ?? [];
+  const keyOf = occurrenceKeys();
+  const keys = new Map([...items]
+    .sort((a, b) => (a.declared ?? 0) - (b.declared ?? 0))
+    .map(item => [item, keyOf(item.label)]));
+  const objects = items.map((item): ChartObject => ({
+    key: keys.get(item) ?? '',
+    label: item.label.trim() === '' ? t('common.missing') : item.label,
+    ...(item.value === undefined ? {} : { value: item.value }),
+    ...(item.detail === undefined ? {} : { detail: item.detail }),
+    row: item.row,
+    col: item.col,
+    measures: Object.fromEntries(measures.map(measure => [measure.id, measure.of(item)])),
+    groups: item.groups ?? [],
+  }));
+
+  const named = measures.map((measure): ObjectMeasure => ({
+    id: measure.id,
+    label: measure.label,
+    spoken: measure.spoken ?? false,
+    ...(measure.axis === undefined ? {} : { axis: measure.axis }),
+  }));
+  const sorts = [chartOrderSort()];
+  measures.forEach((measure, index) => {
+    if (measureVaries(objects, measure.id)) {
+      for (const direction of measure.directions ?? ['descending', 'ascending']) {
+        sorts.push(measureSort(named[index], direction));
+      }
+    }
+  });
+  sorts.push(nameSort());
+
+  return {
+    title: spec.count(items.length),
+    count: spec.count,
+    objects,
+    measures: named,
+    sorts,
+    filters: offerFilters(objects, spec.filters ?? []),
+  };
+}
+
+/**
+ * A filter named for the thing its members share: "Region: North".
+ * @param id - The filter's id
+ * @param name - What kind of thing it is: "Region"
+ * @param value - Which one: "North"
+ * @returns The filter
+ */
+export function sharedFilter(id: string, name: string, value: string): ObjectFilterOption {
+  return { id, label: t('model.objectFilterAttribute', { name, value }) };
+}
+
+/**
+ * The filter for objects with no value.
+ * @returns The filter
+ */
+export function noDataFilter(): ObjectFilterOption {
+  return { id: NO_DATA_FILTER, label: t('model.objectFilterNoData') };
+}
+
+/**
+ * A detail a row carries: "Retained: 40%".
+ * @param label - What it is
+ * @param value - Its value, already in words
+ * @returns The detail
+ */
+export function objectDetail(label: string, value: string): string {
+  return t('dialogs.objectDetail', { label, value });
 }

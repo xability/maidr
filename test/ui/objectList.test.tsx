@@ -297,3 +297,36 @@ describe('ObjectList', () => {
     expect(document.activeElement).toBe(row);
   });
 });
+
+describe('a list of thousands', () => {
+  const MANY = Array.from({ length: 5000 }, (_, index): ObjectListRow => (
+    { key: String(index), label: `Cell ${index}`, detail: '', current: false }
+  ));
+
+  it('should mount only the rows near the selection, each with its true position', () => {
+    renderList(view(MANY));
+
+    const options = screen.getAllByRole('option');
+    expect(options.length).toBeLessThan(200);
+    expect(options[0]).toHaveAttribute('aria-setsize', '5000');
+  });
+
+  it('should follow the selection to a row that was not mounted', () => {
+    const { viewModel } = renderList(view(MANY));
+
+    act(() => viewModel.selectIndex(4999));
+
+    expect(document.activeElement).toHaveAttribute('aria-posinset', '5000');
+    expect(screen.getAllByRole('option').length).toBeLessThan(200);
+  });
+
+  it('should bring in more rows when the list is scrolled to the end of them', () => {
+    renderList(view(MANY));
+    const before = screen.getAllByRole('option').length;
+
+    // jsdom lays nothing out, so every scroll is at both ends of the rows.
+    fireEvent.scroll(screen.getByRole('listbox'));
+
+    expect(screen.getAllByRole('option').length).toBeGreaterThan(before);
+  });
+});

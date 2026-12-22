@@ -1007,6 +1007,9 @@ export class TextService implements Observer<PlotState>, Disposable {
     if (state.gridPosition) {
       parts.push(t('text.gridCell', state.gridPosition));
     }
+    // The point the reader chose from the object list, which the cell holds.
+    parts.push(...(state.asides ?? []).map(aside =>
+      (verbose ? TextService.asideClause(aside) : aside.terse ?? aside.value)));
     if (dense) {
       parts.push(t('text.scatterPointCount', { count: points.length }));
     }
