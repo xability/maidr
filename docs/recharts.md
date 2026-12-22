@@ -93,7 +93,7 @@ function AccessibleBarChart() {
 | `parallelConfig` | `ParallelAxesConfig` | Parallel only | The axes in draw order, naming the raw fields, and the observation's label key. |
 | `ridgelineConfig` | `RidgelineCurveConfig` | Ridgeline only | Group key, value key, and the density key — the density BEFORE the ridge offset. |
 | `hexbinConfig` | `HexbinLatticeConfig` | Hexbin | Bin centre, count and lattice row keys. |
-| `scatterConfig` | `ScatterSeriesConfig` | Scatter | The key of a bubble chart's third value and its name, and the key naming each row's group. |
+| `scatterConfig` | `ScatterSeriesConfig` | Scatter | The key of a bubble chart's third value and its name, the key naming each row's group, and which axes are drawn with `scale="log"`. |
 | `boxenConfig` | `BoxenLadderConfig` | Boxen | Median, ladder and outlier keys, and the class names the ladder's segments and the outliers' `<Scatter>` carry. |
 | `selectorOverride` | `string` | No | Custom CSS selector for SVG highlighting (see Advanced section). |
 
@@ -1833,6 +1833,8 @@ interface ScatterSeriesConfig {
   zKey?: string;       // Key for each point's third value (the <ZAxis dataKey>)
   zLabel?: string;     // What it measures (the <ZAxis name>); defaults to zKey
   groupKey?: string;   // Key for the group a row belongs to, one <Scatter> per group
+  xScale?: 'linear' | 'log'; // 'log' where <XAxis scale="log"> is, for the cells of grid navigation
+  yScale?: 'linear' | 'log'; // 'log' where <YAxis scale="log"> is
   groupLabel?: string; // What the groups are, as a legend's title would say
 }
 ```

@@ -352,8 +352,9 @@ navigation. The size holds for every category of the plot, and when you leave
 the chart and come back, until the page is reloaded.
 
 A plot whose axes declare a `min`, `max` and `tickStep` starts with the cells
-they describe. Any other is cut 5 by 5 over the range of its points, evenly
-even on a logarithmic axis. A plot says it has no grid to divide when all its
+they describe. Any other is cut 5 by 5 over the range of its points. Along an
+axis the chart declares logarithmic, each cell covers the same share of the
+axis as drawn, such as 1 to 10 and then 10 to 100. A plot says it has no grid to divide when all its
 points share one x or one y, or when an axis holds names and declares no grid.
 A volcano or Manhattan plot has one only when its axes declare it. Those, and
 a quadrant chart or Wardley map, start in rows and columns, with the grid a

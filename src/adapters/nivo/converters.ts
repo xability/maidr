@@ -14,6 +14,7 @@ import type {
 } from '@type/grammar';
 import type { NivoAdapterConfig, NivoChartType, NivoLayerInfo } from './types';
 import { withHeatmapClusters } from '@adapters/shared/heatmapClusters';
+import { withLogScale } from '@adapters/shared/logScale';
 import { pieGeometry } from '@adapters/shared/pieGeometry';
 import { drawsPrCurves } from '@adapters/shared/prCurveAxes';
 import { Orientation, TraceType } from '@type/grammar';
@@ -493,7 +494,9 @@ function scatterLayers(props: Props): NivoLayerInfo[] {
   const zAxisLabel = size && read.some(entry => entry.points.some(point => point.z !== undefined))
     ? size.label
     : undefined;
-  const shared = { xAxisLabel, yAxisLabel, ...(zAxisLabel ? { zAxisLabel } : {}), legend };
+  const isLog = (scale: unknown): boolean => (scale as Datum | null | undefined)?.type === 'log';
+  const logAxes = { x: isLog(props.xScale), y: isLog(props.yScale) };
+  const shared = { xAxisLabel, yAxisLabel, logAxes, ...(zAxisLabel ? { zAxisLabel } : {}), legend };
   const grouped = read.length > 1 && new Set(legend).size === legend.length;
   const layers: NivoLayerInfo[] = grouped
     ? [{
@@ -979,7 +982,7 @@ export function toMaidrLayer(layer: NivoLayerInfo, selectors?: MaidrLayer['selec
       return {
         ...base,
         type: TraceType.SCATTER,
-        axes,
+        axes: layer.logAxes ? withLogScale(axes, layer.logAxes) : axes,
         ...(data.groups ? { scatterGroups: data.groups } : {}),
         data: data.points,
       };

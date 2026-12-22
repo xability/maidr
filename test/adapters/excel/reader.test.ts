@@ -568,3 +568,24 @@ describe('cell addresses', () => {
     expect(joinLabelLevels([['Q1'], [''], ['Q3']], 'rows')).toEqual(['Q1', '', 'Q3']);
   });
 });
+
+describe('the scale of a scatter chart\'s axes', () => {
+  const SCATTER: FakeChartData = {
+    ...SALES,
+    chartType: 'XYScatter',
+    series: [{ name: 'Income', chartType: 'XYScatter', xValues: ['1', '1000'], yValues: ['2', '3'] }],
+  };
+
+  it('says which is logarithmic', async () => {
+    const { snapshot } = await read(book([{ ...SCATTER, logAxes: ['category'] }]));
+
+    expect(snapshot.axes?.category).toEqual({ title: { text: 'Quarter', visible: true }, log: true });
+    expect(snapshot.axes?.value?.log).toBeUndefined();
+  });
+
+  it('keeps the titles when Excel cannot say', async () => {
+    const { snapshot } = await read(book([{ ...SCATTER, logAxes: ['category'], rejectsScaleType: true }]));
+
+    expect(snapshot.axes?.category).toEqual({ title: { text: 'Quarter', visible: true } });
+  });
+});

@@ -122,6 +122,15 @@ describe('readChartPart', () => {
     expect(snapshot.series[0]).toMatchObject({ splitType: 'SplitByPosition', splitValue: 3 });
   });
 
+  it('should say which axis of a scatter is logarithmic', () => {
+    const x = valAx({ id: 3, cross: 4, position: 'b' }).replace('<c:scaling>', '<c:scaling><c:logBase val="10"/>');
+    const snapshot = read(chartSpace(`<c:scatterChart><c:scatterStyle val="lineMarker"/>${
+      ser({ idx: 0, name: 'P', extra: NO_LINE, xVal: numRef([1, 10, 1000]), yVal: numRef([2.5, 3.5, 1.25]) })
+    }${axIds(3, 4)}</c:scatterChart>${x}${valAx({ id: 4, cross: 3 })}`));
+
+    expect(snapshot.axes).toEqual({ category: { log: true }, value: {} });
+  });
+
   it('should read a scatter whose lines have no fill as markers only, and number its points when its x values are text', () => {
     const xml = chartSpace(`<c:scatterChart><c:scatterStyle val="lineMarker"/>${
       ser({ idx: 0, name: 'P', extra: NO_LINE, xVal: strRef(['a', 'b', 'c']), yVal: numRef([2.5, 3.5, 1.25]) })

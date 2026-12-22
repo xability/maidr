@@ -137,6 +137,7 @@ interface MaidrLayer {
   //     min?: number;        // Minimum value
   //     max?: number;        // Maximum value
   //     tickStep?: number;   // Tick spacing
+  //     scale?: 'linear' | 'log'; // Of a scatter plot's axis
   //     format?: AxisFormat; // Per-axis value formatting
   //   }
   data: BarPoint[] | BoxPoint[] | LinePoint[][] | ScatterPoint[] | ...;

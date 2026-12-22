@@ -42,6 +42,7 @@ import type { ApexChartsAdapterOptions, ApexChartsInstance } from './types';
 import { Orientation, TraceType } from '../../type/grammar';
 import { legendText } from '../../util/scatterGroup';
 import { withHeatmapClusters } from '../shared/heatmapClusters';
+import { withLogScale } from '../shared/logScale';
 import {
   percentileBandPoints,
   readPercentileBandOptions,
@@ -67,6 +68,7 @@ import {
   toNumber,
   visibleSeries,
   xAt,
+  yAxisOf,
   yAxisTitle,
 } from './read';
 import {
@@ -1194,11 +1196,11 @@ function scatterAxes(ctx: Context, indices: number[], data: ScatterPoint[]): Mai
   const sized = data.some(point => typeof point.z === 'number');
   const said = textOf(ctx.chart.w.config.tooltip?.z?.title)?.replace(/\s*:\s*$/, '').trim();
   const z = ctx.labels.z ?? (said === '' ? undefined : said);
-  return {
+  return withLogScale({
     x: positionalXAxis(ctx, [data]),
     y: axis(yLabelOf(ctx, indices)),
     ...(sized && z !== undefined ? { z: axis(z) } : {}),
-  };
+  }, { x: false, y: yAxisOf(ctx.chart, indices[0])?.logarithmic === true });
 }
 
 /**

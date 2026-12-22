@@ -84,6 +84,8 @@ function fakeSeries(series: FakeSeries, horizontal: boolean): EChartsSeriesModel
 }
 
 interface FakeChart {
+  /** Whether the x axis is `type: 'log'`. */
+  log?: boolean;
   series: FakeSeries[];
   xName?: string;
   yName?: string;
@@ -94,7 +96,7 @@ interface FakeChart {
 function fakeInstance(chart: FakeChart): EChartsInstance {
   const horizontal = Boolean(chart.horizontal);
   const components: Record<string, Record<string, unknown>[]> = {
-    xAxis: [{ name: chart.xName, type: horizontal ? 'value' : 'category' }],
+    xAxis: [{ name: chart.xName, type: chart.log ? 'log' : horizontal ? 'value' : 'category' }],
     yAxis: [{ name: chart.yName, type: horizontal ? 'category' : 'value' }],
     title: chart.title === undefined ? [] : [{ text: chart.title }],
   };
@@ -393,6 +395,16 @@ describe('an eCharts scatter chart', () => {
       { x: 2, y: 4 },
       { x: 3, y: 1 },
     ]);
+  });
+
+  it('declares a log axis', () => {
+    const [layer] = layersOf(
+      { series: [{ type: 'scatter', values: [2, 4, 1], positions: [1, 20, 300] }], log: true },
+      drawnChart(3, 0),
+    );
+
+    expect(layer.axes?.x?.scale).toBe('log');
+    expect(layer.axes?.y?.scale).toBeUndefined();
   });
 
   it('counts only the points it will emit', () => {

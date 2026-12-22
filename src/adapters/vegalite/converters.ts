@@ -6525,6 +6525,12 @@ function convertLayerSpec(
       // for a measurement no point has.
       if (measure && points.some(point => point.z !== undefined))
         axes.z = { label: measure.title || measure.field };
+      // The compiled scale too: a layered spec's shared one can be set by
+      // another layer's encoding.
+      for (const channel of ['x', 'y'] as const) {
+        if (encoding[channel]?.scale?.type === 'log' || readScale(view, channel, place.scopes)?.type === 'log')
+          axes[channel] = { ...axes[channel], scale: 'log' };
+      }
       break;
     }
     // The ticks stand on whichever axis is bound; a rug beside the y axis

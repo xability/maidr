@@ -106,3 +106,24 @@ describe('victory charts over dates', () => {
     expect(scatter.axes?.x?.format).toBeUndefined();
   });
 });
+
+describe('a Victory scatter on a log scale', () => {
+  const scales = (scale: unknown, of: 'chart' | 'mark'): (string | undefined)[] => {
+    const own = of === 'mark' ? { scale } : {};
+    const layer = layerOf(createElement(VictoryScatter, { data: series([1, 10, 100]), ...own }), of === 'chart' ? { scale } : {});
+    return [layer.axes?.x?.scale, layer.axes?.y?.scale];
+  };
+
+  it('declares the axes the chart or the mark puts on one', () => {
+    expect(scales({ x: 'log', y: 'linear' }, 'chart')).toEqual(['log', undefined]);
+    expect(scales({ y: 'log' }, 'mark')).toEqual([undefined, 'log']);
+    expect(scales('log', 'chart')).toEqual(['log', 'log']);
+    expect(scales('linear', 'chart')).toEqual([undefined, undefined]);
+  });
+
+  it('knows a d3 log scale by its base', () => {
+    const log = Object.assign(() => 0, { base: () => 10 });
+
+    expect(scales({ x: log, y: () => 0 }, 'chart')).toEqual(['log', undefined]);
+  });
+});

@@ -456,16 +456,16 @@ function titleText(title: Element | null): string | undefined {
   return cached === undefined || cached === '' ? undefined : cached;
 }
 
-/** An axis' title, shown when the axis is. */
+/** An axis' title, shown when the axis is, and whether it is logarithmic. */
 function axisSnapshot(axis: Element | null): ExcelAxisSnapshot | undefined {
   if (axis === null) {
     return undefined;
   }
   const text = titleText(child(axis, NS.c, 'title'));
-  if (text === undefined) {
-    return {};
-  }
-  return { title: { text, visible: !truthy(val(axis, 'delete', '0')) } };
+  return {
+    ...(text === undefined ? {} : { title: { text, visible: !truthy(val(axis, 'delete', '0')) } }),
+    ...(child(child(axis, NS.c, 'scaling'), NS.c, 'logBase') === null ? {} : { log: true }),
+  };
 }
 
 /**

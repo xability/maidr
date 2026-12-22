@@ -220,3 +220,17 @@ describe('a highcharts scatter that stays as it was', () => {
     ]);
   });
 });
+
+describe('a scatter on a logarithmic axis', () => {
+  it('declares it, one series or several', () => {
+    const log = fakeAxis({ options: { type: 'logarithmic' } });
+    const data = [{ x: 1, y: 10 }, { x: 2, y: 1000 }];
+    const [one] = layersOf(chartOf([{ name: 'Bay', data, yAxis: log }]));
+    const [several] = layersOf(chartOf([{ name: 'Bay', data, yAxis: log }, { name: 'Cape', data, yAxis: log }]));
+
+    for (const layer of [one, several]) {
+      expect(layer.axes?.y?.scale).toBe('log');
+      expect(layer.axes?.x?.scale).toBeUndefined();
+    }
+  });
+});

@@ -245,3 +245,10 @@ test('start a scatter whose axes describe no grid in one cut from its points', a
   await page.keyboard.press('Alt+Shift+ArrowUp');
   await expect(rotor).toContainText('GRID NAVIGATION: 5 by 5 GRID');
 });
+
+test('cut a scatter on logarithmic axes evenly along them as they are drawn', async ({ page }) => {
+  await new ScatterPage(page).open({ scale: 'log' });
+
+  await hear(page, 'ArrowRight', 'Cell [5,1]', 'X is 1 through 1.52', '(1, 3)');
+  await hear(page, 'ArrowRight', 'Cell [5,2]', 'X is 1.52 through 2.3', 'no points');
+});

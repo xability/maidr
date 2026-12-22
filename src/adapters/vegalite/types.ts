@@ -35,7 +35,7 @@ export interface VegaView {
    * the SVG DOM order so MAIDR's index-based highlighting matches the
    * visible chart.
    */
-  scale: (name: string) => { domain: () => unknown[] } | undefined;
+  scale: (name: string) => { domain: () => unknown[]; type?: string } | undefined;
   /**
    * Serialise the view's state. The adapter uses it for one thing only:
    * enumerating the **names** of every registered dataset, so it can reach

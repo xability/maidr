@@ -66,6 +66,7 @@ import type {
   AnyChartTreeItem,
 } from './types';
 import { withHeatmapClusters } from '@adapters/shared/heatmapClusters';
+import { withLogScale } from '@adapters/shared/logScale';
 import { isAngle, pieGeometry } from '@adapters/shared/pieGeometry';
 import { nextId } from '@adapters/shared/selectorUtil';
 import { readTimesOfDay, timeOfDayOptions } from '@adapters/shared/timeOfDay';
@@ -6775,6 +6776,26 @@ function scatterRowIndices(series: AnyChartSeries, rows: Array<Record<string, un
   return rows.flatMap((row, index) => (readScatterPoint(row, ordinalX, bubble) === null ? [] : [index]));
 }
 
+/**
+ * A scatter layer's axes, with each one AnyChart draws on a `log` scale
+ * declared so.
+ *
+ * @param series - A scatter-like series
+ * @param axes - The layer's axes so far
+ * @returns The axes
+ */
+function withLogAxes(series: AnyChartSeries, axes: MaidrLayer['axes']): Pick<MaidrLayer, 'axes'> {
+  const isLog = (key: 'xScale' | 'yScale'): boolean => {
+    try {
+      return series[key]?.()?.getType?.() === 'log';
+    } catch {
+      return false;
+    }
+  };
+  const drawn = withLogScale(axes, { x: isLog('xScale'), y: isLog('yScale') });
+  return drawn ? { axes: drawn } : {};
+}
+
 function buildScatterLayer(
   series: AnyChartSeries,
   seriesIndex: number,
@@ -6785,7 +6806,7 @@ function buildScatterLayer(
     id: String(seriesIndex),
     type: TraceType.SCATTER,
     ...(selectors ? { selectors } : {}),
-    ...bubbleSizeAxis(data),
+    ...withLogAxes(series, bubbleSizeAxis(data).axes),
     data,
   };
 }
@@ -6960,7 +6981,7 @@ function buildScatterCloudLayer(
     id: members.map(({ index }) => String(index)).join('-'),
     type: TraceType.SCATTER,
     selectors: drawn.map(({ index }) => `${scope}[${POINT_ATTR}^="${stamp}${index}-"]`).join(', '),
-    ...bubbleSizeAxis(data),
+    ...withLogAxes(members[0].series, bubbleSizeAxis(data).axes),
     scatterGroups: {
       ...(label ? { label } : {}),
       levels: members.map(({ series }) => readSeriesName(series) as string),
