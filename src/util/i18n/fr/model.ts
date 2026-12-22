@@ -1067,7 +1067,7 @@ export const model = {
   'model.asideIncomingFlow': 'Flux entrant',
   'model.asideBorder': 'Frontière',
   'model.rotorUnitOverlaps': 'Chevauchements',
-  'model.rotorNounOverlaps': 'intervalles qui se chevauchent',
+  'model.rotorNounOverlaps': 'chevauchement',
   'model.asideOverlap': 'Chevauchement',
   'model.ganttShared': '{position}, {length} en commun',
   'model.rotorUnitTurns': 'Points de retournement',
@@ -1075,6 +1075,8 @@ export const model = {
   'model.asideTurn': 'Point de retournement',
   'model.turnPeak': 'sommet, hausse de {change} depuis {x}',
   'model.turnTrough': 'creux, baisse de {change} depuis {x}',
+  'model.turnPeakFrom': 'sommet, hausse depuis {value} à {x}',
+  'model.turnTroughFrom': 'creux, baisse depuis {value} à {x}',
   'model.turnPeakAt': 'sommet {value} à {x}',
   'model.turnTroughAt': 'creux {value} à {x}',
 } satisfies Partial<Record<MessageKey, string>>;

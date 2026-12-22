@@ -866,7 +866,7 @@ export class FlowTrace extends AbstractTrace implements PointCloudHighlightable 
       .map(edge => this.nodes[key === OUT_ROTOR_KEY ? edge.to : edge.from]),
     place: node => ({ row: node.index, col: node.stage }),
     carriesOn: true,
-    returns: true,
+    returns: () => true,
   });
 
   /**

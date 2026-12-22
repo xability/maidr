@@ -1070,6 +1070,8 @@ export const model = {
   'model.asideTurn': '转折点',
   'model.turnPeak': '峰，自{x}起上升 {change}',
   'model.turnTrough': '谷，自{x}起下降 {change}',
+  'model.turnPeakFrom': '峰，自{x}处的 {value} 上升',
+  'model.turnTroughFrom': '谷，自{x}处的 {value} 下降',
   'model.turnPeakAt': '{x}处峰值 {value}',
   'model.turnTroughAt': '{x}处谷值 {value}',
 } satisfies Partial<Record<MessageKey, string>>;

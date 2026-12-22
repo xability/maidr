@@ -15,7 +15,7 @@ import type { TurningPoint } from '@util/turningPoints';
 import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
 import { TraceType } from '@type/grammar';
 import { Constant } from '@util/constant';
-import { defaultFormat, defaultLabelFormat } from '@util/format';
+import { defaultFormat, defaultLabelFormat, FormatUtil } from '@util/format';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import { warnSelectors } from '@util/selectors';
@@ -1066,14 +1066,24 @@ export class LineTrace extends AbstractTrace {
     }
     const values = this.lineValues[this.row];
     const since = turns[at - 1]?.index ?? values.findIndex(isMeasured);
-    const value = t(turns[at].kind === 'peak' ? 'model.turnPeak' : 'model.turnTrough', {
-      change: this.yText(Number(Math.abs(values[this.col] - values[since]).toPrecision(12))),
-      x: this.xText(this.row, since),
-    });
+    const peak = turns[at].kind === 'peak';
+    const x = this.xText(this.row, since);
+    // A date or a producer's own function writes a reading, not a difference:
+    // thirty days between two dates would be said as a day in January 1970.
+    const format = FormatUtil.axisFormat(this.layer, 'y');
+    const value = format?.function !== undefined || format?.type === 'date'
+      ? t(peak ? 'model.turnPeakFrom' : 'model.turnTroughFrom', {
+          value: this.yText(values[since]),
+          x,
+        })
+      : t(peak ? 'model.turnPeak' : 'model.turnTrough', {
+          change: this.yText(Number(Math.abs(values[this.col] - values[since]).toPrecision(12))),
+          x,
+        });
     return { asides: [{ label: t('model.asideTurn'), value }] };
   }
 
-  /** A y reading or difference, as the axis writes one. */
+  /** A y reading, as the axis writes one. */
   private yText(value: number): string {
     return (this.authoredFormat('y') ?? defaultFormat)(value);
   }

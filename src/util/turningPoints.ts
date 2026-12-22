@@ -17,7 +17,7 @@ const SMALLEST_SWING = 0.1;
  * through those would be no shorter than walking it, so there the swing asked
  * for is doubled until what is left is worth stepping through.
  */
-const LARGEST_SHARE = 0.2;
+const LARGEST_SHARE = 1 / 3;
 
 /**
  * The peaks and troughs that shape a series, ignoring its small wiggles.

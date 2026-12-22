@@ -1085,6 +1085,8 @@ export const model = {
   'model.asideTurn': 'Turning point',
   'model.turnPeak': 'peak, up {change} since {x}',
   'model.turnTrough': 'trough, down {change} since {x}',
+  'model.turnPeakFrom': 'peak, up from {value} at {x}',
+  'model.turnTroughFrom': 'trough, down from {value} at {x}',
   'model.turnPeakAt': 'peak {value} at {x}',
   'model.turnTroughAt': 'trough {value} at {x}',
 } as const;

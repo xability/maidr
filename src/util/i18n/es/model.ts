@@ -1076,6 +1076,8 @@ export const model = {
   'model.asideTurn': 'Punto de giro',
   'model.turnPeak': 'pico, sube {change} desde {x}',
   'model.turnTrough': 'valle, baja {change} desde {x}',
+  'model.turnPeakFrom': 'pico, sube desde {value} en {x}',
+  'model.turnTroughFrom': 'valle, baja desde {value} en {x}',
   'model.turnPeakAt': 'pico {value} en {x}',
   'model.turnTroughAt': 'valle {value} en {x}',
 } satisfies Partial<Record<MessageKey, string>>;

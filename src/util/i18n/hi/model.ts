@@ -1067,6 +1067,8 @@ export const model = {
   'model.asideTurn': 'मोड़ बिंदु',
   'model.turnPeak': 'शिखर, {x} से {change} ऊपर',
   'model.turnTrough': 'गर्त, {x} से {change} नीचे',
+  'model.turnPeakFrom': 'शिखर, {x} पर {value} से ऊपर',
+  'model.turnTroughFrom': 'गर्त, {x} पर {value} से नीचे',
   'model.turnPeakAt': '{x} पर शिखर {value}',
   'model.turnTroughAt': '{x} पर गर्त {value}',
 } satisfies Partial<Record<MessageKey, string>>;

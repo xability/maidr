@@ -119,6 +119,24 @@ describe('following the edges of a directed graph and coming back', () => {
     const start = textOf(trace).main.value;
     expect(walk(trace, 'outputs', 'right', 'down')[1]).toBe(start);
   });
+
+  test('a line drawn once and declared each way does not lead back', () => {
+    const trace = entered({
+      type: TraceType.DIRECTED_GRAPH,
+      data: [
+        { id: 'a', inputs: ['b'], inputEdges: ['line'] },
+        { id: 'b', inputs: ['a'], inputEdges: ['line'] },
+      ],
+    });
+    expect(walk(trace, 'outputs', 'right', 'down')[1]).toBeNull();
+  });
+
+  test('Down on the other unit does not go back over the edge just followed', () => {
+    const trace = steps();
+    walk(trace, 'outputs', 'right');
+    trace.setRotorFilterUnit('inputs');
+    expect(walk(trace, 'inputs', 'down', 'up')).toEqual([null, 'Start']);
+  });
 });
 
 describe('following the flows of a sankey and coming back', () => {
@@ -202,6 +220,10 @@ describe('the tasks that overlap one another', () => {
     expect(units(plan([[['A', 0, 5]], [['B', 5, 9]]]))).not.toContain('overlaps');
   });
 
+  test('do not include a handover computed with float noise', () => {
+    expect(units(plan([[['A', 0, 0.1 + 0.2]], [['B', 0.3, 1]]]))).not.toContain('overlaps');
+  });
+
   test('include a milestone, which shares no time', () => {
     const trace = plan([[['Design', 0, 10]], [['Review', 0, 0]], [['Sign-off', 10, 10]]]);
     expect(units(trace)).toContain('overlaps');
@@ -231,6 +253,13 @@ describe('the turning points of a line', () => {
     expect(walk(trace, 'turns', 'right')).toEqual([2010]);
     expect(aside(trace, 'Turning point')).toBe('trough, down 8 since 2006');
     expect(walk(trace, 'turns', 'right', 'right', 'left')).toEqual([2015, null, 2010]);
+  });
+
+  test('name the reading left behind where the axis cannot write a difference', () => {
+    const trace = line(shape, { axes: { y: { label: 'Kelvin', format: { function: 'return (value - 273) + " C"' } } } });
+    trace.setRotorFilterUnit('turns');
+    walk(trace, 'turns', 'right');
+    expect(aside(trace, 'Turning point')).toBe('peak, up from -273 C at 2000');
   });
 
   test('are named only while the reader is looking for them', () => {

@@ -261,8 +261,10 @@ export class GanttTrace extends AbstractTrace {
       .flatMap((lane, row) => lane.map((point, col) => ({
         row,
         col,
-        start: Number(point.start),
-        close: closeOf(point, this.inclusive),
+        // Cleaned as the lengths are, or a task ending at 0.1 + 0.2 would
+        // overlap the one that takes over from it at 0.3.
+        start: withoutFloatNoise(Number(point.start)),
+        close: withoutFloatNoise(closeOf(point, this.inclusive)),
       })))
       .filter(({ start, close }) => isMeasured(start) && isMeasured(close) && close >= start)
       .sort((a, b) => (a.start - b.start) || (a.row - b.row) || (a.col - b.col));

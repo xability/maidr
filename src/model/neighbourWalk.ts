@@ -28,11 +28,12 @@ export interface NeighbourWalkOptions<T> {
    */
   readonly carriesOn?: boolean;
   /**
-   * Whether Down may lead straight back to the item just come from when it is
-   * the only way on. A loop in a directed graph is one; a border, which is
-   * always crossed both ways, is not.
+   * Whether Down may lead from an item straight back to the one just come
+   * from, when that is the only way on. A loop in a directed graph does; a
+   * border does not, being the one line crossed both ways. Never, when left
+   * out.
    */
-  readonly returns?: boolean;
+  readonly returns?: (item: T, to: T, key: string) => boolean;
 }
 
 /**
@@ -105,7 +106,11 @@ export class NeighbourWalk<T> {
     if (direction === 'down') {
       const neighbours = this.options.neighbours(item, key);
       const onward = neighbours.findIndex(other => other !== step?.from);
-      const index = onward === -1 && this.options.returns ? 0 : onward;
+      // Only on the unit that led here: on the other one, the way back is the
+      // very edge just followed, read from its far end.
+      const loops = onward === -1 && step !== null && step.key === key
+        && (this.options.returns?.(item, step.from, key) ?? false);
+      const index = loops ? 0 : onward;
       return this.setOut(step, item, key, index, 'right');
     }
     if (step === null || step.key !== key) {

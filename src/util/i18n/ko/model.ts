@@ -1074,6 +1074,8 @@ export const model = {
   'model.asideTurn': '전환점',
   'model.turnPeak': '고점, {x}부터 {change} 상승',
   'model.turnTrough': '저점, {x}부터 {change} 하락',
+  'model.turnPeakFrom': '고점, {x}의 {value}에서 상승',
+  'model.turnTroughFrom': '저점, {x}의 {value}에서 하락',
   'model.turnPeakAt': '{x}에서 고점 {value}',
   'model.turnTroughAt': '{x}에서 저점 {value}',
 } satisfies Partial<Record<MessageKey, string>>;

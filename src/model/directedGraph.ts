@@ -309,7 +309,9 @@ export class DirectedGraphTrace extends AbstractTrace implements PointCloudHighl
   private readonly edgeWalk = new NeighbourWalk<GraphItem>({
     neighbours: (item, key) => (key === OUT_ROTOR_KEY ? item.outputs : item.inputs),
     place: item => ({ row: item.depth, col: item.index }),
-    returns: true,
+    returns: (item, to, key) => (key === OUT_ROTOR_KEY
+      ? this.hasSeparateEdge(item, to)
+      : this.hasSeparateEdge(to, item)),
   });
 
   /**
@@ -446,6 +448,22 @@ export class DirectedGraphTrace extends AbstractTrace implements PointCloudHighl
       }
     }));
     return { successors, predecessors, edges: ids.size + unnamed, labels, drawn };
+  }
+
+  /**
+   * Whether an edge leads from one item to another that is not just a line
+   * between them, declared each way, read backwards: see {@link hasCycle}.
+   *
+   * @param from - The item the edge leaves
+   * @param to - The item it arrives at
+   * @returns True when such an edge is drawn
+   */
+  private hasSeparateEdge(from: GraphItem, to: GraphItem): boolean {
+    return from.members.some(source => to.members.some((target) => {
+      const back = this.drawnEdges.get(`${target}>${source}`);
+      return [...(this.drawnEdges.get(`${source}>${target}`)?.keys() ?? [])]
+        .some(edge => edge === '' || !back?.has(edge));
+    }));
   }
 
   /**

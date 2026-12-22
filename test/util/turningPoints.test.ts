@@ -27,12 +27,18 @@ describe('findTurningPoints', () => {
     expect(findTurningPoints([100, 101, ...fall])).toEqual([]);
   });
 
+  test('finds a dip that comes round every week', () => {
+    const weekly = Array.from({ length: 70 }, (_, i) => (i % 7 === 6 ? 10 : 50));
+    expect(findTurningPoints(weekly).filter(turn => turn.kind === 'trough').map(turn => turn.index))
+      .toEqual([6, 13, 20, 27, 34, 41, 48, 55, 62]);
+  });
+
   test('keeps few enough turns on a noisy series to be worth stepping through', () => {
     // A slow wave under a wiggle a third its size.
     const noisy = Array.from({ length: 200 }, (_, i) =>
       Math.sin(i / 25) * 10 + (i % 2 === 0 ? 3 : -3));
     const turns = findTurningPoints(noisy);
     expect(turns.length).toBeGreaterThan(0);
-    expect(turns.length).toBeLessThanOrEqual(40);
+    expect(turns.length).toBeLessThanOrEqual(200 / 3);
   });
 });
