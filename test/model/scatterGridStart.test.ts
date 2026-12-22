@@ -71,6 +71,7 @@ describe('the grid of a scatter whose axes describe none', () => {
   it('has none without a range, on named axes, or on a volcano plot', () => {
     expect(scatterGrid(layer({ data: [{ x: 1, y: 1 }, { x: 1, y: 2 }] }))).toBeNull();
     expect(scatterGrid(layer({ data: [] }))).toBeNull();
+    expect(scatterGrid(layer({ data: [{ x: 1, y: 1 }] }))).toBeNull();
     expect(scatterGrid(layer({ data: [{ x: 1, y: 1, xLabel: 'Mon' }, { x: 2, y: 2 }] }))).toBeNull();
     expect(scatterGrid(layer({ type: TraceType.VOLCANO }))).toBeNull();
     expect(startsInGrid(FIT)).toBe(false);
@@ -109,6 +110,20 @@ describe('starting a scatter in grid navigation', () => {
     trace().setGridDivision({ rows: 2, cols: 2 });
     expect(context.enterIfInitialEntry()).toBe(true);
     expect(trace().getGridPosition()).toEqual({ row: 2, col: 1 });
+  });
+
+  it('enters at the leftmost point that has both values and is in the grid', () => {
+    const missing = [{ x: 0, y: Number.NaN }, { x: Number.NaN, y: 0 }, { x: 1, y: 9 }, { x: 5, y: 1 }];
+    const derived = open(layer({ data: missing }));
+    derived.rotor.moveRight();
+    expect(derived.trace().highlightedPointIndices).toEqual([2]);
+
+    const axis = { min: 1, max: 9, tickStep: 2 };
+    const declared = open(layer({ data: missing, axes: { x: axis, y: axis } }));
+    declared.rotor.moveRight();
+    expect(declared.trace().highlightedPointIndices).toEqual([2]);
+    declared.rotor.moveToPrevRotorUnit();
+    expect(declared.trace().highlightedPointIndices).toEqual([2]);
   });
 
   it('turns to rows and columns at the point of the cell, and back to the cell', () => {

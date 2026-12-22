@@ -100,13 +100,16 @@ function authoredAxis(layer: MaidrLayer, key: 'x' | 'y'): GridAxis | null {
   return isGrid ? axis : null;
 }
 
-/** The range of the points along an axis, cut evenly; null when it is a single value. */
+/**
+ * The range along an axis of the points that have both values, cut evenly;
+ * null when it is a single value.
+ */
 function pointsAxis(layer: MaidrLayer, key: 'x' | 'y'): GridAxis | null {
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
   for (const point of layer.data as ScatterPoint[]) {
     const value = point[key];
-    if (Number.isFinite(value)) {
+    if (Number.isFinite(point.x) && Number.isFinite(point.y)) {
       min = Math.min(min, value);
       max = Math.max(max, value);
     }

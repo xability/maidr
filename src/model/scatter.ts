@@ -2684,7 +2684,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     this.isInGridMode = enabled;
     if (enabled) {
       const point = this.cellExitIndex ?? this.pointModeExitIndex ?? this.computeEntryPointIndex();
-      const cell = this.gridCellOf(point);
+      const cell = this.gridCellOf(point) ?? (this.isInitialEntry ? this.firstOccupiedCell() : null);
       this.gridRow = cell?.row ?? 0;
       this.gridCol = cell?.col ?? 0;
       this.pointModeExitIndex = null;
@@ -2744,6 +2744,20 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     ));
   }
 
+  /**
+   * The cell of the leftmost point that is in one. The first column's point
+   * may not be: a value can be missing, or lie outside the axes' range.
+   */
+  private firstOccupiedCell(): { row: number; col: number } | null {
+    for (const index of this.xPointIndices.flat()) {
+      const cell = this.gridCellOf(index);
+      if (cell) {
+        return cell;
+      }
+    }
+    return null;
+  }
+
   /** Moves the reader to the cell holding a point; a point in none moves nothing. */
   private moveToCellOf(index: number): void {
     const cell = this.gridCellOf(index);
@@ -2791,9 +2805,9 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   public override resetToInitialEntry(): void {
     super.resetToInitialEntry();
     this.mode = NavMode.COL;
-    this.gridRow = 0;
-    this.gridCol = 0;
-    this.moveToCellOf(this.computeEntryPointIndex());
+    const cell = this.gridCellOf(this.computeEntryPointIndex()) ?? this.firstOccupiedCell();
+    this.gridRow = cell?.row ?? 0;
+    this.gridCol = cell?.col ?? 0;
     this.pointModeExitIndex = null;
     this.cellExitIndex = null;
   }
