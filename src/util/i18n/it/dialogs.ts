@@ -91,4 +91,13 @@ export const dialogs = {
   'dialogs.objectSortNameAscending': 'Nome, dalla A alla Z',
   'dialogs.objectSortHighest': '{measure}, dal più alto',
   'dialogs.objectSortLowest': '{measure}, dal più basso',
+
+  // Choosing a scatter plot's categories
+  'dialogs.scatterFilterTitle': 'Scegli i gruppi',
+  'dialogs.scatterFilterHint': 'Spazio attiva o disattiva un gruppo, Invio applica, Esc annulla. Mantenere almeno un gruppo.',
+  'dialogs.scatterFilterGroups': 'Gruppi',
+  'dialogs.scatterFilterAll': 'Tutti i gruppi',
+  'dialogs.scatterFilterApply': 'Applica',
+  'dialogs.scatterFilterCancel': 'Annulla',
+  'dialogs.scatterFilterNone': 'Selezionare almeno un gruppo',
 } satisfies Partial<Record<MessageKey, string>>;

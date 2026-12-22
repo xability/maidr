@@ -315,6 +315,8 @@ export const model = {
   'model.scatterCategory': '{label}: {category}',
   'model.scatterGroupHint': 'Page Up and Page Down switch between all points and individual groups.',
   'model.scatterMissingGroup': 'Unspecified',
+  'model.scatterSome': '{count} of {total} groups',
+  'model.scatterSomeGroups': '{count} of {total} {label} groups',
   'model.statTotalPoints': 'Total points',
   'model.statUniqueAxisValues': 'Unique {axis} values',
   'model.statAxisCategories': '{axis} categories',

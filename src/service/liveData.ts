@@ -954,7 +954,7 @@ export function isAppendedPointFocused(
   }
   // An update to the whole scatter may be outside the selected category.
   // In that case the source index must not be read as a local column.
-  if (activeSubplot.isCategoryView && activeSubplot.activeTrace instanceof ScatterTrace
+  if (activeSubplot.isScatterSelection && activeSubplot.activeTrace instanceof ScatterTrace
     && activeSubplot.activeTrace.positionOfDataIndex(appended.col) === null) {
     return false;
   }

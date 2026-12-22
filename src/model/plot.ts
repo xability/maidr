@@ -1,6 +1,6 @@
 import type { Disposable } from '@type/disposable';
 import type { ExtremaTarget } from '@type/extrema';
-import type { Maidr, MaidrSubplot } from '@type/grammar';
+import type { Maidr, MaidrLayer, MaidrSubplot } from '@type/grammar';
 import type { Movable, MovableDirection } from '@type/movable';
 import type { XValue } from '@type/navigation';
 import type { ChartObjectList } from '@type/objectList';
@@ -19,6 +19,7 @@ import type {
 import type { ScatterGroups } from '@util/scatterGroup';
 import type { SubplotLayout } from '@util/subplotLayout';
 import type { Dimension } from './abstract';
+import type { ScatterExclusion, ScatterFilterState } from './scatterGroups';
 import { TraceType } from '@type/grammar';
 import { chartTypeLabel } from '@util/chartTypeLabel';
 import { chartWithText } from '@util/producerText';
@@ -28,7 +29,7 @@ import { AbstractPlot, DEFAULT_SUBPLOT_TITLE } from './abstract';
 import { TraceFactory } from './factory';
 import { MovableGrid } from './movable';
 import { ScatterTrace } from './scatter';
-import { categoryViews, wholeCloud } from './scatterGroups';
+import { categoryViews, filteredCloud, isFilterable, wholeCloud } from './scatterGroups';
 
 /**
  * What a figure that names no title is called.
@@ -313,6 +314,22 @@ export class Figure extends AbstractPlot<FigureState> implements Movable, Observ
     return this.subplots;
   }
 
+  /** What the reader has left out of each scatter in the figure. */
+  public get scatterExclusions(): ScatterExclusion[] {
+    return this.subplots.flatMap((row, subplotRow) => row.flatMap((subplot, subplotCol) =>
+      subplot.scatterExclusions.map(exclusion => ({ subplotRow, subplotCol, ...exclusion }))));
+  }
+
+  /**
+   * Leaves out what a reader had left out of the figure this one replaces.
+   * Before their position is restored, which counts the layers it leaves.
+   */
+  public restoreScatterExclusions(exclusions: readonly ScatterExclusion[]): void {
+    for (const { subplotRow, subplotCol, layerId, excluded } of exclusions) {
+      this.subplots[subplotRow]?.[subplotCol]?.restoreScatterExclusion(layerId, excluded);
+    }
+  }
+
   /**
    * Gets the currently active subplot based on row and column position
    * @returns The active subplot
@@ -420,6 +437,22 @@ export class Figure extends AbstractPlot<FigureState> implements Movable, Observ
   }
 }
 
+/**
+ * A scatter whose categories the reader can choose among, with every trace
+ * built for it. The ones left out stay here while they are off the layers.
+ */
+interface ScatterCloud {
+  layer: MaidrLayer;
+  groups: ScatterGroups;
+  sourceIndex: number;
+  /** Every point. The filtered cloud borrows its marks. */
+  whole: ScatterTrace;
+  views: { category: string; trace: Trace; sourceIndex: number }[];
+  excluded: ReadonlySet<string>;
+  /** Stands in for the whole cloud while something is left out. */
+  filtered: Trace | null;
+}
+
 export class Subplot extends AbstractPlot<SubplotState> implements Movable, Observable<SubplotState>, Disposable {
   protected get dimension(): Dimension {
     return {
@@ -438,9 +471,7 @@ export class Subplot extends AbstractPlot<SubplotState> implements Movable, Obse
   protected readonly movable: Movable;
 
   public readonly traces: Trace[][];
-  public readonly traceTypes: string[];
-  /** A keyboard reader can switch between a whole scatter and its groups. */
-  public readonly hasScatterGroups: boolean = false;
+  private readonly scatterClouds: ScatterCloud[] = [];
   /** The producer's layer index for each keyboard layer, including category views. */
   private readonly sourceLayerIndices: number[] = [];
   /**
@@ -449,7 +480,6 @@ export class Subplot extends AbstractPlot<SubplotState> implements Movable, Obse
    */
   public readonly primaryTitle: string;
 
-  private readonly size: number;
   /**
    * The element the subplot's own `selector` names, as the chart drew it.
    *
@@ -512,7 +542,7 @@ export class Subplot extends AbstractPlot<SubplotState> implements Movable, Obse
     // elements into the chart as it is constructed, and a subplot that never
     // finishes constructing is never disposed.
     const traces: Trace[][] = [];
-    let aggregate: { trace: ScatterTrace; legend: ScatterGroups } | undefined;
+    let aggregate: { trace: ScatterTrace; legend: ScatterGroups; cloud?: ScatterCloud } | undefined;
     try {
       for (const [index, layer] of layers.entries()) {
         const groups = scatterGroups(layer);
@@ -520,9 +550,7 @@ export class Subplot extends AbstractPlot<SubplotState> implements Movable, Obse
         // only a contiguous run with an explicit shared legend. These layers
         // own their marks and indices, and share only the sound scales.
         const authored = layer.scatterGroups?.views === false && groups !== undefined && groups.declared.length > 0;
-        if (authored && aggregate && sameLegend(groups, aggregate.legend)) {
-          this.hasScatterGroups = true;
-        } else {
+        if (!(authored && aggregate && sameLegend(groups, aggregate.legend))) {
           aggregate = undefined;
         }
         const trace = groups
@@ -535,13 +563,25 @@ export class Subplot extends AbstractPlot<SubplotState> implements Movable, Obse
         traces.push([trace]);
         this.sourceLayerIndices.push(index);
         if (groups && trace instanceof ScatterTrace) {
+          if (aggregate?.cloud) {
+            // An authored sibling holds one category (see `sameLegend`).
+            const [category] = groups.members.keys();
+            aggregate.cloud.views.push({ category, trace, sourceIndex: index });
+          }
+          const cloud: ScatterCloud | undefined = isFilterable(groups)
+            ? { layer, groups, sourceIndex: index, whole: trace, views: [], excluded: new Set(), filtered: null }
+            : undefined;
+          if (cloud) {
+            this.scatterClouds.push(cloud);
+          }
           if (authored && groups.members.size > 1) {
-            aggregate = { trace, legend: groups };
+            aggregate = { trace, legend: groups, cloud };
           }
           for (const subset of categoryViews(layer, groups, trace)) {
-            this.hasScatterGroups = true;
-            traces.push([TraceFactory.create(subset.layer, subset.view)]);
+            const view = TraceFactory.create(subset.layer, subset.view);
+            traces.push([view]);
             this.sourceLayerIndices.push(index);
+            cloud?.views.push({ category: subset.category, trace: view, sourceIndex: index });
           }
         }
       }
@@ -550,20 +590,163 @@ export class Subplot extends AbstractPlot<SubplotState> implements Movable, Obse
       throw error;
     }
     this.traces = traces;
-    this.size = traces.length;
-    // Read the lightweight traceType accessor rather than trace.state, which
-    // would eagerly compute full audio/braille/text/highlight state per trace
-    // on every construction (including every live-data rebuild).
-    this.traceTypes = this.traces.flat().map(trace => trace.traceType);
 
     this.highlightValue = Subplot.findOwnElement(subplot?.selector);
     this.movable = new MovableGrid<Trace>(this.traces);
   }
 
   public override dispose(): void {
-    this.traces.forEach(row => row.forEach(trace => trace.dispose()));
+    this.allTraces.forEach(trace => trace.dispose());
     this.traces.length = 0;
+    this.scatterClouds.length = 0;
     super.dispose();
+  }
+
+  /**
+   * The type of each layer offered to the reader. Read from the lightweight
+   * traceType accessor rather than trace.state, which would compute full
+   * audio/braille/text/highlight state per trace.
+   */
+  public get traceTypes(): string[] {
+    return this.traces.flat().map(trace => trace.traceType);
+  }
+
+  /** A keyboard reader can switch between a whole scatter and its groups. */
+  public get hasScatterGroups(): boolean {
+    return this.scatterClouds.some(cloud => Subplot.cloudRows(cloud).length > 1);
+  }
+
+  /**
+   * Every trace built for the subplot, those the reader's choice of
+   * categories has taken off the layers included. For what concerns the
+   * chart as drawn, or has to be ready for when they come back.
+   */
+  public get allTraces(): Trace[] {
+    const traces = new Set(this.traces.flat());
+    for (const { whole, views } of this.scatterClouds) {
+      traces.add(whole);
+      views.forEach(view => traces.add(view.trace));
+    }
+    return [...traces];
+  }
+
+  /**
+   * The layers a cloud offers with its current choice of categories: the
+   * points kept together, then each kept category. One category alone is
+   * the whole of what is kept, and gets no second layer saying so.
+   */
+  private static cloudRows(cloud: ScatterCloud): { trace: Trace; sourceIndex: number }[] {
+    const { whole, filtered, excluded, groups, views, sourceIndex } = cloud;
+    const combined = { trace: filtered ?? whole, sourceIndex };
+    return groups.members.size - excluded.size === 1
+      ? [combined]
+      : [combined, ...views.filter(view => !excluded.has(view.category))];
+  }
+
+  /** The cloud the active layer belongs to, if the reader can filter it. */
+  private get activeCloud(): ScatterCloud | null {
+    const active = this.activeTrace;
+    return this.scatterClouds.find(cloud => Subplot.cloudRows(cloud).some(row => row.trace === active)) ?? null;
+  }
+
+  /** The categories to choose from on the active layer, or null without any. */
+  public get scatterFilter(): ScatterFilterState | null {
+    const cloud = this.activeCloud;
+    if (cloud === null) {
+      return null;
+    }
+    const { groups, excluded } = cloud;
+    return {
+      label: groups.label,
+      levels: groups.levels
+        .filter(name => groups.members.has(name))
+        .map(name => ({ name, included: !excluded.has(name) })),
+    };
+  }
+
+  /**
+   * Leaves categories out of the scatter the reader is on, and puts them on
+   * the points that are kept, at the place nearest to where they were.
+   * Announces nothing.
+   *
+   * @param excluded - The categories to leave out; none brings back them all
+   * @param onCreate - Called with a trace built for the choice, to observe it
+   * @returns The trace the reader is on now, or null when the active layer has
+   *   no categories to choose from or none of them would be left
+   */
+  public filterScatter(excluded: readonly string[], onCreate: (trace: Trace) => void): Trace | null {
+    const cloud = this.activeCloud;
+    const from = this.activeTrace;
+    if (cloud === null || from === null) {
+      return null;
+    }
+    const xValue = from.getCurrentXValue();
+    const replaced = cloud.filtered;
+    if (!this.excludeFrom(cloud, excluded)) {
+      return null;
+    }
+    const to = cloud.filtered ?? cloud.whole;
+    if (cloud.filtered) {
+      onCreate(cloud.filtered);
+    }
+    this.isInitialEntry = false;
+    this.row = this.traces.findIndex(([trace]) => trace === to);
+    this.col = 0;
+    if (to !== from) {
+      to.runSilently(() => Subplot.carryPosition(from, to, xValue));
+    }
+    // After the carry, which may read the position from it.
+    replaced?.dispose();
+    return to;
+  }
+
+  /** What the reader has left out of each scatter here, to put back later. */
+  public get scatterExclusions(): { layerId: string; excluded: string[] }[] {
+    return this.scatterClouds
+      .filter(cloud => cloud.excluded.size > 0)
+      .map(cloud => ({ layerId: cloud.whole.getId(), excluded: [...cloud.excluded] }));
+  }
+
+  /**
+   * Leaves out again what a reader had left out of a scatter before its model
+   * was rebuilt. Moves nothing: the caller restores the reader's position.
+   *
+   * @param layerId - The scatter's layer
+   * @param excluded - The categories to leave out
+   */
+  public restoreScatterExclusion(layerId: string, excluded: readonly string[]): void {
+    const cloud = this.scatterClouds.find(({ whole }) => whole.getId() === layerId);
+    if (cloud) {
+      this.excludeFrom(cloud, excluded);
+    }
+  }
+
+  /**
+   * Rebuilds a cloud's layers without some of its categories. The caller
+   * disposes the filtered trace this replaces.
+   *
+   * @returns False, changing nothing, when no category would be left
+   */
+  private excludeFrom(cloud: ScatterCloud, excluded: readonly string[]): boolean {
+    const { layer, groups, whole } = cloud;
+    const left = new Set(excluded.filter(category => groups.members.has(category)));
+    if (left.size === groups.members.size) {
+      return false;
+    }
+    const before = Subplot.cloudRows(cloud);
+    const start = this.traces.findIndex(([trace]) => trace === before[0].trace);
+    if (left.size > 0) {
+      const kept = filteredCloud(layer, groups, left, whole);
+      cloud.filtered = TraceFactory.create(kept.layer, kept.view);
+    } else {
+      cloud.filtered = null;
+    }
+    cloud.excluded = left;
+    const after = Subplot.cloudRows(cloud);
+    // In place: the cursor walks this very array.
+    this.traces.splice(start, before.length, ...after.map(row => [row.trace]));
+    this.sourceLayerIndices.splice(start, before.length, ...after.map(row => row.sourceIndex));
+    return true;
   }
 
   public getRow(): number {
@@ -575,7 +758,7 @@ export class Subplot extends AbstractPlot<SubplotState> implements Movable, Obse
    * @returns The size (number of traces)
    */
   public getSize(): number {
-    return this.size;
+    return this.traces.length;
   }
 
   /**
@@ -615,8 +798,9 @@ export class Subplot extends AbstractPlot<SubplotState> implements Movable, Obse
   }
 
   /** Whether this layer shows only a selection of the original observations. */
-  public get isCategoryView(): boolean {
-    return this.row > 0 && this.sourceLayerIndices[this.row - 1] === this.activeSourceLayerIndex;
+  public get isScatterSelection(): boolean {
+    const trace = this.activeTrace;
+    return trace instanceof ScatterTrace && trace.isSelection;
   }
 
   /**
@@ -629,7 +813,7 @@ export class Subplot extends AbstractPlot<SubplotState> implements Movable, Obse
   public override moveOnce(direction: MovableDirection): boolean {
     // For multi-layer subplots, clear initial-entry state on first move so the
     // first PageUp/PageDown actually switches layers.
-    if (this.size > 1 && this.isInitialEntry) {
+    if (this.traces.length > 1 && this.isInitialEntry) {
       this.isInitialEntry = false;
     }
     return super.moveOnce(direction);
@@ -648,7 +832,7 @@ export class Subplot extends AbstractPlot<SubplotState> implements Movable, Obse
    * @returns True when the active layer changed
    */
   public stepLayer(direction: MovableDirection): boolean {
-    if (this.size > 1 && this.isInitialEntry) {
+    if (this.traces.length > 1 && this.isInitialEntry) {
       this.isInitialEntry = false;
     }
     return this.movable.moveOnce(direction);
@@ -1007,7 +1191,7 @@ export class Subplot extends AbstractPlot<SubplotState> implements Movable, Obse
     return {
       empty: false,
       type: 'subplot',
-      size: this.size,
+      size: this.traces.length,
       index: this.row + 1,
       trace: trace.state,
       highlight: this.highlight,

@@ -1128,7 +1128,7 @@ export class TactileService implements Observer<TactileStateUnion>, Disposable {
     const all: SVGGraphicsElement[] = [];
     const same: SVGGraphicsElement[] = [];
     let hasDifferentYAxis = false;
-    for (const trace of subplot.traces.flat()) {
+    for (const trace of subplot.allTraces) {
       const marks = TactileService.traceShapes(trace);
       all.push(...marks);
       const traceY = key(trace);

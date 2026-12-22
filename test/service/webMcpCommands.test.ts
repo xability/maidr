@@ -397,7 +397,7 @@ describe('the modes a controller starts with', () => {
 
   it('should be what a controller built from a session reports once it resumes', () => {
     const maidr: Maidr = { id: 'chart', subplots: [[{ layers: [bars] }]] };
-    const session: ControllerSession = { navigation: null, textMode: TextMode.OFF, soundOn: false, brailleOn: true, gridDivisions: [] };
+    const session: ControllerSession = { navigation: null, textMode: TextMode.OFF, soundOn: false, brailleOn: true, gridDivisions: [], scatterExclusions: [] };
     const ctrl = controllerFor(maidr, session);
     ctrl.resume();
 
@@ -407,7 +407,7 @@ describe('the modes a controller starts with', () => {
 
   it('should not reopen braille on the overview a multi-panel figure starts on when there is no point to return to', () => {
     const maidr: Maidr = { id: 'chart', subplots: [[{ layers: [bars] }, { layers: [{ ...bars, id: 'more' }] }]] };
-    const session: ControllerSession = { navigation: null, textMode: TextMode.VERBOSE, soundOn: true, brailleOn: true, gridDivisions: [] };
+    const session: ControllerSession = { navigation: null, textMode: TextMode.VERBOSE, soundOn: true, brailleOn: true, gridDivisions: [], scatterExclusions: [] };
     const ctrl = controllerFor(maidr, session);
     ctrl.resume();
 

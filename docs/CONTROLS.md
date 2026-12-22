@@ -42,6 +42,7 @@ focus in the braille text area.
 | Go to Maximum Value                       | ] (close bracket)           | ] (close bracket)           |
 | Go To Extrema (a list of points to jump to) | G                         | G                           |
 | Open the object list (every node, tile or region of a chart without axes) | O | O |
+| Choose Scatter Plot Groups to Include      | Shift + Z                   | Shift + Z                   |
 | Move to Next Layer                        | Page Up                     | Page Up (Fn + Up)           |
 | Move to Previous Layer                    | Page Down                   | Page Down (Fn + Down)       |
 | Explore Points in a Scatter Plot Row, Column or Grid Cell | Enter             | Return                      |
@@ -309,6 +310,13 @@ measurement and circle size might tell you the depth of the water.
 - Start with **All groups**. Press **Page Up** to visit individual
   categories in legend order. **Page Down** steps back toward All.
   The same position and measurement keep their sound across layers.
+- Press **Shift + Z** to choose which groups to include. Each group is a
+  checkbox, and all of them start checked. Turn one on or off with
+  **Space**, then press **Enter** to apply or **Escape** to leave the chart
+  as it was. At least one group must stay checked. The combined view then
+  holds only the groups you kept, Page Up and Page Down skip the others,
+  and each group keeps its instrument and pitch. Your choice lasts while
+  the page is open, also when you leave the chart and come back.
 - If several points are hard to separate, press **S** to switch from
   a chord to staggered notes and **Space** to listen again. The next
   two presses of **S** silence the sound and return to the chord.

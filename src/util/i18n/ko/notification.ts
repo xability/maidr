@@ -55,4 +55,5 @@ export const notification = {
   'notification.objectListGone': '{label|은는} 더 이상 차트에 없습니다',
   'notification.gridSize': '격자 {rows} by {cols}',
   'notification.gridDivided': '{grid}. {cell}',
+  'notification.scatterFilterUnavailable': '이 레이어에는 선택할 그룹이 없습니다',
 } satisfies Partial<Record<MessageKey, string>>;

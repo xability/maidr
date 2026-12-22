@@ -91,4 +91,13 @@ export const dialogs = {
   'dialogs.objectSortNameAscending': '按名称排序',
   'dialogs.objectSortHighest': '{measure}，从高到低',
   'dialogs.objectSortLowest': '{measure}，从低到高',
+
+  // Choosing a scatter plot's categories
+  'dialogs.scatterFilterTitle': '选择组',
+  'dialogs.scatterFilterHint': '按空格键选中或取消一个组，按 Enter 应用，按 Escape 取消。至少保留一个组。',
+  'dialogs.scatterFilterGroups': '组',
+  'dialogs.scatterFilterAll': '所有组',
+  'dialogs.scatterFilterApply': '应用',
+  'dialogs.scatterFilterCancel': '取消',
+  'dialogs.scatterFilterNone': '请至少选择一个组',
 } satisfies Partial<Record<MessageKey, string>>;

@@ -6,6 +6,7 @@ import type { GridDivision } from '@type/navigation';
 import type { LayerSummary, PlotState, PointerGuidanceState, SubplotSummary } from '@type/state';
 import type { MessageKey } from '@util/i18n';
 import type { Figure, Subplot, Trace } from './plot';
+import type { ScatterFilterState } from './scatterGroups';
 import { Emitter, Scope } from '@type/event';
 import { canInspectPoints, isGridNavigable, isPointCloudAddressable } from '@type/navigation';
 import { Constant } from '@util/constant';
@@ -966,6 +967,42 @@ export class Context implements Disposable {
       return;
     }
     this.figure.activeSubplot.announceActiveLayer();
+  }
+
+  /**
+   * The categories of the scatter the reader is on, for them to choose from.
+   * Null at figure level and on any layer without at least two.
+   */
+  public getScatterFilter(): ScatterFilterState | null {
+    return this.isOnRealLayer() ? this.figure.activeSubplot.scatterFilter : null;
+  }
+
+  /**
+   * Leaves categories out of the scatter the reader is on, silently: like
+   * {@link selectTrace}, paired with {@link notifyActiveTrace}.
+   *
+   * @param excluded - The categories to leave out; none brings back them all
+   * @param onCreate - Called with a trace built for the choice, to observe it
+   * @returns True when the reader is on the points that are kept
+   */
+  public filterScatter(excluded: readonly string[], onCreate: (trace: Trace) => void): boolean {
+    if (!this.isOnRealLayer()) {
+      return false;
+    }
+    const subplot = this.figure.activeSubplot;
+    const trace = subplot.filterScatter(excluded, onCreate);
+    if (trace === null) {
+      return false;
+    }
+    this.plotContext.pop();
+    // A chart left with one layer has no subplot under it when it is entered
+    // again, and needs one for the layers this may have brought back.
+    if (subplot.getSize() > 1 && this.plotContext.peek() !== subplot) {
+      this.plotContext.push(subplot);
+    }
+    this.plotContext.push(trace);
+    this._instructionContext = this.resolveInstructionContext(this.figure);
+    return true;
   }
 
   public stepTrace(direction: MovableDirection): void {

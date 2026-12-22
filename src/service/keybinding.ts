@@ -171,6 +171,8 @@ const BRAILLE_KEYMAP = {
 
   // Grid size (scatter plots with a grid; says so anywhere else)
   OPEN_GRID_DIVISION: key(`shift+g`, 'keybinding.openGridDivision', { helpKey: 'shift + g' }),
+  // Which categories of a scatter plot to include.
+  SCATTER_FILTER_OPEN: key(`shift+z`, 'keybinding.openScatterFilter', { helpKey: 'shift + Z' }),
 
   // rotor functionality
   ROTOR_NEXT_NAV: key(`${Platform.alt}+shift+up`, 'keybinding.nextNavigationMode', { helpKey: `${Platform.alt} + shift + up` }),
@@ -397,6 +399,13 @@ const SETTINGS_KEYMAP = {} as const;
 const TACTILE_DISCONNECT_KEYMAP = {} as const;
 
 /**
+ * Keymap configuration for the dialog that chooses a scatter plot's
+ * categories. Empty for the same reason: a MUI Modal of checkboxes, which
+ * handle their own keys.
+ */
+const SCATTER_FILTER_KEYMAP = {} as const;
+
+/**
  * Keymap configuration for trace scope interactions and navigation.
  */
 const TRACE_KEYMAP = {
@@ -464,6 +473,8 @@ const TRACE_KEYMAP = {
 
   // Grid size (scatter plots with a grid; says so anywhere else)
   OPEN_GRID_DIVISION: key(`shift+g`, 'keybinding.openGridDivision', { helpKey: 'shift + g' }),
+  // Which categories of a scatter plot to include.
+  SCATTER_FILTER_OPEN: key(`shift+z`, 'keybinding.openScatterFilter', { helpKey: 'shift + Z' }),
 
   // Chart description
   TOGGLE_DESCRIPTION: key(`d`, 'keybinding.openChartDescription'),
@@ -602,6 +613,7 @@ export const SCOPED_KEYMAP = {
   [Scope.HELP]: HELP_KEYMAP,
   [Scope.OBJECT_LIST]: OBJECT_LIST_KEYMAP,
   [Scope.REVIEW]: REVIEW_KEYMAP,
+  [Scope.SCATTER_FILTER]: SCATTER_FILTER_KEYMAP,
   [Scope.SETTINGS]: SETTINGS_KEYMAP,
   [Scope.SUBPLOT]: SUBPLOT_KEYMAP,
   [Scope.TACTILE_DISCONNECT]: TACTILE_DISCONNECT_KEYMAP,

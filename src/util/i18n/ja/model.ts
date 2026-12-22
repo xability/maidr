@@ -306,6 +306,8 @@ export const model = {
   'model.scatterCategory': '{label}：{category}',
   'model.scatterGroupHint': 'Page Up キーと Page Down キーで、すべての点の表示とグループごとの表示を切り替えます。',
   'model.scatterMissingGroup': '未指定',
+  'model.scatterSome': '{total}グループ中{count}グループ',
+  'model.scatterSomeGroups': '{label}の{total}グループ中{count}グループ',
   'model.statTotalPoints': 'ポイントの総数',
   'model.statUniqueAxisValues': '{axis}の一意な値',
   'model.statAxisCategories': '{axis}のカテゴリ',

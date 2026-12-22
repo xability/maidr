@@ -123,6 +123,7 @@ export const keybinding = {
   'keybinding.commandPaletteListLabel': 'Available commands',
   'keybinding.openObjectList': 'Open the object list',
   'keybinding.openGridDivision': 'Set the grid size (scatter plot)',
+  'keybinding.openScatterFilter': 'Choose Scatter Plot Groups to Include',
   'keybinding.objectListFirst': 'Go to the first object',
   'keybinding.objectListLast': 'Go to the last object',
   'keybinding.objectListPageUp': 'Move up ten objects',

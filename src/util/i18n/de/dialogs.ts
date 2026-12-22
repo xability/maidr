@@ -96,4 +96,13 @@ export const dialogs = {
   'dialogs.objectSortNameAscending': 'Name, A bis Z',
   'dialogs.objectSortHighest': '{measure}, höchste zuerst',
   'dialogs.objectSortLowest': '{measure}, niedrigste zuerst',
+
+  // Choosing a scatter plot's categories
+  'dialogs.scatterFilterTitle': 'Gruppen auswählen',
+  'dialogs.scatterFilterHint': 'Die Leertaste schaltet eine Gruppe ein oder aus, Enter übernimmt, Escape bricht ab. Mindestens eine Gruppe muss ausgewählt bleiben.',
+  'dialogs.scatterFilterGroups': 'Gruppen',
+  'dialogs.scatterFilterAll': 'Alle Gruppen',
+  'dialogs.scatterFilterApply': 'Übernehmen',
+  'dialogs.scatterFilterCancel': 'Abbrechen',
+  'dialogs.scatterFilterNone': 'Wählen Sie mindestens eine Gruppe aus',
 } satisfies Partial<Record<MessageKey, string>>;

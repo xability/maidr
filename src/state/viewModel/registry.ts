@@ -12,6 +12,7 @@ import type { ObjectListViewModel } from '@state/viewModel/objectListViewModel';
 import type { ReviewViewModel } from '@state/viewModel/reviewViewModel';
 import type { Disposable } from '@type/disposable';
 import type { RotorNavigationViewModel } from './rotorNavigationViewModel';
+import type { ScatterFilterViewModel } from './scatterFilterViewModel';
 import type { SettingsViewModel } from './settingsViewModel';
 import type { TactileConnectionViewModel } from './tactileConnectionViewModel';
 import type { TextViewModel } from './textViewModel';
@@ -32,6 +33,7 @@ export interface ViewModelMap {
   help: HelpViewModel;
   objectList: ObjectListViewModel;
   review: ReviewViewModel;
+  scatterFilter: ScatterFilterViewModel;
   settings: SettingsViewModel;
   tactileConnection: TactileConnectionViewModel;
   text: TextViewModel;

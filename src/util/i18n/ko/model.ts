@@ -306,6 +306,8 @@ export const model = {
   'model.scatterCategory': '{label}: {category}',
   'model.scatterGroupHint': 'Page Up과 Page Down 키로 전체 점 보기와 그룹별 보기를 전환하세요.',
   'model.scatterMissingGroup': '미지정',
+  'model.scatterSome': '그룹 {total}개 중 {count}개',
+  'model.scatterSomeGroups': '{label} 그룹 {total}개 중 {count}개',
   'model.statTotalPoints': '전체 데이터 점 수',
   'model.statUniqueAxisValues': '{axis} 고유 값 개수',
   'model.statAxisCategories': '{axis} 범주',

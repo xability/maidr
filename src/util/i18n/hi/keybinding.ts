@@ -124,6 +124,7 @@ export const keybinding = {
   'keybinding.commandPaletteListLabel': 'उपलब्ध कमांड',
   'keybinding.openObjectList': 'ऑब्जेक्ट सूची खोलें',
   'keybinding.openGridDivision': 'ग्रिड का आकार सेट करें (स्कैटर प्लॉट)',
+  'keybinding.openScatterFilter': 'स्कैटर प्लॉट के समूह चुनें',
   'keybinding.objectListFirst': 'पहले ऑब्जेक्ट पर जाएँ',
   'keybinding.objectListLast': 'अंतिम ऑब्जेक्ट पर जाएँ',
   'keybinding.objectListPageUp': 'दस ऑब्जेक्ट ऊपर जाएँ',

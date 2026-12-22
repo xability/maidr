@@ -303,6 +303,8 @@ export const model = {
   'model.scatterCategory': '{label}：{category}',
   'model.scatterGroupHint': '按 Page Up 和 Page Down 键，在全部数据点和各个组之间切换。',
   'model.scatterMissingGroup': '未指定',
+  'model.scatterSome': '{total} 个组中的 {count} 个',
+  'model.scatterSomeGroups': '{label} 的 {total} 个组中的 {count} 个',
   'model.statTotalPoints': '点总数',
   'model.statUniqueAxisValues': '{axis} 的不同值数量',
   'model.statAxisCategories': '{axis} 类别',

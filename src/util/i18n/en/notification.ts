@@ -55,4 +55,5 @@ export const notification = {
   'notification.objectListGone': '{label} is no longer on the chart',
   'notification.gridSize': 'Grid {rows} by {cols}',
   'notification.gridDivided': '{grid}. {cell}',
+  'notification.scatterFilterUnavailable': 'This layer has no groups to choose from',
 } as const;
