@@ -77,6 +77,20 @@ function flowShape(vertex: Row): string {
 }
 
 /**
+ * The heads of a flowchart's edge. Mermaid 13 names the edge once,
+ * `double_arrow_point` for one with a head at both ends.
+ *
+ * @param link - The edge
+ * @returns The head at its start and at its end
+ */
+function flowHeads(link: Row): Row {
+  const type = str(link.type) ?? '';
+  const both = type.startsWith('double_');
+  const head = both ? type.slice('double_'.length) : type;
+  return { arrowTypeStart: both ? head : 'arrow_open', arrowTypeEnd: head };
+}
+
+/**
  * A flowchart, swimlane or agent flow as nodes, groups and edges.
  *
  * A subgraph written `@{ view: collapsed }` is drawn as one box, so it is
@@ -138,7 +152,7 @@ function flowData(containers: Row[], vertices: Row[], links: Row[]): Row {
       const end = drawnAs(str(link.end) ?? '');
       // An edge wholly inside a collapsed box is not drawn.
       const inside = start === end && (start !== str(link.start) || end !== str(link.end));
-      return inside ? [] : [{ start, end, label: link.text, labelType: link.labelType, thickness: link.stroke }];
+      return inside ? [] : [{ start, end, label: link.text, labelType: link.labelType, thickness: link.stroke, ...flowHeads(link) }];
     }),
   };
 }
@@ -173,7 +187,8 @@ function stateData(model: Row): Row {
       description,
       parentId: state.parent,
       isGroup: composite,
-      shape: composite ? 'roundedWithTitle' : STATE_SHAPES[str(state.kind) ?? ''] ?? box,
+      // Its title is drawn as Markdown, which Mermaid 12's was not.
+      shape: composite ? 'rect' : STATE_SHAPES[str(state.kind) ?? ''] ?? box,
     };
     const own = regions
       .filter(region => composite && str(region.parent) === id)
@@ -194,6 +209,18 @@ function stateData(model: Row): Row {
       ...rows(model.transitions).map(one => ({ start: one.from, end: one.to, label: one.label })),
     ],
   };
+}
+
+/**
+ * Text drawn as it is written, escaped for a converter that reads it as
+ * Markdown: Mermaid 13 draws a class diagram's `__init__` with its
+ * underscores, where Mermaid 12 took them for emphasis.
+ *
+ * @param text - The text
+ * @returns The text, its Markdown marks escaped
+ */
+function literal(text: unknown): string {
+  return (str(text) ?? '').replace(/[\\*_]/g, '\\$&');
 }
 
 /**
@@ -253,7 +280,7 @@ function classMember(member: Row): Row {
   const text = `${str(member.visibility) ?? ''}${written('name')}${call}`;
   // Escaped as the databases kept it: a leading `~` or `#` is a mark, not
   // the start of an entity or of Markdown.
-  return { visibility: member.visibility, classifier: member.classifier, text: text.replace(/^([+\-#~])/, '\\$1') };
+  return { visibility: member.visibility, classifier: member.classifier, text: literal(text).replace(/^([+\-#~])/, '\\$1') };
 }
 
 /**
@@ -284,7 +311,7 @@ function classData(model: Row, config: Row): Row {
       ...namespaces.filter(space => nested || space.explicit === true).map(space => ({
         ast: space.ast,
         id: space.id,
-        label: nested ? space.label : space.id,
+        label: literal(nested ? space.label : space.id),
         parentId: nested ? space.parent : undefined,
         isGroup: true,
         shape: 'rect',
@@ -292,12 +319,12 @@ function classData(model: Row, config: Row): Row {
       ...rows(model.classes).map(one => ({
         ast: one.ast,
         id: one.id,
-        label: one.label,
+        label: literal(one.label),
         parentId: holder(one.parent),
         shape: 'classBox',
       })),
-      ...notes.map(note => ({ ast: note.ast, id: note.id, label: note.text, shape: 'note' })),
-      ...rows(model.interfaces).map(one => ({ ast: one.ast, id: one.id, label: one.label, shape: 'rect' })),
+      ...notes.map(note => ({ ast: note.ast, id: note.id, label: literal(note.text), shape: 'note' })),
+      ...rows(model.interfaces).map(one => ({ ast: one.ast, id: one.id, label: literal(one.label), shape: 'rect' })),
     ],
     edges: [
       ...notes.filter(note => note.class !== undefined).map(note => ({ start: note.id, end: note.class })),
@@ -307,7 +334,7 @@ function classData(model: Row, config: Row): Row {
         return {
           start: start.id,
           end: end.id,
-          label: relation.label,
+          label: literal(relation.label),
           arrowTypeStart: start.type,
           arrowTypeEnd: end.type,
           pattern: str(relation.line) === 'dotted' ? 'dashed' : 'solid',

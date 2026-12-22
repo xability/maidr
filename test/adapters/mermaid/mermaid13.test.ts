@@ -161,6 +161,46 @@ describe('mermaid 13', () => {
     expect([layer.contextSelectors ?? []].flat().flatMap(selector => [...document.querySelectorAll(selector)]).map(one => one.id)).toEqual(['line']);
   });
 
+  /**
+   * Reads a model with nothing drawn for it.
+   *
+   * @param type - The diagram's type
+   * @param model - Its model
+   * @returns The first layer's points
+   */
+  const read = async (type: string, model: unknown): Promise<unknown> => {
+    const fixture = { ...FIXTURES.flowchart, type, model } as Fixture;
+    return layersOf(await createMaidrFromMermaid(mermaid13(fixture), type, drawn('read', ''), { language: 'en' }))[0].data;
+  };
+
+  it('reads an edge with a head at both ends both ways', async () => {
+    const data = await read('flowchart-v2', {
+      vertices: [{ id: 'A', text: 'A' }, { id: 'B', text: 'B' }, { id: 'C', text: 'C' }],
+      edges: [
+        { start: 'A', end: 'B', type: 'double_arrow_point', stroke: 'normal' },
+        { start: 'B', end: 'C', type: 'arrow_point', stroke: 'normal' },
+      ],
+      subgraphs: [],
+    }) as { inputs?: string[] }[];
+
+    expect(data.map(node => node.inputs)).toEqual([['B'], ['A'], ['B']]);
+  });
+
+  it('reads each label as Mermaid 13 draws it, Markdown or not', async () => {
+    const flow = await read('flowchart-v2', {
+      vertices: [{ id: 'A', text: '**a** _b_', labelType: 'string' }, { id: 'B', text: '**a** _b_', labelType: 'markdown' }],
+      edges: [],
+      subgraphs: [],
+    });
+    expect(flow).toEqual([expect.objectContaining({ label: '**a** _b_' }), expect.objectContaining({ label: 'a b' })]);
+
+    const classes = await read('classDiagram', {
+      classes: [{ id: 'F', label: '**L** _m_', attributes: [], methods: [{ kind: 'method', visibility: '+', name: '__init__', parameters: 'self' }] }],
+      relations: [],
+    });
+    expect(classes).toEqual([expect.objectContaining({ label: '**L** _m_', attributes: { Methods: 'public __init__(self)' } })]);
+  });
+
   it('registers its extension once for gantts read at once', async () => {
     const registered: string[] = [];
     const mermaid = mermaid13(FIXTURES.gantt, registered);
