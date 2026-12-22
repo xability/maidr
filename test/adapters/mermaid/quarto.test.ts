@@ -217,7 +217,7 @@ describe('watchQuartoMermaid', () => {
   it('marks a cell it cannot read and still binds the others', async () => {
     quartoPage([{ text: 'broken' }, { text: PIE }]);
     const parsed = pageMermaid();
-    const mermaid = (window as Window & { mermaid?: MermaidApi }).mermaid as MermaidApi;
+    const mermaid = (window as Window & { mermaid?: MermaidApi }).mermaid as Required<MermaidApi>;
     const parse = mermaid.mermaidAPI.getDiagramFromText;
     mermaid.mermaidAPI.getDiagramFromText = async (text) => {
       if (text === 'broken') {

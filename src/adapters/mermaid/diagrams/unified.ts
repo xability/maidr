@@ -14,6 +14,7 @@ import type { Row } from '../read';
 import type { DiagramContext, DiagramConversion } from '../types';
 import type { Say, WordKey } from '../words';
 import { DiagramType } from '@type/grammar';
+import { astMatcher } from '../astPairing';
 import { directedGraphLayer } from '../graph';
 import { all, boxed, call, findById, formatted, plain, rows, str } from '../read';
 import { sayKnown } from '../words';
@@ -364,6 +365,7 @@ function readData(context: DiagramContext, declared = false): {
     .filter(node => node.id !== '');
   // Any group with an id: a node drawn as an icon or image is not a `.node`.
   const candidates = all(context.svg, 'g[id]');
+  const drawn = astMatcher(context.svg);
   const used = new Set<Element>();
 
   const groups: GraphGroup[] = [];
@@ -390,7 +392,7 @@ function readData(context: DiagramContext, declared = false): {
       notes.set(id, labelOf(row, declared));
       // Claimed even when it is folded into its node, or it would be left
       // over and put the pairing of the boxes no id finds out of step.
-      noteElements.set(id, findById(candidates, context.svgId, [str(row.domId), id], used));
+      noteElements.set(id, drawn(row) ?? findById(candidates, context.svgId, [str(row.domId), id], used));
       continue;
     }
     const shape = shapeName(str(row.shape), context.say);
@@ -399,7 +401,7 @@ function readData(context: DiagramContext, declared = false): {
       label: labelOf(row, declared),
       parent: str(row.parentId),
       attributes: shape ? { [context.say('attribute.shape')]: shape } : {},
-      element: findById(candidates, context.svgId, [str(row.domId), id], used),
+      element: drawn(row) ?? findById(candidates, context.svgId, [str(row.domId), id], used),
     });
   }
   pairLeftovers(nodes, candidates.filter(element => !used.has(element) && element.classList.contains('node')));

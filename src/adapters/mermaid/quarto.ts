@@ -63,7 +63,7 @@ function keepSources(root: ParentNode): void {
  */
 function pageMermaid(): MermaidApi | undefined {
   const candidate = (window as Window & { mermaid?: MermaidApi }).mermaid;
-  return typeof candidate?.mermaidAPI?.getDiagramFromText === 'function' ? candidate : undefined;
+  return typeof candidate?.mermaidAPI?.getDiagramFromText === 'function' || typeof candidate?.prepare === 'function' ? candidate : undefined;
 }
 
 /**

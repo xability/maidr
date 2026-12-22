@@ -1,19 +1,24 @@
 name: Mermaid Latest Check
 
-# Weekly run of the Mermaid adapter's e2e spec against the newest Mermaid and
-# ZenUML plugin on npm, rather than the versions package-lock.json pins.
+# Weekly run of the Mermaid adapter's e2e specs against the newest Mermaid 12
+# and ZenUML plugin, and the newest Mermaid of all, rather than the versions
+# package-lock.json pins.
 #
-# The adapter reads Mermaid's internal diagram databases through guarded
-# getters, so a Mermaid release that renames or reshapes one does not throw:
-# the diagram is read with fewer details, or not at all, and nothing that runs
-# on a pull request notices, because every PR tests the locked version. This
-# job is the one place a breaking release shows up. On failure it opens an
-# issue (or comments on the open one) naming the versions it tested.
+# The adapter reads Mermaid's internal diagram databases, or from Mermaid 13
+# its parsed models, through guarded getters, so a Mermaid release that renames
+# or reshapes one does not throw: the diagram is read with fewer details, or
+# not at all, and nothing that runs on a pull request notices, because every PR
+# tests the locked versions. This job is the one place a breaking release shows
+# up. On failure it opens an issue (or comments on the open one) naming the
+# versions it tested.
 #
 # mermaid.spec.ts serves every jsDelivr request for either package from
 # node_modules whatever version the page names, so installing the newest here
 # is all it takes for the example pages to run against it. It also takes off
-# their integrity hashes, which only the pinned version matches.
+# their integrity hashes, which only the pinned version matches. It drives
+# Mermaid 12, whose markup some of its tests are about; mermaid13.spec.ts
+# opens every example with whatever is installed as `mermaid-13`, so a
+# Mermaid 14 is tried by it too.
 
 on:
   schedule:
@@ -50,8 +55,9 @@ jobs:
       - name: Install the newest Mermaid and ZenUML plugin
         id: latest
         run: |
-          npm install --no-save --force mermaid@latest @mermaid-js/mermaid-zenuml@latest
-          echo "mermaid=$(node -p "require('mermaid/package.json').version")" >> "$GITHUB_OUTPUT"
+          npm install --no-save --force mermaid@12 mermaid-13@npm:mermaid@latest @mermaid-js/mermaid-zenuml@latest
+          echo "mermaid=$(node -p "require('mermaid-13/package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "mermaid12=$(node -p "require('mermaid/package.json').version")" >> "$GITHUB_OUTPUT"
           echo "zenuml=$(node -p "require('@mermaid-js/mermaid-zenuml/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Install Playwright chromium
@@ -64,7 +70,7 @@ jobs:
 
       # continue-on-error so the issue step below gets the output; the last
       # step re-raises the failure.
-      - name: Run the Mermaid e2e spec
+      - name: Run the Mermaid e2e specs
         id: e2e
         continue-on-error: true
         # Shorter than the job's: a job that runs out of time is cancelled,
@@ -76,7 +82,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          npx playwright test --config=e2e_tests/config/test-config.ts --project=chromium --max-failures=25 e2e_tests/specs/mermaid.spec.ts 2>&1 | tee report.txt
+          npx playwright test --config=e2e_tests/config/test-config.ts --project=chromium --max-failures=25 e2e_tests/specs/mermaid.spec.ts e2e_tests/specs/mermaid13.spec.ts 2>&1 | tee report.txt
         env:
           CI: true
           # The report is quoted in the issue; keep colour codes out of it.
@@ -100,12 +106,14 @@ jobs:
         env:
           SPEC_FAILED: ${{ steps.e2e.outcome == 'failure' }}
           MERMAID_VERSION: ${{ steps.latest.outputs.mermaid }}
+          MERMAID12_VERSION: ${{ steps.latest.outputs.mermaid12 }}
           ZENUML_VERSION: ${{ steps.latest.outputs.zenuml }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         with:
           script: |
             const fs = require('fs');
             const mermaid = process.env.MERMAID_VERSION || 'unknown (the install failed)';
+            const mermaid12 = process.env.MERMAID12_VERSION || 'unknown';
             const zenuml = process.env.ZENUML_VERSION || 'unknown';
             let report = 'The spec did not run; see the workflow run for the step that failed.';
             if (fs.existsSync('report.txt')) {
@@ -121,18 +129,18 @@ jobs:
               : `chore(mermaid): the weekly check could not test mermaid@${mermaid}`;
             const body = [
               specFailed
-                ? `The weekly Mermaid check failed against **mermaid@${mermaid}** and`
-                : `The weekly Mermaid check could not run its spec against **mermaid@${mermaid}** and`,
+                ? `The weekly Mermaid check failed against **mermaid@${mermaid}**, **mermaid@${mermaid12}** or`
+                : `The weekly Mermaid check could not run its specs against **mermaid@${mermaid}**, **mermaid@${mermaid12}** and`,
               specFailed
-                ? `**@mermaid-js/mermaid-zenuml@${zenuml}**, the newest on npm.`
+                ? `**@mermaid-js/mermaid-zenuml@${zenuml}**, the newest on npm: \`mermaid13.spec.ts\` runs the first, \`mermaid.spec.ts\` the other two.`
                 : `**@mermaid-js/mermaid-zenuml@${zenuml}**: a step before it failed (install or build), so this says nothing yet about the adapter.`,
               '',
               'The adapter reads Mermaid\'s internal diagram databases, which a',
               'Mermaid release may change without notice. Reproduce with',
-              '`npm install --no-save --force mermaid@latest @mermaid-js/mermaid-zenuml@latest`,',
+              '`npm install --no-save --force mermaid@12 mermaid-13@npm:mermaid@latest @mermaid-js/mermaid-zenuml@latest`,',
               '`node scripts/build.js core locales mermaid` and',
-              '`e2e_tests/specs/mermaid.spec.ts`, then fix the reader under',
-              '`src/adapters/mermaid/diagrams/` before raising the pin in',
+              'the spec that failed, then fix the reader under',
+              '`src/adapters/mermaid/` before raising the pin in',
               '`package.json` and the examples.',
               '',
               `Run: ${process.env.RUN_URL}`,

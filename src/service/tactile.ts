@@ -1752,9 +1752,7 @@ export class TactileService implements Observer<TactileStateUnion>, Disposable {
       focused,
       shades: TactileService.shadesOf(marks, state),
       endCaps: state.type === 'trace' && CONNECTOR_MARKS.has(state.traceType),
-      // A layer that names what joins its marks is one whose arrows say
-      // something; on any other a marker is a point, not a direction.
-      arrowheads: (this.figure.activeSubplot.activeTrace?.getContextElements?.() ?? []).length > 0,
+      connectors: new Set(this.figure.activeSubplot.activeTrace?.getContextElements?.() ?? []),
     };
 
     return {

@@ -9,6 +9,7 @@ import type { Row } from '../read';
 import type { DiagramContext, DiagramConversion } from '../types';
 import type { Say, WordKey } from '../words';
 import { DiagramType } from '@type/grammar';
+import { astMatcher, partOf } from '../astPairing';
 import { c4DiagramType } from '../diagramTypes';
 import { directedGraphLayer } from '../graph';
 import { all, boxed, call, drawnText, findById, formatted, plain, rows, str } from '../read';
@@ -116,6 +117,7 @@ export function c4(context: DiagramContext): DiagramConversion {
   visit('global');
 
   const candidates = all(context.svg, 'g[id]');
+  const drawn = astMatcher(context.svg);
   const used = new Set<Element>();
   const boxOf = c4Boxes(context.svg);
   const nodes: GraphNode[] = rows(call(context.db, 'getC4ShapeArray')).map((shape) => {
@@ -130,7 +132,7 @@ export function c4(context: DiagramContext): DiagramConversion {
         ['attribute.technology', plain(shape.techn)],
         ['attribute.description', plain(shape.descr)],
       ], context.say),
-      element: findById(candidates, context.svgId, [id], used) ?? boxOf(shape),
+      element: drawn(shape) ?? findById(candidates, context.svgId, [id], used) ?? boxOf(shape),
     };
   });
 
@@ -174,6 +176,7 @@ const BLOCK_DIRECTIONS: Record<string, WordKey> = {
  */
 export function block(context: DiagramContext): DiagramConversion {
   const candidates = all(context.svg, 'g.node[id], g[id].node');
+  const drawn = astMatcher(context.svg);
   const used = new Set<Element>();
   const nodes: GraphNode[] = [];
   const groups: GraphGroup[] = [];
@@ -207,7 +210,7 @@ export function block(context: DiagramContext): DiagramConversion {
         attributes: type === 'block_arrow'
           ? { [context.say('attribute.kind')]: context.say('block.arrowPointing', { directions }) }
           : {},
-        element: findById(candidates, context.svgId, [id], used),
+        element: drawn(one) ?? findById(candidates, context.svgId, [id], used),
       });
     }
   };
@@ -238,6 +241,7 @@ export function architecture(context: DiagramContext): DiagramConversion {
     parent: str(group.in),
   }));
   const candidates = all(context.svg, 'g[id], rect[id]');
+  const drawn = astMatcher(context.svg);
   const used = new Set<Element>();
   const service = (one: Row, kind: 'kind.service' | 'kind.junction'): GraphNode => {
     const id = str(one.id) ?? '';
@@ -246,7 +250,7 @@ export function architecture(context: DiagramContext): DiagramConversion {
       label: formatted(one.title) || (kind === 'kind.junction' ? context.say('architecture.junction', { id }) : id),
       parent: str(one.in),
       attributes: present([['attribute.kind', context.say(kind)], ['attribute.icon', plain(one.icon)]], context.say),
-      element: findById(candidates, context.svgId, [`service-${id}`, `node-${id}`, `junction-${id}`, id], used),
+      element: drawn(one) ?? findById(candidates, context.svgId, [`service-${id}`, `node-${id}`, `junction-${id}`, id], used),
     };
   };
   const nodes = [
@@ -309,6 +313,7 @@ export function gitGraph(context: DiagramContext): DiagramConversion {
     previous = key;
   }
   const generated = /^\d+-[0-9a-f]{7}$/;
+  const drawn = astMatcher(context.svg);
   const nodes: GraphNode[] = commits.map((commit, at) => {
     const id = str(commit.id) ?? String(at);
     const seq = str(commit.seq) ?? String(at);
@@ -318,7 +323,7 @@ export function gitGraph(context: DiagramContext): DiagramConversion {
       : plain(id);
     const type = COMMIT_TYPES[Number(commit.type)];
     const tags = Array.isArray(commit.tags) ? commit.tags.map(plain).filter(Boolean) : [];
-    const element = runs.length === commits.length ? runs[at] : null;
+    const element = partOf(drawn(commit), '.commit') ?? (runs.length === commits.length ? runs[at] : null);
     return {
       id,
       label,

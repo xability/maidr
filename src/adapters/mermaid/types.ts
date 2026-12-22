@@ -28,14 +28,40 @@ export interface MermaidRenderResult {
   bindFunctions?: (element: Element) => void;
 }
 
+/** What Mermaid 13's `prepare` resolves to: a parsed diagram, not yet drawn. */
+export interface MermaidPrepared {
+  /** The diagram type Mermaid detected, by the name earlier versions gave it. */
+  diagramType: string;
+  /** The config the diagram is drawn with, its own front matter included. */
+  config?: unknown;
+  parse: {
+    /** What the parser read, by diagram type. */
+    model: unknown;
+  };
+}
+
+/** The one hook the adapter gives Mermaid 13: it sees a diagram laid out and hands it on. */
+export interface MermaidExtension {
+  id: string;
+  postLayout: <Layout extends { diagram: string; layout: unknown }>(laidOut: Layout) => Layout;
+}
+
 /**
  * The Mermaid API the adapter calls: the global `mermaid` of the script-tag
  * build, or the default export of the `mermaid` package.
+ *
+ * Mermaid parses with `mermaidAPI` through version 12 and with `prepare` from
+ * version 13, so each is optional here and one of them is needed.
  */
 export interface MermaidApi {
-  mermaidAPI: {
+  mermaidAPI?: {
     getDiagramFromText: (text: string) => Promise<MermaidDiagram>;
   };
+  prepare?: (text: string) => Promise<MermaidPrepared>;
+  /** Mermaid 13's own; how a gantt's dates are read (see `prepared.ts`). */
+  renderSync?: (text: string) => unknown;
+  /** Mermaid 13's own; how a gantt's dates are read (see `prepared.ts`). */
+  registerPlugins?: (plugins: readonly MermaidExtension[]) => Promise<void>;
   render: (id: string, text: string, container?: Element) => Promise<MermaidRenderResult>;
 }
 
