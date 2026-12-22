@@ -245,6 +245,8 @@ A chart of several series is one layer. Each point carries its series' legend na
 
 The series stay one layer each, switched with Page Up and Page Down, where one layer could not hold them: a series on a second x or y axis (`xAxisId`, `yAxisId`), two series with the same `label`, or series that do not all measure the same third value.
 
+When an analysis has put the points in clusters and the legend shows something else, give each point its `cluster`, a name or a number: `{ id: 0, x: 188, y: 84, cluster: 1 }`. MAIDR's cluster navigation then walks those clusters by name, and says which groups each holds, instead of finding its own; see [declared clusters](SCHEMA.md#declared-clusters). A point without one is in no cluster. It is read from `data` and from what a `valueGetter` returns; `datasetKeys` names no such column.
+
 A bubble chart's size is read as each point's third value (`z`): the `sizeValue` a `zAxis` with a continuous or piecewise `sizeMap` sizes the marker by. Without a size, the `colorValue` a continuous or piecewise `colorMap` colours it by is read instead. It is announced under the dataset column it comes from (`datasetKeys.sizeValue`, `datasetKeys.colorValue`, or the z axis's `dataKey`), since MUI's z axis has no label; points written inline name no column. A point without a number there has no third value. A value no `zAxis` scales changes nothing in the drawing and is not read, and neither is one an `ordinal` map sorts into classes.
 
 ```tsx

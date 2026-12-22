@@ -481,6 +481,20 @@ describe('a vega-lite scatter that draws a third measurement', () => {
     expect(layers[0].scatterGroups).toEqual({ label: 'Species', levels: ['versicolor', 'setosa', 'virginica'] });
   });
 
+  it('carries a cluster column the legend does not show, and only then', () => {
+    const rows = WEIGHED.map((row, k) => ({ ...row, cluster: [1, 1, 2, null, ' '][k] }));
+    const spec = (colour: Record<string, unknown>): VegaLiteSpec =>
+      ({ ...weighed({ color: colour }), data: { values: rows } });
+    const clustersOf = (layer: MaidrLayer): unknown[] => (layer.data as ScatterPoint[]).map(point => point.cluster);
+
+    const bySpecies = layersOf(vegaLiteToMaidr(spec(SPECIES)));
+    expect(clustersOf(bySpecies[0])).toEqual([1, 1, 2, undefined, undefined]);
+    expect(bySpecies[0].data[3 as never]).not.toHaveProperty('cluster');
+
+    const byCluster = layersOf(vegaLiteToMaidr(spec({ field: 'cluster', type: 'nominal' })));
+    expect(clustersOf(byCluster[0]).every(cluster => cluster === undefined)).toBe(true);
+  });
+
   it('leaves a point no z where its row holds no measurement', () => {
     const rows = WEIGHED.map((row, k) => ({ ...row, weight: [12, null, Number.NaN, '7', 'heavy'][k] }));
 

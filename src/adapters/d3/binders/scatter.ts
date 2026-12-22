@@ -12,8 +12,9 @@
 
 import type { MaidrLayer, ScatterPoint, VolcanoPoint } from '../../../type/grammar';
 import type { D3PanelScope } from '../selectors';
-import type { D3BinderResult, D3BuiltLayer, D3ManhattanConfig, D3ScatterConfig, D3VolcanoConfig, DataAccessor, ScatterMarkTraceType } from '../types';
+import type { D3BinderResult, D3BuiltLayer, D3ManhattanConfig, D3ScatterConfig, D3VolcanoConfig, ScatterMarkTraceType } from '../types';
 import { TraceType } from '../../../type/grammar';
+import { clusterOf } from '../../shared/scatterCluster';
 import { scopeSelector } from '../selectors';
 import { buildAxes, buildNoDatumError, buildNoElementsError, finalizeSingleChart, generateId, inferAccessor, queryD3Elements, resolveAccessor, resolveAccessorOptional } from '../util';
 
@@ -168,7 +169,7 @@ export function bindD3Volcano(svg: Element, config: D3VolcanoConfig): D3BinderRe
  */
 export function buildScatterLayer(
   root: Element,
-  config: D3VolcanoConfig & Pick<D3ScatterConfig, 'z' | 'zGroup' | 'scatterGroups'>,
+  config: D3VolcanoConfig & Pick<D3ScatterConfig, 'z' | 'zGroup' | 'scatterGroups' | 'cluster'>,
   panel?: D3PanelScope,
   type: ScatterMarkTraceType = TraceType.SCATTER,
 ): D3BuiltLayer {
@@ -236,7 +237,7 @@ export function buildScatterLayer(
       y: resolveAccessor<number>(datum, yAccessor, index),
     };
     if (identity === null) {
-      return withDepth(point, datum, index, config.z, config.zGroup);
+      return withDepth(point, datum, index, config);
     }
     const label = resolveAccessorOptional<string>(datum, identity.label, index);
     if (label !== undefined && label !== null) {
@@ -301,9 +302,10 @@ export function buildScatterLayer(
 
 /**
  * Adds to a scatter point what the caller's depth accessors read off its
- * datum: the measurement as a numeric `z`, the category as `zGroup`.
+ * datum: the measurement as a numeric `z`, the category as `zGroup`, the
+ * cluster as `cluster`.
  *
- * Both are read only where the caller named them, and neither is ever taken
+ * Each is read only where the caller named it, and none is ever taken
  * from how the mark was drawn. A value that is no finite number is left out
  * rather than coerced: `Number(null)` is 0, which would be heard as a
  * measurement at one end of the range.
@@ -312,8 +314,7 @@ function withDepth(
   point: ScatterPoint,
   datum: unknown,
   index: number,
-  z: DataAccessor<number | null | undefined> | undefined,
-  zGroup: DataAccessor<string | null | undefined> | undefined,
+  { z, zGroup, cluster }: Pick<D3ScatterConfig, 'z' | 'zGroup' | 'cluster'>,
 ): ScatterPoint {
   if (z !== undefined) {
     const value = resolveAccessorOptional(datum, z, index);
@@ -326,6 +327,9 @@ function withDepth(
     if (value !== undefined && value !== null && String(value).trim() !== '') {
       point.zGroup = String(value);
     }
+  }
+  if (cluster !== undefined) {
+    Object.assign(point, clusterOf(resolveAccessorOptional(datum, cluster, index)));
   }
   return point;
 }

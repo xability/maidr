@@ -354,6 +354,21 @@ describe('nivo scatterplot', () => {
     expect(info.marks).toEqual({ kind: 'nodes', drawn: 5, offset: 0, kept: [0, 2, 4] });
   });
 
+  it('keeps the cluster a datum names beside its series', () => {
+    const [info] = extractNivoLayers('scatterplot', {
+      data: [
+        { id: 'group A', data: [{ x: 1, y: 2, cluster: 1 }, { x: 3, y: 1, cluster: null }] },
+        { id: 'group B', data: [{ x: 2, y: 2, cluster: 'B' }] },
+      ],
+    });
+
+    expect((info.data as { points: ScatterPoint[] }).points).toStrictEqual([
+      { x: 1, y: 2, cluster: 1, zGroup: 'group A' },
+      { x: 3, y: 1, zGroup: 'group A' },
+      { x: 2, y: 2, cluster: 'B', zGroup: 'group B' },
+    ]);
+  });
+
   it('leaves a single series a plain scatter layer named after it', () => {
     const [layer, ...rest] = nivoToMaidr({
       id: 'c',

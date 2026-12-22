@@ -36,6 +36,8 @@ export interface ChartJsPointValue {
   y: number;
   /** A bubble's radius: a third encoded variable. */
   r?: number;
+  /** The cluster an analysis put a scatter's point in. */
+  cluster?: unknown;
   /** A subject left the study here without the event happening. */
   censored?: boolean;
   /** Lower bound of the confidence band at this point. */

@@ -1198,6 +1198,16 @@ describe('several scatters in one chart', () => {
   });
 });
 
+describe('a scatter whose data names clusters', () => {
+  it('keeps the cluster a datum names, and none where it names none', () => {
+    const data = [{ x: 1, y: 2, cluster: 1 }, { x: 3, y: 4, cluster: 'B' }, { x: 5, y: 6, cluster: '' }];
+
+    const [info] = extractVictoryLayers(chart({}, createElement(VictoryScatter, { data })));
+
+    expect(toMaidrLayer(info).data).toStrictEqual([{ x: 1, y: 2, cluster: 1 }, { x: 3, y: 4, cluster: 'B' }, { x: 5, y: 6 }]);
+  });
+});
+
 describe('bubble chart', () => {
   const sized = [{ x: 1, y: 2, amount: 10 }, { x: 3, y: 4 }, { x: 5, y: 6, amount: 'n/a' }, { x: 7, y: 8, amount: 40 }];
 

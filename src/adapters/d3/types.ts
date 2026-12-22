@@ -291,10 +291,19 @@ export interface D3ScatterConfig extends D3BinderConfig {
    * order the points first name them.
    */
   scatterGroups?: { label?: string; levels?: string[] };
+  /**
+   * Accessor for the cluster an analysis put a point in, such as a k-means
+   * label, where the legend shows something else. MAIDR then walks these
+   * clusters by name rather than those it finds itself.
+   *
+   * A point whose value is missing or blank is in no cluster, and so is one
+   * whose value is `-1` or `'Noise'`. There is no default.
+   */
+  cluster?: DataAccessor<string | number | null | undefined>;
 }
 
-/** What only a plain scatter reads: its third measurement and its categories. */
-type ScatterDepthKeys = 'z' | 'zGroup' | 'scatterGroups';
+/** What only a plain scatter reads: its third measurement, categories and clusters. */
+type ScatterDepthKeys = 'z' | 'zGroup' | 'scatterGroups' | 'cluster';
 
 /**
  * Trace types that share the scatter extraction: one x and one y per point.
@@ -315,8 +324,9 @@ export type ScatterMarkTraceType
  *
  * Extends {@link D3ScatterConfig} because the marks are the same: one element
  * per point, with `x` the genomic position and `y` the transformed p-value.
- * It leaves out the scatter's `z`, `zGroup` and `scatterGroups`: a threshold
- * plot's regions are its own `group`, and MAIDR reads them by the threshold.
+ * It leaves out the scatter's `z`, `zGroup`, `scatterGroups` and `cluster`: a
+ * threshold plot's regions are its own `group`, and MAIDR reads them by the
+ * threshold.
  * What it adds is the part of the chart a sighted reader takes from the labels
  * and the colours — which SNP a point is, which chromosome it sits on, and
  * where the significance line was drawn.

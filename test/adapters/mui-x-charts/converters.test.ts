@@ -537,6 +537,17 @@ describe('line charts', () => {
 });
 
 describe('scatter charts', () => {
+  it('keeps the cluster a point names, written in `data` or given by a `valueGetter`', () => {
+    const data = [{ x: 1, y: 2, cluster: 1 }, { x: 3, y: 4, cluster: 'B' }, { x: 5, y: 6, cluster: null }];
+    const expected = [{ x: 1, y: 2, cluster: 1 }, { x: 3, y: 4, cluster: 'B' }, { x: 5, y: 6 }];
+
+    const [written] = convertMuiChart('scatter', { series: [{ data }] }, SCOPE).layers;
+    const [given] = convertMuiChart('scatter', { dataset: data, series: [{ valueGetter: (row: unknown) => row }] }, SCOPE).layers;
+
+    expect(written.data).toStrictEqual(expected);
+    expect(given.data).toStrictEqual(expected);
+  });
+
   it('reads nothing from a dataset without datasetKeys, as MUI draws nothing', () => {
     const [layer] = convertMuiChart('scatter', {
       dataset: [{ x: 1, y: 2 }],

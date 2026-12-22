@@ -17,6 +17,7 @@ import { withHeatmapClusters } from '@adapters/shared/heatmapClusters';
 import { withLogScale } from '@adapters/shared/logScale';
 import { pieGeometry } from '@adapters/shared/pieGeometry';
 import { drawsPrCurves } from '@adapters/shared/prCurveAxes';
+import { clusterOf } from '@adapters/shared/scatterCluster';
 import { Orientation, TraceType } from '@type/grammar';
 import { stampedSelectors } from './selectors';
 import { timeAxisFormat, timeReader } from './time';
@@ -476,7 +477,7 @@ function scatterLayers(props: Props): NivoLayerInfo[] {
         return;
       // A datum with no measurement is still a point; it only has no depth.
       const z = size ? measured(datum, size.path) : undefined;
-      points.push({ x, y, ...(z === undefined ? {} : { z }) });
+      points.push({ x, y, ...(z === undefined ? {} : { z }), ...clusterOf(datum.cluster) });
       kept.push(index);
     });
     if (points.length > 0) {

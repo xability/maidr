@@ -257,6 +257,13 @@ export interface ScatterSeriesConfig {
   /** What the groups are, as a legend's title would say: "Team", "Species". */
   groupLabel?: string;
   /**
+   * Key holding the cluster an analysis put each row in, such as a k-means
+   * label, where the legend shows something else. MAIDR then walks these
+   * clusters by name rather than those it finds itself. A row with nothing
+   * under it is in no cluster.
+   */
+  clusterKey?: string;
+  /**
    * `'log'` where the chart's `<XAxis scale="log">` is, so the grid the reader
    * moves by is cut evenly along it.
    */

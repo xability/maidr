@@ -64,6 +64,7 @@ import type { RechartsAdapterConfig, RechartsChartType, RechartsLayerConfig, Rec
 import { withLogScale } from '@adapters/shared/logScale';
 import { toCategoryShares } from '@adapters/shared/normalize';
 import { clockFromCounterclockwiseOf3, pieGeometry } from '@adapters/shared/pieGeometry';
+import { clusterOf } from '@adapters/shared/scatterCluster';
 import { cssEscape } from '@adapters/shared/selectorUtil';
 import { readTimesOfDay } from '@adapters/shared/timeOfDay';
 import { resolveFieldRef, validateDeclaration } from '@adapters/shared/traceDeclaration';
@@ -2277,7 +2278,7 @@ function convertToScatterPoints(
   yKey: string,
   scatterConfig?: ScatterSeriesConfig,
 ): ScatterPoint[] {
-  const { zKey, groupKey } = scatterConfig ?? {};
+  const { zKey, groupKey, clusterKey } = scatterConfig ?? {};
   return data.map((item) => {
     // A measurement that is missing or not a number leaves the key out: the
     // point is still read, without a third value. Zero would be a reading.
@@ -2288,6 +2289,7 @@ function convertToScatterPoints(
       y: toNumber(item[yKey]),
       ...(typeof z === 'number' && Number.isFinite(z) ? { z } : {}),
       ...(group === undefined || group.trim() === '' ? {} : { zGroup: group }),
+      ...(clusterKey === undefined ? {} : clusterOf(item[clusterKey])),
     };
   });
 }

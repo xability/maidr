@@ -162,6 +162,8 @@ A series is named by its `name` prop, or `Series 1`, `Series 2` and so on withou
 
 The scatters stay one layer each, switched with Page Up and Page Down, where one layer could not hold them: with another data component declared between them (highlighting pairs marks with points in the order Victory draws them), with two of them under one name, with one on an axis of dates and one not, or with bubbles sized by different fields. A single `<VictoryScatter>` is a plain layer with no groups.
 
+When an analysis has put the points in clusters and the legend shows something else, give each datum its `cluster`, a name or a number: `{ x: 1, y: 16, cluster: 1 }`. MAIDR's cluster navigation then walks those clusters by name, and says which groups each holds, instead of finding its own; see [declared clusters](SCHEMA.md#declared-clusters). A datum without one is in no cluster.
+
 #### Bubble chart
 
 `bubbleProperty` names the datum field the markers are sized by. It is read as each point's third value (`z`) and announced under the field's name. A datum without a number there has no third value. A fixed `size` is a style, and a `size` function returns a radius the measurement cannot be read back from, so neither adds one.

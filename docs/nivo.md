@@ -214,6 +214,8 @@ A datum whose `x` or `y` is not a number, a numeric string or a date is left out
 
 For a bubble chart, give `nodeSize` as a spec keyed on a field of the datum: `nodeSize={{ key: 'data.volume', values: [0, 40], sizes: [6, 30] }}`. That field is read as each point's third value (`z`) and announced under the field's name, here `volume`. A datum without a number there has no third value. A fixed `nodeSize` is a style, and a `nodeSize` function returns a radius the measurement cannot be read back from, so neither adds one.
 
+When an analysis has put the points in clusters and the legend shows something else, give each datum its `cluster`, a name or a number: `{ x: 160, y: 55, cluster: 1 }`. MAIDR's cluster navigation then walks those clusters by name, and says which groups each holds, instead of finding its own; see [declared clusters](SCHEMA.md#declared-clusters). A datum without one is in no cluster.
+
 On a time scale (`xScale={{ type: 'time', format: '%Y-%m-%d' }}`, or the same on `yScale`), string dates are parsed with the scale's `format`, in UTC unless `useUTC` is `false`, as Nivo parses them. The common d3-time-format directives are understood (`%Y %y %m %d %e %H %I %M %S %L %f %p %b %B %a %A %Q %s`). The axis then announces its values as dates.
 
 A legend drawn with `symbolShape: 'circle'` does not get in the way of the highlight: only the circles of the nodes layer are counted. A custom `nodeComponent`, or annotations drawn as circles, still change the count; the adapter then says so in the console and leaves the scatter plot without a highlight rather than outline the wrong node.

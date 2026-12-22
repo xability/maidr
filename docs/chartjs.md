@@ -358,6 +358,8 @@ The readings that take the whole chart at once — a survival curve, a precision
 </script>
 ```
 
+When an analysis has put the points in clusters and the legend shows something else, give each point its `cluster`, a name or a number: `{ x: 5.1, y: 3.5, cluster: 1 }`. MAIDR's cluster navigation then walks those clusters by name, and says which groups each holds, instead of finding its own; see [declared clusters](SCHEMA.md#declared-clusters). A point without one is in no cluster.
+
 #### Stacked Bar Chart
 
 Both axes marked `stacked: true` produces a stacked bar chart. The MAIDR extractor maps multi-dataset stacked bars to its `STACKED` trace type.

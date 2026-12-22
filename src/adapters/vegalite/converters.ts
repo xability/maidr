@@ -58,6 +58,7 @@ import type {
 } from './types';
 import { withHeatmapClusters } from '@adapters/shared/heatmapClusters';
 import { toSegmentedShares } from '@adapters/shared/normalize';
+import { clusterOf } from '@adapters/shared/scatterCluster';
 import { readTimesOfDay } from '@adapters/shared/timeOfDay';
 import { readDeclarationSlot, resolveFieldRef, warnUnresolvedRef } from '@adapters/shared/traceDeclaration';
 import { Orientation, TraceType } from '@type/grammar';
@@ -3751,6 +3752,9 @@ function extractScatterData(
   const labelField = hasField(encoding.text) ? encoding.text?.field : undefined;
   const { groupField, measure } = extras;
   const measureField = measure?.field;
+  // A column called cluster is the analysis' own answer. Where the colour is
+  // already drawn from it, its legend says so and the points need not.
+  const readsCluster = groupField !== 'cluster' && measureField !== 'cluster';
 
   return rows.map((row) => {
     const point: ScatterPoint = {
@@ -3771,7 +3775,7 @@ function extractScatterData(
     const label = labelField === undefined ? undefined : row[labelField];
     if (label !== undefined && label !== null && String(label) !== '')
       point.label = String(label);
-    return point;
+    return readsCluster ? { ...point, ...clusterOf(row.cluster) } : point;
   });
 }
 

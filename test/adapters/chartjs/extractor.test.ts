@@ -986,6 +986,19 @@ describe('chart.js extractor', () => {
       expect(layerDatasetIndices.get(layers[0].id)).toEqual([0, 1]);
     });
 
+    it('keeps the cluster a datum names beside its series', () => {
+      const chart = createChart({
+        type: 'scatter',
+        data: series([{ data: [{ x: 1, y: 2, cluster: 1 }, { x: 3, y: 4, cluster: null }] }, { data: [{ x: 5, y: 6, cluster: 'B' }] }]),
+      });
+
+      expect(extractMaidrData(chart).subplots[0][0].layers[0].data).toStrictEqual([
+        { x: 1, y: 2, cluster: 1, zGroup: 'Adelie' },
+        { x: 3, y: 4, zGroup: 'Adelie' },
+        { x: 5, y: 6, cluster: 'B', zGroup: 'Gentoo' },
+      ]);
+    });
+
     it('names the legend by the title Chart.js draws over it', () => {
       const shown = createChart({
         type: 'scatter',

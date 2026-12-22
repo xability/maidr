@@ -443,6 +443,8 @@ const chart = Highcharts.chart('scatter-chart', {
 });
 ```
 
+When an analysis has put the points in clusters and the legend shows something else, give each point its `cluster`, a name or a number: `{ x: 5.1, y: 1.4, cluster: 1 }`. MAIDR's cluster navigation then walks those clusters by name, and says which groups each holds, instead of finding its own; see [declared clusters](SCHEMA.md#declared-clusters). A point without one is in no cluster. This is the point's own `cluster`, not the `cluster` option of the marker-clusters module.
+
 ### Box Plot
 
 ```js
