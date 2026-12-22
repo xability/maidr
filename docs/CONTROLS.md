@@ -230,6 +230,44 @@ to the next point below or above the current value (a diagram such as a
 flowchart, whose nodes carry none, goes straight to its own). Some charts
 also offer ways to find points of interest, such as where two lines cross.
 
+### Exploring a network
+
+On a network the arrow keys walk everything there is: **Left and Right** the
+nodes of a connected group, most connected first, and **Up and Down** from one
+group to the next. On a large one, two rotor units save you that walk.
+
+**Clusters** reads the clumps a sighted reader sees first: sets of nodes linked
+to one another more than to the rest.
+
+- **Up and Down** go to the next and previous cluster, landing on its most
+  connected node -- by total link weight, where links have weights -- or on the
+  node you were last on there.
+- **Left and Right** stay inside the cluster. With Control they go to its last
+  and first node.
+- Each move says which cluster you are in and which node it is named after,
+  how many nodes it has, and which other clusters this node links to.
+
+**Links** follows the lines from the node you are on.
+
+- **Left and Right** step through the nodes it is linked to. Each says which
+  link it is, such as "2 of 5 from Ada".
+- **Down** carries on from the node you have reached, through its own links.
+- **Up** takes you back to the node you came from, one step for each Down, so
+  you can look several links away without remembering the route.
+
+An ordinary arrow move, or a jump, ends the walk and starts afresh from where
+you are.
+
+One way through an unfamiliar network: press **D** for how many clusters there
+are, how large, and which nodes join them; walk the clusters with Up and Down;
+then switch to Links at a node worth following.
+
+Clusters are worked out by maidr from the links, not declared by the chart, so
+take them as a guide. The unit is offered only where a group of eight or more
+nodes falls into parts more clearly than the same links dealt out at random
+would, and not where links have negative weights or
+number more than ten thousand.
+
 ### Exploring a scatter plot
 
 **Left and Right** walk columns of points sharing an x value. **Up and Down**
@@ -444,7 +482,7 @@ layout, a map).
 
 | Chart | Orders | Filters |
 | ----- | ------ | ------- |
-| Network | Name A to Z; links, highest or lowest first; betweenness and closeness centrality, highest first; by group | Linked to the node you are on; each group of linked nodes; unlinked nodes |
+| Network | Name A to Z; links, highest or lowest first; betweenness and closeness centrality, highest first; by group | Linked to the node you are on; each group of linked nodes; each cluster; unlinked nodes |
 | Directed graph | Graph order; name; connections; betweenness; each numeric attribute, highest first | Upstream and downstream of the node you are on; graph inputs and outputs, branch and merge points, unconnected nodes; each nesting level; scopes; the values of the first categorical attributes, such as layer type |
 | Sankey, alluvial or chord whose flows run one way | Stage order; value, highest or lowest first; name | Each stage; ending nodes |
 | Flows that loop back, as most chord diagrams do | Value, highest or lowest first; name; chart order | Starting and ending nodes |

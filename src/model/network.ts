@@ -14,6 +14,7 @@ import type { Centrality } from '@util/graphCentrality';
 import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
 import { defaultFormat } from '@util/format';
 import { centrality, withinCentralityBudget } from '@util/graphCentrality';
+import { findClusters, isBeyondChance } from '@util/graphClusters';
 import { t } from '@util/i18n';
 import { MathUtil } from '@util/math';
 import {
@@ -45,8 +46,47 @@ function linkRotorUnit(): RotorFilterUnit {
     key: LINK_ROTOR_KEY,
     label: t('model.rotorUnitLinks'),
     noun: t('model.rotorNounLinkedNodes'),
+    vertical: { up: t('model.networkNoWayBack'), down: t('model.networkNoFurther') },
   };
 }
+
+/** The key of the rotor unit that walks the chart cluster by cluster. */
+const CLUSTER_ROTOR_KEY = 'clusters';
+
+/**
+ * Rotor unit that walks one cluster at a time, and from one to the next.
+ *
+ * @returns The unit, named in the active language
+ */
+function clusterRotorUnit(): RotorFilterUnit {
+  return {
+    key: CLUSTER_ROTOR_KEY,
+    label: t('model.rotorUnitClusters'),
+    noun: t('model.rotorNounClusterNodes'),
+    vertical: { up: t('model.networkNoNextCluster'), down: t('model.networkNoPreviousCluster') },
+  };
+}
+
+/**
+ * The fewest nodes a group needs before it is looked at for clusters. A
+ * shorter walk needs no breaking up, and a handful of nodes falls into
+ * "clusters" of two or three that say nothing.
+ */
+const CLUSTERED_NODES = 8;
+
+/**
+ * The most links a group is looked at for clusters with. Finding them is paid
+ * for on a key press, and past this it would hold the chart up for a second or
+ * more.
+ */
+const CLUSTERED_LINKS = 10_000;
+
+/**
+ * The least modularity that counts as clusters. The usual rule of thumb: under
+ * it, the parts are about as linked to each other as within themselves. It is
+ * not enough by itself -- see {@link isBeyondChance}.
+ */
+const CLUSTERED_MODULARITY = 0.3;
 
 /** How many names the description lists before it stops. */
 const NAMED_NODES = 5;
@@ -110,6 +150,34 @@ function weightAxis(): string {
  */
 function tidy(total: number): number {
   return Number(total.toPrecision(12));
+}
+
+/**
+ * The object list's filter id for one cluster.
+ *
+ * @param cluster - The cluster's position among them
+ * @returns The id
+ */
+function clusterFilterId(cluster: number): string {
+  return `cluster-${cluster + 1}`;
+}
+
+/** The clusters of the chart. */
+interface NetworkClusters {
+  /** Node indices per cluster, each in the order the arrows walk them. */
+  readonly members: readonly (readonly number[])[];
+  /** Which cluster a node is in. A node linked to nobody is in none. */
+  readonly of: ReadonlyMap<number, number>;
+}
+
+/** A walk along one node's links. */
+interface LinkWalk {
+  /** The node whose links are walked. */
+  readonly from: number;
+  /** How far along them the walk is. */
+  readonly index: number;
+  /** Where its last step left the cursor. */
+  readonly at: Coordinate;
 }
 
 /** One node of the network. */
@@ -178,6 +246,12 @@ interface NetworkNode {
  * which is also where it belongs on an undirected graph: a node's neighbours
  * have equal status, so there is no "the" edge for an arrow to take, unlike a
  * sankey where the widest ribbon is the one an eye follows.
+ *
+ * **A chart of eighty nodes in one group is one walk of eighty presses**, and
+ * a sighted reader never takes it: they see the clumps first and look into one
+ * of them. The rotor's **Clusters** unit is that reading -- up and down from
+ * clump to clump, left and right inside one -- offered only where the links
+ * really do fall into clusters.
  */
 export class NetworkTrace extends AbstractTrace implements PointCloudHighlightable {
   /**
@@ -235,11 +309,28 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
   private readonly selfLinks: number;
 
   /**
-   * The link walk in progress: whose links, how far along, and where the last
-   * step left the cursor. Every move the walk did not make itself ends it --
-   * see {@link NetworkTrace.moveOnce}.
+   * The link walk in progress. Every move the walk did not make itself ends
+   * it -- see {@link NetworkTrace.moveOnce}.
    */
-  private linkWalk: { from: number; index: number; at: Coordinate } | null = null;
+  private linkWalk: LinkWalk | null = null;
+
+  /**
+   * The walks the one in progress was entered from, outermost first, so that
+   * Up can retrace them. A null is a walk begun from where the reader stood.
+   */
+  private readonly linkTrail: (LinkWalk | null)[] = [];
+
+  /** The rotor unit in use, when it is one of this trace's. */
+  private rotorUnit: string | null = null;
+
+  /** The clusters, once something has asked for them. */
+  private foundClusters: NetworkClusters | null = null;
+
+  /**
+   * The nodes the reader has been on, latest last, so that a cluster is
+   * re-entered where they last were in it, whatever took them out of it.
+   */
+  private readonly visited = new Set<number>();
 
   /**
    * Where the reader was in each group when they last left it, by group, so
@@ -657,7 +748,28 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       });
     }
 
-    if (links > 0) {
+    const walk = this.currentWalk();
+    if (walk !== null) {
+      // How far along the links this is, and whose they are: the two things a
+      // reader following links otherwise has to keep count of.
+      const position = t('model.networkWalkPosition', {
+        index: walk.index + 1,
+        total: this.nodes[walk.from].links.length,
+        name: this.nodes[walk.from].name,
+      });
+      asides.push({
+        label: t('model.nounLink'),
+        value: position,
+        terse: t('model.terseLink', { position }),
+      });
+    }
+
+    const clusterAsides = this.rotorUnit === CLUSTER_ROTOR_KEY ? this.clusterAsides(node) : [];
+    asides.push(...clusterAsides);
+
+    // Walking clusters, what a node adds is where it leads outside its own:
+    // the names it is linked to are what the Links unit reads.
+    if (links > 0 && clusterAsides.length === 0) {
       const names = node.links.slice(0, 3).map((_, at) => this.linkedName(node, at)).join(', ')
         + (links > 3 ? t('model.networkAndMore', { count: links - 3 }) : '');
       asides.push({
@@ -667,7 +779,9 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       });
     }
 
-    if (this.components.length > 1) {
+    // A link never leaves its group and a cluster is a part of one, so neither
+    // walk repeats the group on every step.
+    if (this.components.length > 1 && walk === null && clusterAsides.length === 0) {
       // Which piece of the chart the reader is in, and how big it is. Without
       // it a reader walking one component has no way to tell whether the
       // chart is that component or one of several.
@@ -702,13 +816,183 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    *   no walk is in progress or the link declared no weight
    */
   private walkedWeight(): { weight: number; from: string } | null {
-    const walk = this.linkWalk;
-    if (walk === null || walk.at.row !== this.row || walk.at.col !== this.col) {
+    const walk = this.currentWalk();
+    if (walk === null) {
       return null;
     }
     const from = this.nodes[walk.from];
     const weight = from.weights[walk.index];
     return weight === null || weight === undefined ? null : { weight, from: from.name };
+  }
+
+  /**
+   * The link walk in progress, while the cursor is still where it left it.
+   *
+   * @returns The walk, or null when there is none
+   */
+  private currentWalk(): LinkWalk | null {
+    const walk = this.linkWalk;
+    return walk !== null && walk.at.row === this.row && walk.at.col === this.col ? walk : null;
+  }
+
+  /** Notes where the reader now is, as every move ends by notifying. */
+  public override notifyStateUpdate(): void {
+    const node = this.isInitialEntry ? null : this.current;
+    if (node !== null) {
+      this.visited.delete(node.id);
+      this.visited.add(node.id);
+    }
+    super.notifyStateUpdate();
+  }
+
+  /**
+   * Where a move into a cluster lands: the node the reader was last on there,
+   * or its first node when they have not been.
+   *
+   * @param cluster - Its position among the clusters
+   * @returns The node, or undefined when there is no such cluster
+   */
+  private entryOf(cluster: number): number | undefined {
+    const { members, of } = this.clusters;
+    return [...this.visited].reverse().find(node => of.get(node) === cluster)
+      ?? members[cluster]?.[0];
+  }
+
+  /** Ends any link walk, and forgets the way back along it. */
+  private endLinkWalk(): void {
+    this.linkWalk = null;
+    this.linkTrail.length = 0;
+  }
+
+  /**
+   * The chart's clusters, found on the first call and kept.
+   *
+   * Looked for in each group separately, so that being in different groups,
+   * which the arrows already show, never counts as being clustered. A group
+   * whose links do not fall into clusters is one cluster, and a node linked
+   * to nobody is in none.
+   */
+  private get clusters(): NetworkClusters {
+    if (this.foundClusters === null) {
+      const members = this.components
+        .filter(component => component.length > 1)
+        .flatMap(component => this.clustersWithin(component))
+        .sort((a, b) => b.length - a.length);
+      this.foundClusters = {
+        members,
+        of: new Map(members.flatMap((nodes, cluster) =>
+          nodes.map((node): [number, number] => [node, cluster]))),
+      };
+    }
+    return this.foundClusters;
+  }
+
+  /**
+   * Splits one group into its clusters.
+   *
+   * @param component - The group's nodes, in walk order
+   * @returns The clusters, each in walk order, or the group itself when it
+   *   has none
+   */
+  private clustersWithin(component: readonly number[]): (readonly number[])[] {
+    if (component.length < CLUSTERED_NODES) {
+      return [component];
+    }
+    const weights = component.flatMap(node => this.nodes[node].weights);
+    // Every link is listed from both of its ends.
+    if (weights.length / 2 > CLUSTERED_LINKS) {
+      return [component];
+    }
+    // A negative link is not one that holds a cluster together, and there is
+    // no agreed reading of a chart that mixes the two.
+    if (weights.some(weight => weight !== null && weight < 0)) {
+      return [component];
+    }
+    const place = new Map(component.map((node, at) => [node, at]));
+    const adjacency = component.map(node =>
+      this.nodes[node].links.map(other => place.get(other) ?? 0));
+    // Weights count only where every link has one: a missing weight is
+    // unknown, and any number put in its place would be made up. Nor do they
+    // where a node's come to nothing, which would leave it a cluster of one.
+    const weighing = weights.includes(null) || component.some(node => this.nodes[node].strength === 0)
+      ? undefined
+      : component.map(node => this.nodes[node].weights.map(weight => weight ?? 0));
+    const { clusterOf, modularity } = findClusters(adjacency, weighing);
+    if (modularity < CLUSTERED_MODULARITY || !isBeyondChance(adjacency, weighing, modularity)) {
+      return [component];
+    }
+    const found: number[][] = [];
+    component.forEach((node, at) => {
+      (found[clusterOf[at]] ??= []).push(node);
+    });
+    return found;
+  }
+
+  /** Whether any group falls into clusters, and there is a level to walk. */
+  private get isClustered(): boolean {
+    return this.clusters.members.length
+      > this.components.filter(component => component.length > 1).length;
+  }
+
+  /**
+   * The other clusters a node has a link into, in cluster order.
+   *
+   * @param node - The node
+   * @returns Their positions among the clusters
+   */
+  private clustersReachedFrom(node: NetworkNode): number[] {
+    const { of } = this.clusters;
+    const own = of.get(node.id);
+    const reached = new Set(node.links.map(other => of.get(other)));
+    return [...reached]
+      .filter((one): one is number => one !== undefined && one !== own)
+      .sort((a, b) => a - b);
+  }
+
+  /**
+   * What a cluster is called: its first node, the hub the arrows reach first.
+   *
+   * @param cluster - Its position among the clusters
+   * @returns The node's name
+   */
+  private clusterName(cluster: number): string {
+    return this.nodes[this.clusters.members[cluster][0]].name;
+  }
+
+  /**
+   * What a node says about its cluster while the rotor walks them.
+   *
+   * @param node - The node
+   * @returns Which cluster it is in, and which others it links to
+   */
+  private clusterAsides(node: NetworkNode): TextAside[] {
+    const cluster = this.clusters.of.get(node.id);
+    if (cluster === undefined) {
+      return [];
+    }
+    const position = t('model.networkClusterPosition', {
+      index: cluster + 1,
+      total: this.clusters.members.length,
+      name: this.clusterName(cluster),
+      size: this.clusters.members[cluster].length,
+    });
+    const asides: TextAside[] = [{
+      label: t('model.nounCluster'),
+      value: position,
+      terse: t('model.terseCluster', { position }),
+    }];
+
+    const reached = this.clustersReachedFrom(node);
+    if (reached.length > 0) {
+      const names = reached.slice(0, 3).map(one => this.clusterName(one)).join(', ')
+        + (reached.length > 3 ? t('model.networkAndMore', { count: reached.length - 3 }) : '');
+      asides.push({
+        label: t('model.networkBridgesTo'),
+        value: names,
+        terse: t('model.terseBridgesTo', { names }),
+      });
+    }
+    return asides;
   }
 
   protected get dimension(): Dimension {
@@ -726,22 +1010,49 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    * is also where it belongs on an undirected graph: a node's neighbours have
    * equal status, so there is no single edge for an arrow to take.
    *
-   * Withheld on a chart where nothing is linked to anything.
+   * Withheld on a chart where nothing is linked to anything. The clusters are
+   * offered beside it where the chart has some.
    *
-   * @returns The link unit alongside whatever else is offered
+   * @returns The link and cluster units alongside whatever else is offered
    */
   public override getRotorFilterUnits(): readonly RotorFilterUnit[] {
     const inherited = super.getRotorFilterUnits();
     const linked = this.nodes.some(node => node.links.length > 0);
-    return linked ? [...inherited, linkRotorUnit()] : inherited;
+    return [
+      ...inherited,
+      ...(linked ? [linkRotorUnit()] : []),
+      ...(this.isClustered ? [clusterRotorUnit()] : []),
+    ];
+  }
+
+  /**
+   * Remembers which unit the rotor is on: walking clusters, each move says
+   * which one it is in, and Control with an arrow goes to the ends of it.
+   *
+   * @param key - The active unit's key, or null
+   */
+  public override setRotorFilterUnit(key: string | null): void {
+    this.rotorUnit = key;
+    if (key !== LINK_ROTOR_KEY) {
+      this.endLinkWalk();
+    }
   }
 
   public override moveToRotorFilter(
     key: string,
-    direction: 'left' | 'right',
+    direction: 'left' | 'right' | 'up' | 'down',
   ): boolean {
+    if (key === CLUSTER_ROTOR_KEY) {
+      return this.moveByCluster(direction);
+    }
     if (key !== LINK_ROTOR_KEY) {
       return super.moveToRotorFilter(key, direction);
+    }
+    if (direction === 'up') {
+      return this.retraceLink();
+    }
+    if (direction === 'down') {
+      return this.followFromHere();
     }
 
     if (this.isInitialEntry) {
@@ -757,31 +1068,139 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     // Anchored on the node the walk started from: a step along a link lands
     // on another node with links of its own, so deriving the list from the
     // cursor would enumerate a different node's neighbours on every press.
-    const continuing = this.linkWalk !== null
-      && this.linkWalk.at.row === this.row
-      && this.linkWalk.at.col === this.col;
-    const from = continuing && this.linkWalk !== null
-      ? this.nodes[this.linkWalk.from]
-      : node;
+    const walk = this.currentWalk();
+    const from = walk !== null ? this.nodes[walk.from] : node;
     // A fresh walk has no position to step from, so it is seeded at whichever
     // end the reader is entering from. A single "before the first element"
     // sentinel only reads correctly rightwards: stepping back from it lands
     // at -2, which is not a position, and the mode reports no links on a node
     // that plainly has several.
-    const index = continuing && this.linkWalk !== null
-      ? this.linkWalk.index + (direction === 'right' ? 1 : -1)
+    const index = walk !== null
+      ? walk.index + (direction === 'right' ? 1 : -1)
       : (direction === 'right' ? 0 : from.links.length - 1);
 
-    const target = from.links[index];
+    if (from.links[index] === undefined) {
+      this.notifyRotorBounds();
+      return false;
+    }
+    if (walk === null) {
+      this.endLinkWalk();
+    }
+    return this.stepAlong(from, index);
+  }
+
+  /**
+   * Takes one step of a link walk.
+   *
+   * @param from - The node whose links are walked
+   * @param index - Which of them to land on the far end of
+   * @returns True, the cursor having moved
+   */
+  private stepAlong(from: NetworkNode, index: number): boolean {
+    const to = this.nodes[from.links[index]];
+    const at = { row: to.component, col: to.index };
+    this.linkWalk = { from: from.id, index, at };
+    this.movable.moveToIndex(at.row, at.col);
+    this.notifyStateUpdate();
+    return true;
+  }
+
+  /**
+   * Down on the Links unit: carries on from the node the walk has reached,
+   * along that node's own links.
+   *
+   * Lands on the first of them that is not the node just come from, which on
+   * most charts is the hub and would be first: a reader going on from Ada to
+   * Grace does not mean to be back on Ada. Left and Right still reach it.
+   *
+   * @returns True when the cursor moved
+   */
+  private followFromHere(): boolean {
+    if (this.isInitialEntry) {
+      this.movable.handleInitialEntry();
+    }
+    const node = this.current;
+    const walk = this.currentWalk();
+    const index = node?.links.findIndex(other => other !== walk?.from) ?? -1;
+    if (node === null || index < 0) {
+      this.notifyRotorBounds();
+      return false;
+    }
+    if (walk === null) {
+      this.endLinkWalk();
+    }
+    this.linkTrail.push(walk);
+    return this.stepAlong(node, index);
+  }
+
+  /**
+   * Up on the Links unit: back to the node whose links are being walked, and
+   * to the walk that led there, so each Down is undone by one Up.
+   *
+   * @returns True when the cursor moved
+   */
+  private retraceLink(): boolean {
+    const walk = this.currentWalk();
+    if (walk === null) {
+      this.notifyRotorBounds();
+      return false;
+    }
+    const from = this.nodes[walk.from];
+    this.linkWalk = this.linkTrail.pop() ?? null;
+    this.movable.moveToIndex(from.component, from.index);
+    this.notifyStateUpdate();
+    return true;
+  }
+
+  /**
+   * Moves on the Clusters unit: left and right inside a cluster, up to the
+   * next one and down to the previous, as the plain arrows change group.
+   *
+   * A cluster is entered on its hub, and after that on the node the reader
+   * was last on there.
+   *
+   * @param direction - The key's direction
+   * @returns True when the cursor moved
+   */
+  private moveByCluster(direction: 'left' | 'right' | 'up' | 'down'): boolean {
+    this.endLinkWalk();
+    if (this.isInitialEntry) {
+      this.movable.handleInitialEntry();
+      this.notifyStateUpdate();
+      return true;
+    }
+    const { members, of } = this.clusters;
+    const node = this.current;
+    const cluster = node === null ? undefined : of.get(node.id);
+
+    let target: number | undefined;
+    if (node === null || cluster === undefined) {
+      // On a node linked to nobody, past the last cluster.
+      target = direction === 'down' ? this.entryOf(members.length - 1) : undefined;
+    } else if (direction === 'left' || direction === 'right') {
+      target = members[cluster][members[cluster].indexOf(node.id) + (direction === 'right' ? 1 : -1)];
+    } else {
+      target = this.entryOf(cluster + (direction === 'up' ? 1 : -1));
+    }
     if (target === undefined) {
       this.notifyRotorBounds();
       return false;
     }
+    return this.landOn(target);
+  }
 
-    const to = this.nodes[target];
-    const at = { row: to.component, col: to.index };
-    this.linkWalk = { from: from.id, index, at };
-    this.movable.moveToIndex(at.row, at.col);
+  /**
+   * Puts the cursor on a node and says so.
+   *
+   * @param node - The node's index
+   * @returns True, the cursor having moved
+   */
+  private landOn(node: number): boolean {
+    const { component, index } = this.nodes[node];
+    if (component !== this.row) {
+      this.leftAt.set(this.row, this.col);
+    }
+    this.movable.moveToIndex(component, index);
     this.notifyStateUpdate();
     return true;
   }
@@ -799,7 +1218,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    * @returns True when the cursor moved
    */
   public override moveToIndex(row: number, col: number): boolean {
-    this.linkWalk = null;
+    this.endLinkWalk();
     if (!this.isInitialEntry && row !== this.row) {
       this.leftAt.set(this.row, this.col);
     }
@@ -824,7 +1243,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    * @returns True when the cursor moved
    */
   public override moveOnce(direction: MovableDirection): boolean {
-    this.linkWalk = null;
+    this.endLinkWalk();
     const vertical = direction === 'UPWARD' || direction === 'DOWNWARD';
     if (this.isInitialEntry || !vertical) {
       return super.moveOnce(direction);
@@ -844,12 +1263,36 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    * Ends any link walk before a move to the end of a group, for the reason
    * {@link NetworkTrace.moveOnce} gives.
    *
+   * Walking clusters, the ends are the cluster's own, which is what Left and
+   * Right walk there: Control with an arrow does not go through the rotor.
+   * Up and Down go to the last and the first cluster in the same way.
+   *
    * @param direction - The key's direction
    * @returns True when the cursor moved
    */
   public override moveToExtreme(direction: MovableDirection): boolean {
-    this.linkWalk = null;
-    return super.moveToExtreme(direction);
+    this.endLinkWalk();
+    const node = this.isInitialEntry ? null : this.current;
+    const cluster = node === null || this.rotorUnit !== CLUSTER_ROTOR_KEY
+      ? undefined
+      : this.clusters.of.get(node.id);
+    if (node === null || cluster === undefined) {
+      return super.moveToExtreme(direction);
+    }
+
+    const { members } = this.clusters;
+    const own = members[cluster];
+    const target = {
+      FORWARD: own[own.length - 1],
+      BACKWARD: own[0],
+      UPWARD: members[members.length - 1][0],
+      DOWNWARD: members[0][0],
+    }[direction];
+    if (target === node.id) {
+      this.notifyOutOfBounds();
+      return false;
+    }
+    return this.landOn(target);
   }
 
   /**
@@ -877,6 +1320,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     // where the walk will start, not anything they chose.
     const current = this.isInitialEntry ? null : this.current;
     const linkedToCurrent = new Set(current?.links ?? []);
+    const clustered = this.isClustered;
 
     const objects: ChartObject[] = this.components.flatMap((members, component) =>
       members.map((at, index): ChartObject => {
@@ -887,6 +1331,10 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
         }
         if (members.length > 1 && component < FILTERED_GROUPS) {
           groups.push(groupFilterId(component));
+        }
+        const cluster = clustered ? this.clusters.of.get(at) : undefined;
+        if (cluster !== undefined && cluster < FILTERED_GROUPS) {
+          groups.push(clusterFilterId(cluster));
         }
         if (node.links.length === 0) {
           groups.push(UNLINKED);
@@ -967,6 +1415,14 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
         });
       }
     });
+    if (clustered) {
+      this.clusters.members.slice(0, FILTERED_GROUPS).forEach((_, cluster) => {
+        candidates.push({
+          id: clusterFilterId(cluster),
+          label: t('model.objectFilterCluster', { name: this.clusterName(cluster) }),
+        });
+      });
+    }
     candidates.push({ id: UNLINKED, label: t('model.objectFilterUnlinked') });
 
     return {
@@ -1089,6 +1545,10 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       });
     }
 
+    if (this.isClustered) {
+      stats.push(...this.clusterStats());
+    }
+
     if (isolated.length > 0) {
       // The count and then the names, which stop where every other list in
       // MAIDR stops. Cut silently, `50: Ada, Bo, Cy, Di, Ed` read as a list
@@ -1156,6 +1616,41 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
           })),
       },
     };
+  }
+
+  /**
+   * What the description says about the clusters, on a chart that has them.
+   *
+   * The clumps a sighted reader sees before any one node, largest first and
+   * each named by its hub, and the nodes that hold them
+   * together: the ones with links into the most other clusters.
+   *
+   * @returns The stats, in the order the dialog lists them
+   */
+  private clusterStats(): DescriptionState['stats'] {
+    const { members } = this.clusters;
+    const named = (shown: string[], total: number): string => (total > shown.length
+      ? t('model.networkAndMoreList', { shown: shown.join(', '), count: total - shown.length })
+      : shown.join(', '));
+
+    const sizes = members.slice(0, NAMED_NODES).map((nodes, cluster) =>
+      t('model.networkClusterSize', { name: this.clusterName(cluster), size: nodes.length }));
+    const bridges = this.nodes
+      .map(node => ({ name: node.name, count: this.clustersReachedFrom(node).length }))
+      .filter(node => node.count > 0)
+      .sort((a, b) => b.count - a.count);
+
+    return [
+      { label: t('model.statClusters'), value: members.length },
+      { label: t('model.statClusterSizes'), value: named(sizes, members.length) },
+      {
+        label: t('model.statBridges'),
+        value: named(
+          bridges.slice(0, NAMED_NODES).map(node => t('model.networkNodeDegree', node)),
+          bridges.length,
+        ),
+      },
+    ];
   }
 
   /**

@@ -1365,7 +1365,11 @@ A node-link diagram: nodes joined by undirected links. `data` is one entry per
 
 Left and right walk the nodes of a connected group and up and down change
 group; the rotor's **Links** unit steps through the nodes linked to the one
-under the cursor. With no weights a node is read by its **degree**, the number
+under the cursor, follows them further with down and comes back with up. Where
+a group of eight or more nodes falls into clusters -- found from the links, and
+from the weights where every link has one -- the **Clusters** unit walks the
+chart cluster by cluster, and the description lists them (see
+[Exploring a network](CONTROLS.md#exploring-a-network)). With no weights a node is read by its **degree**, the number
 of its links, and both walks run most connected first. Once any link declares
 a weight a node is read by the **total weight of its links** instead, each
 counted by its size so that negative links add to the total rather than cancel
