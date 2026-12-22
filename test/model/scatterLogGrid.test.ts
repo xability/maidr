@@ -68,6 +68,24 @@ describe('the grid of a scatter on a logarithmic axis', () => {
     expect(y).toMatchObject({ min: 0, max: 50 });
   });
 
+  it('starts in a cell that holds a point, and reads the one it cannot draw in columns', () => {
+    const trace = open(layer([{ x: 0, y: 20 }, ...DECADES]));
+
+    expect(columns(trace).reduce((sum, count) => sum + count)).toBe(DECADES.length);
+    trace.setGridMode(true);
+    trace.resetToInitialEntry();
+    const { gridCells, gridRow, gridCol } = trace as unknown as {
+      gridCells: { points: ScatterPoint[] }[][];
+      gridRow: number;
+      gridCol: number;
+    };
+    expect(gridCells[gridRow][gridCol].points).toEqual([expect.objectContaining({ x: 1 })]);
+
+    trace.setGridMode(false);
+    const { xPoints } = trace as unknown as { xPoints: { x: number }[] };
+    expect(xPoints.map(point => point.x)).toContain(0);
+  });
+
   it('has none when no two points are drawn apart on it', () => {
     expect(scatterGrid(layer([{ x: 0, y: 1 }, { x: 10, y: 2 }]))).toBeNull();
     expect(scatterGrid(layer([{ x: 0, y: 1 }, { x: -1, y: 2 }]))).toBeNull();
