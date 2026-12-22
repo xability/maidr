@@ -184,6 +184,7 @@ export const TITLES = {
   'dodged_barplot.html': 'Dodged Barplot',
   'facet_barplot.html': 'Faceted Bar plots',
   'heatmap.html': 'Heatmap',
+  'clustered-heatmap.html': 'Clustered heatmap',
   'histogram.html': 'Histogram',
   'horizontal-boxplot.html': 'Horizontal box plot',
   'lineplot.html': 'Single Line plot',

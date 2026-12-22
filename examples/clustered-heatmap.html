@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <title>MAIDR Clustered Heatmap Example</title>
+</head>
+
+<body>
+  <div>
+    <link rel="stylesheet" href="../dist/maidr.css" />
+    <script type="text/javascript" src="../dist/maidr.js"></script>
+    <div>
+      <!--
+        The gaps in the grid divide the samples and the genes into clusters.
+        `xClusters` and `yClusters` say which cluster each column and row is
+        in, so each cell is read with its clusters and the rotor's Clusters
+        mode jumps from one to the next.
+      -->
+      <svg xmlns="http://www.w3.org/2000/svg" width="620" height="380" viewBox="0 0 620 380" id="clustered-heatmap"
+        font-family="sans-serif" font-size="12" maidr='{&quot;id&quot;: &quot;clustered-heatmap&quot;, &quot;subplots&quot;: [[{&quot;layers&quot;: [{&quot;id&quot;: &quot;0&quot;, &quot;type&quot;: &quot;heat&quot;, &quot;title&quot;: &quot;Gene expression in two sample clusters&quot;, &quot;axes&quot;: {&quot;x&quot;: {&quot;label&quot;: &quot;Sample&quot;}, &quot;y&quot;: {&quot;label&quot;: &quot;Gene&quot;}, &quot;z&quot;: {&quot;label&quot;: &quot;Expression&quot;}}, &quot;selectors&quot;: &quot;#cells &gt; rect&quot;, &quot;domMapping&quot;: {&quot;order&quot;: &quot;row&quot;}, &quot;data&quot;: {&quot;x&quot;: [&quot;Control 1&quot;, &quot;Control 2&quot;, &quot;Control 3&quot;, &quot;Treated 1&quot;, &quot;Treated 2&quot;], &quot;y&quot;: [&quot;BRCA1&quot;, &quot;TP53&quot;, &quot;ATM&quot;, &quot;MYC&quot;, &quot;EGFR&quot;, &quot;KRAS&quot;], &quot;points&quot;: [[1.8, 2.1, 1.9, -0.6, -0.9], [1.5, 1.7, 2.0, -0.4, -0.7], [1.2, 1.4, 1.1, -0.2, -0.5], [-1.1, -0.9, -1.3, 1.6, 1.9], [-0.8, -1.2, -1.0, 2.2, 2.4], [-0.5, -0.7, -0.6, 1.3, 1.5]], &quot;xClusters&quot;: [&quot;Control&quot;, &quot;Control&quot;, &quot;Control&quot;, &quot;Treated&quot;, &quot;Treated&quot;], &quot;yClusters&quot;: [&quot;DNA repair&quot;, &quot;DNA repair&quot;, &quot;DNA repair&quot;, &quot;Growth signalling&quot;, &quot;Growth signalling&quot;, &quot;Growth signalling&quot;]}}]}]]}'>
+        <rect width="620" height="380" fill="#ffffff" />
+        <text x="350" y="24" text-anchor="middle" font-size="16">Gene expression in two sample clusters</text>
+        <text x="270" y="56" text-anchor="middle">Control</text>
+        <text x="482" y="56" text-anchor="middle">Treated</text>
+        <g id="cells">
+          <rect x="150" y="70" width="80" height="40" fill="rgb(195,80,94)" stroke="#ffffff" />
+          <rect x="230" y="70" width="80" height="40" fill="rgb(187,52,68)" stroke="#ffffff" />
+          <rect x="310" y="70" width="80" height="40" fill="rgb(192,70,86)" stroke="#ffffff" />
+          <rect x="402" y="70" width="80" height="40" fill="rgb(194,211,228)" stroke="#ffffff" />
+          <rect x="482" y="70" width="80" height="40" fill="rgb(167,193,219)" stroke="#ffffff" />
+          <rect x="150" y="110" width="80" height="40" fill="rgb(204,108,120)" stroke="#ffffff" />
+          <rect x="230" y="110" width="80" height="40" fill="rgb(198,89,102)" stroke="#ffffff" />
+          <rect x="310" y="110" width="80" height="40" fill="rgb(190,61,77)" stroke="#ffffff" />
+          <rect x="402" y="110" width="80" height="40" fill="rgb(211,223,234)" stroke="#ffffff" />
+          <rect x="482" y="110" width="80" height="40" fill="rgb(185,205,225)" stroke="#ffffff" />
+          <rect x="150" y="150" width="80" height="40" fill="rgb(212,136,145)" stroke="#ffffff" />
+          <rect x="230" y="150" width="80" height="40" fill="rgb(207,117,128)" stroke="#ffffff" />
+          <rect x="310" y="150" width="80" height="40" fill="rgb(215,145,154)" stroke="#ffffff" />
+          <rect x="402" y="150" width="80" height="40" fill="rgb(229,235,241)" stroke="#ffffff" />
+          <rect x="482" y="150" width="80" height="40" fill="rgb(202,217,231)" stroke="#ffffff" />
+          <rect x="150" y="202" width="80" height="40" fill="rgb(149,181,213)" stroke="#ffffff" />
+          <rect x="230" y="202" width="80" height="40" fill="rgb(167,193,219)" stroke="#ffffff" />
+          <rect x="310" y="202" width="80" height="40" fill="rgb(131,168,206)" stroke="#ffffff" />
+          <rect x="402" y="202" width="80" height="40" fill="rgb(201,98,111)" stroke="#ffffff" />
+          <rect x="482" y="202" width="80" height="40" fill="rgb(192,70,86)" stroke="#ffffff" />
+          <rect x="150" y="242" width="80" height="40" fill="rgb(176,199,222)" stroke="#ffffff" />
+          <rect x="230" y="242" width="80" height="40" fill="rgb(140,174,210)" stroke="#ffffff" />
+          <rect x="310" y="242" width="80" height="40" fill="rgb(158,187,216)" stroke="#ffffff" />
+          <rect x="402" y="242" width="80" height="40" fill="rgb(184,43,60)" stroke="#ffffff" />
+          <rect x="482" y="242" width="80" height="40" fill="rgb(178,24,43)" stroke="#ffffff" />
+          <rect x="150" y="282" width="80" height="40" fill="rgb(202,217,231)" stroke="#ffffff" />
+          <rect x="230" y="282" width="80" height="40" fill="rgb(185,205,225)" stroke="#ffffff" />
+          <rect x="310" y="282" width="80" height="40" fill="rgb(194,211,228)" stroke="#ffffff" />
+          <rect x="402" y="282" width="80" height="40" fill="rgb(210,126,136)" stroke="#ffffff" />
+          <rect x="482" y="282" width="80" height="40" fill="rgb(204,108,120)" stroke="#ffffff" />
+        </g>
+        <text x="142" y="94" text-anchor="end">BRCA1</text>
+        <text x="142" y="134" text-anchor="end">TP53</text>
+        <text x="142" y="174" text-anchor="end">ATM</text>
+        <text x="142" y="226" text-anchor="end">MYC</text>
+        <text x="142" y="266" text-anchor="end">EGFR</text>
+        <text x="142" y="306" text-anchor="end">KRAS</text>
+        <text x="190" y="340" text-anchor="middle">Control 1</text>
+        <text x="270" y="340" text-anchor="middle">Control 2</text>
+        <text x="350" y="340" text-anchor="middle">Control 3</text>
+        <text x="442" y="340" text-anchor="middle">Treated 1</text>
+        <text x="522" y="340" text-anchor="middle">Treated 2</text>
+      </svg>
+    </div>
+  </div>
+</body>
+
+</html>
