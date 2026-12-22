@@ -21,7 +21,12 @@ export interface ScatterClusters {
   readonly list: readonly ScatterCluster[];
   /** Positions in `list`, from the lowest cluster to the highest. */
   readonly upward: readonly number[];
+  /** Position in `list` by point index, without the points in no cluster. */
+  readonly ofPoint: ReadonlyMap<number, number>;
 }
+
+/** What a plot without clusters has. */
+export const NO_CLUSTERS: ScatterClusters = { list: [], upward: [], ofPoint: new Map() };
 
 /** Where a cluster is: the lowest third of the plot first, left to right. */
 const WHERE = [
@@ -51,7 +56,7 @@ export function scatterClusters(
 ): ScatterClusters {
   const { minX, maxX, minY, maxY } = range;
   if (!(maxX > minX) || !(maxY > minY)) {
-    return { list: [], upward: [] };
+    return NO_CLUSTERS;
   }
   const drawn = [...points.keys()].filter(index =>
     Number.isFinite(points[index].x) && Number.isFinite(points[index].y));
@@ -84,6 +89,7 @@ export function scatterClusters(
   return {
     list: found.map(({ cluster }) => cluster),
     upward: [...found.keys()].sort((a, b) => found[a].middle.y - found[b].middle.y || a - b),
+    ofPoint: new Map(found.flatMap(({ cluster }, at) => cluster.indices.map((index): [number, number] => [index, at]))),
   };
 }
 

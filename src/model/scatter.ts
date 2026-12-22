@@ -20,7 +20,7 @@ import { watchViewport } from '@util/viewport';
 import { AbstractTrace, MAX_DESCRIPTION_TABLE_ROWS } from './abstract';
 import { extremumAt } from './extremaTarget';
 import { MovablePlane } from './movable';
-import { scatterClusters } from './scatterClusters';
+import { NO_CLUSTERS, scatterClusters } from './scatterClusters';
 import { gridCount, scatterGrid, startsInGrid } from './scatterGrid';
 import { scatterCategory, scatterGroups } from './scatterGroups';
 
@@ -3129,7 +3129,9 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     if (this.clusters.list.length > 0) {
       const from = this.isInPointMode
         ? this.pointModeIndex
-        : this.isInGridMode ? this.gridAnchor() : this.computeEntryPointIndex();
+        : this.isInGridMode
+          ? this.gridAnchor()
+          : this.cellExitIndex ?? this.pointModeExitIndex ?? this.computeEntryPointIndex();
       this.clusterIndex = this.clusterNearest(from);
       this.clusterHeard = false;
       this.clusterHint = true;
@@ -3258,7 +3260,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     const { minX, maxX, minY, maxY } = this.scaleSource ?? this;
     this.foundClusters ??= this.startsInGrid()
       ? scatterClusters(this.flatPoints, { minX, maxX, minY, maxY })
-      : { list: [], upward: [] };
+      : NO_CLUSTERS;
     return this.foundClusters;
   }
 
@@ -3355,12 +3357,13 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
 
   /** The cluster a point is in, or else the one whose middle is nearest it. */
   private clusterNearest(index: number): number {
-    const { list } = this.clusters;
-    const own = list.findIndex(cluster => cluster.indices.includes(index));
-    if (own !== -1) {
+    const { list, ofPoint } = this.clusters;
+    const own = ofPoint.get(index);
+    if (own !== undefined) {
       return own;
     }
-    const { minX, maxX, minY, maxY } = this;
+    // The range the clusters were found on: a group's own is another shape.
+    const { minX, maxX, minY, maxY } = this.scaleSource ?? this;
     const from = this.flatPoints[index];
     const distances = list.map(({ center }) => Math.hypot(
       (this.flatPoints[center].x - from.x) / (maxX - minX),
@@ -3371,8 +3374,9 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
 
   /** The cluster with the most points in a grid cell, or null with none there. */
   private clusterInCell(row: number, col: number): number | null {
-    const inCell = new Set(this.gridCells?.[row]?.[col]?.indices);
-    const counts = this.clusters.list.map(({ indices }) => indices.filter(index => inCell.has(index)).length);
+    const { list, ofPoint } = this.clusters;
+    const inCell = this.gridCells?.[row]?.[col]?.indices ?? [];
+    const counts = list.map((_, at) => inCell.filter(index => ofPoint.get(index) === at).length);
     const most = Math.max(0, ...counts);
     return most === 0 ? null : counts.indexOf(most);
   }
@@ -4206,8 +4210,8 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     if (this.cluster) {
       // Quiet between the clusters, and while the pointer stays within one.
       const index = this.xPointIndices[nearest.row]?.[nearest.col];
-      const hovered = this.clusters.list.findIndex(({ indices }) => indices.includes(index));
-      if (hovered !== -1 && (hovered !== this.clusterIndex || !this.clusterHeard)) {
+      const hovered = this.clusters.ofPoint.get(index);
+      if (hovered !== undefined && (hovered !== this.clusterIndex || !this.clusterHeard)) {
         this.readCluster(hovered);
       }
       return;

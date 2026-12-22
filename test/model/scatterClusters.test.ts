@@ -189,13 +189,31 @@ describe('cluster navigation on a scatter plot', () => {
   it('starts from the cluster nearest a point in none', () => {
     const { rotor, turnTo, trace, at } = open();
     turnTo('point');
-    // Down to the stray point above the first cluster.
+    // Down to the stray point, above the first cluster but nearer the second.
     while (trace.highlightedPointIndices[0] !== 60) {
       expect(trace.movePointDown()).toBe(true);
     }
     turnTo(CLUSTERS);
     rotor.moveRight();
-    expect(at()).toBe(1);
+    expect(at()).toBe(2);
+  });
+
+  it('measures the nearest cluster of one group on the plot\'s own scale', () => {
+    // On the group's own range the first cluster is nearer to the stray
+    // point; on the plot, which the other group makes ten times as tall, the
+    // second is.
+    const data = [...block(0, 0, 'A'), ...block(100, 90, 'A'), { x: 60, y: 0, zGroup: 'A' }, { x: 50, y: 1000, zGroup: 'B' }];
+    const { context, turnTo, rotor } = open({ data });
+    context.stepTrace('UPWARD');
+    const group = context.active as ScatterTrace;
+    turnTo('point');
+    while (group.highlightedPointIndices[0] !== 40) {
+      expect(group.movePointRight()).toBe(true);
+    }
+    turnTo(CLUSTERS);
+    rotor.moveRight();
+    const state = group.state as NonEmptyTraceState;
+    expect(state.text.cluster?.index).toBe(2);
   });
 
   it('goes to the first and last cluster, and plays through them', () => {
@@ -242,6 +260,20 @@ describe('cluster navigation on a scatter plot', () => {
     expect(audio.freq.raw).toHaveLength(100);
     expect(audio.scatterTimbre).toHaveLength(100);
     expect(trace.highlightedPointIndices).toHaveLength(400);
+  });
+
+  it.each([
+    [100, 100],
+    [101, 100],
+  ])('sounds %i points in %i notes, from the leftmost on', (size, notes) => {
+    const data = [0, 100].flatMap(corner => Array.from({ length: size }, (_, i) => ({ x: corner + i % 10, y: corner + Math.floor(i / 10) })));
+    const { turnTo, rotor, state } = open({ data });
+    turnTo(CLUSTERS);
+    rotor.moveRight();
+    const { raw } = state().audio.freq;
+    expect(raw).toHaveLength(notes);
+    // The ten points at the lowest x come first, from the bottom up.
+    expect((raw as number[]).slice(0, 3)).toEqual([0, 1, 2]);
   });
 });
 
