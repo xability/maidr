@@ -160,3 +160,67 @@ describe('two people never show the same highlight', () => {
     expect(seen.get('eli')).toBe(seen.get('fay'));
   });
 });
+
+describe('a node whose own element the layer names', () => {
+  /** What the highlight covers where the cursor is, by id, and the text read there. */
+  function shown(trace: NetworkTrace): { name: string; ids: string[]; group: string | undefined } {
+    const state = trace.state;
+    if (state.empty || state.highlight.empty) {
+      throw new Error('Expected a highlighted node');
+    }
+    const elements = [state.highlight.elements].flat();
+    return {
+      name: String(state.text.main.value),
+      ids: elements.map(element => element.getAttribute('data-name') ?? ''),
+      group: state.text.asides?.map(aside => String(aside.value)).find(value => / of /.test(value)),
+    };
+  }
+
+  const layer: MaidrLayer = {
+    ...createLayer(),
+    selectors: ['#line'],
+    data: [{ source: 'Eli', target: 'Fay' }],
+    nodes: [
+      { name: 'Eli', selector: '#eli' },
+      { name: 'Fay', selector: '#fay' },
+      { name: 'Gus', selector: '#gus' },
+    ],
+  };
+
+  beforeEach(() => {
+    document.body.innerHTML = `
+      <svg xmlns="http://www.w3.org/2000/svg">
+        <line id="line" data-name="Eli-Fay" />
+        <circle id="eli" data-name="Eli" /><circle id="fay" data-name="Fay" /><circle id="gus" data-name="Gus" />
+      </svg>`;
+  });
+
+  test('is outlined with its links, so two people joined by one line are told apart', () => {
+    const trace = new NetworkTrace(layer);
+    trace.moveToIndex(0, 0);
+    expect(shown(trace)).toMatchObject({ name: 'Eli', ids: ['Eli', 'Eli-Fay'] });
+    trace.moveToIndex(0, 1);
+    expect(shown(trace)).toMatchObject({ name: 'Fay', ids: ['Fay', 'Eli-Fay'] });
+  });
+
+  test('is outlined when nobody is linked to it, in a group of one node', () => {
+    const trace = new NetworkTrace(layer);
+    trace.moveToIndex(1, 0);
+    expect(shown(trace)).toEqual({ name: 'Gus', ids: ['Gus'], group: '2 of 2, 1 node' });
+  });
+
+  test('is drawn on the tactile view, and taken away with the trace', () => {
+    const trace = new NetworkTrace(layer);
+    expect(trace.getAllHighlightElements().map(element => element.getAttribute('data-name')))
+      .toEqual(['Eli-Fay', 'Eli', 'Fay', 'Gus']);
+
+    trace.dispose();
+    expect(document.querySelectorAll('[data-maidr-owned]')).toHaveLength(0);
+  });
+
+  test('is outlined where the links could not be paired', () => {
+    const trace = new NetworkTrace({ ...layer, selectors: '#nothing' });
+    trace.moveToIndex(0, 0);
+    expect(shown(trace).ids).toEqual(['Eli']);
+  });
+});

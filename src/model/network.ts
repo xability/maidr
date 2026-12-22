@@ -201,6 +201,8 @@ interface NetworkNode {
   labels: (string | undefined)[];
   /** What the layer says about the node beyond its links. */
   attributes: NodeAttributes;
+  /** The element drawn for it, where the layer names one. */
+  selector?: string;
   /**
    * The total weight of its links, each counted by its size, so a difference
    * network's negative links add to it rather than cancel. Zero on a chart
@@ -360,6 +362,9 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    */
   private lines: SVGElement[] = [];
 
+  /** Every clone of a node the layer names an element for, by the node's id. */
+  private marks = new Map<number, SVGElement>();
+
   /**
    * Creates a new network trace.
    *
@@ -512,8 +517,9 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       }
     }
 
-    for (const { name, attributes } of declared) {
+    for (const { name, attributes, selector } of declared) {
       const node = nodes[ensure(String(name))];
+      node.selector = selector ?? node.selector;
       node.attributes = { ...node.attributes, ...attributes };
     }
 
@@ -831,7 +837,7 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
       // Which piece of the chart the reader is in, and how big it is. Without
       // it a reader walking one component has no way to tell whether the
       // chart is that component or one of several.
-      const position = t('model.networkGroupPosition', {
+      const position = t(this.grid[this.row].length === 1 ? 'model.networkGroupPositionOne' : 'model.networkGroupPositionMany', {
         index: this.row + 1,
         total: this.components.length,
         size: this.grid[this.row].length,
@@ -1682,7 +1688,8 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
    *
    * A selector list is one entry per **link**, in declared order, because a
    * line is what the chart draws between two nodes. The cursor sits on a
-   * node, so a node highlights every line it touches.
+   * node, so a node highlights every line it touches, and the element drawn
+   * for the node itself where the layer names one.
    *
    * @param selectors - Whatever the layer declared
    * @param declared - How many links the layer declared
@@ -1696,61 +1703,68 @@ export class NetworkTrace extends AbstractTrace implements PointCloudHighlightab
     // inserted beside its original the moment it is made, so declining after
     // cloning left every copy in the chart for `dispose()` never to reach --
     // and the next resolution matched the copies too.
-    let live: SVGElement[];
+    let live: SVGElement[] = [];
     if (typeof selectors === 'string') {
       live = Svg.selectAllElements(selectors, false);
     } else if (Array.isArray(selectors) && selectors.every(one => typeof one === 'string')) {
       live = selectors.flatMap(one => Svg.selectAllElements(one, false));
-    } else {
-      return null;
     }
-
     if (live.length !== declared) {
+      live = [];
+    }
+    const drawn = this.nodes.flatMap((node): [number, SVGElement][] => {
+      const [element] = node.selector ? Svg.selectAllElements(node.selector, false) : [];
+      return element === undefined ? [] : [[node.id, element]];
+    });
+    if (live.length === 0 && drawn.length === 0) {
       return null;
     }
     const flat = live.map(element => Svg.cloneHidden(element));
     this.lines = flat;
+    this.marks = new Map(drawn.map(([id, element]) => [id, Svg.cloneHidden(element)]));
 
-    // Every line drawn to the node, so the node is where the outlined lines
-    // meet. A line has two ends, and one line alone was the same highlight
-    // on both of them. An isolated node has no line to point at and gets a
-    // hidden placeholder, which is the honest answer rather than a line
-    // belonging to somebody else.
+    // The node, and every line drawn to it, so the node is where the outlined
+    // lines meet. A line has two ends, and one line alone was the same
+    // highlight on both of them. An isolated node whose own element the layer
+    // does not name has nothing to point at and gets a hidden placeholder,
+    // which is the honest answer rather than a line belonging to somebody
+    // else.
     return this.grid.map(row =>
       row.map((node) => {
-        const lines = NetworkTrace.linesOf(node)
-          .map(at => flat[at])
-          .filter((line): line is SVGElement => line !== undefined);
-        return lines.length > 0 ? lines : Svg.createEmptyElement();
+        const mark = node === null ? undefined : this.marks.get(node.id);
+        const elements = [mark, ...NetworkTrace.linesOf(node).map(at => flat[at])]
+          .filter((element): element is SVGElement => element !== undefined);
+        return elements.length > 0 ? elements : Svg.createEmptyElement();
       }));
   }
 
   /**
-   * Every line the selectors resolved to, each once.
+   * Every line the selectors resolved to, each once, and every node.
    *
    * The inherited walk over `highlightValues` would list each line twice,
    * once under each of its ends, and the tactile view would draw it twice.
    *
-   * @returns The line clones, in declared link order
+   * @returns The line clones, in declared link order, then the node clones
    */
   public override getAllHighlightElements(): SVGElement[] {
-    return [...this.lines];
+    return [...this.lines, ...this.marks.values()];
   }
 
   /**
-   * Removes every line clone, not only the ones the highlight covers.
+   * Removes every line and node clone, not only the ones the highlight covers.
    *
    * `AbstractTrace.dispose()` walks `highlightValues`, which holds no loop; a
    * loop is referenced only from {@link lines}, and left in the chart it
    * accumulated on every focus cycle and live-data rebuild.
    */
   public override dispose(): void {
-    for (const line of this.lines) {
-      if (Svg.isOwned(line)) {
-        line.remove();
+    for (const element of this.getAllHighlightElements()) {
+      if (Svg.isOwned(element)) {
+        element.remove();
       }
     }
     this.lines = [];
+    this.marks.clear();
     super.dispose();
   }
 

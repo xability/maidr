@@ -226,6 +226,22 @@ test.describe('Graphviz adapter, undirected graph', () => {
     await expect(page.locator(`${LINK} path`).first()).toHaveCSS('stroke', HIGHLIGHT_STROKE);
   });
 
+  test('should outline the person with their links, telling two in a group apart', async ({ page }) => {
+    const plot = new GraphvizPage(page);
+    await plot.activateMaidr();
+    await plot.moveToNextDataPoint();
+    await plot.moveToDataPointAbove();
+
+    expect(normalizeText(await plot.getInstructionText())).toContain('Person is Eli');
+    await expect(page.locator(OUTLINE)).toHaveCount(1);
+    await expect(page.locator(`${OUTLINE} text`)).toHaveText('Eli');
+
+    await plot.moveToNextDataPoint();
+
+    expect(normalizeText(await plot.getInstructionText())).toContain('Person is Fay');
+    await expect(page.locator(`${OUTLINE} text`)).toHaveText('Fay');
+  });
+
   test('should return to the person left when coming back to a group', async ({ page }) => {
     const plot = new GraphvizPage(page);
     await plot.activateMaidr();

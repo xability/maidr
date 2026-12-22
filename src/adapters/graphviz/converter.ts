@@ -316,9 +316,8 @@ function treemapLayer(
  * A network names its nodes by what its links call them, so each end is
  * the text drawn on the node, which is what a sighted reader reads. Where
  * two nodes are drawn with the same text, every node is named by its DOT
- * name instead, since one name would merge the two into one node. A node no
- * edge touches has no link to be named in, and is listed beside them, as is
- * one drawn in a cluster, with the cluster it is in.
+ * name instead, since one name would merge the two into one node. Every node
+ * is listed beside the links, with its own group and the cluster it is in.
  *
  * @param graph - What was read from the drawing
  * @param svgId - The drawing's id
@@ -343,9 +342,10 @@ function networkLayer(
     target: nameOf(edge.head),
     ...(edge.label ? { label: edge.label } : {}),
   }));
-  const linked = new Set(graph.edges.flatMap(edge => [edge.tail, edge.head]));
-  const nodes = graph.nodes.filter(node => !linked.has(node.name) || node.path.length > 0).map(node => ({
+  const marks = selectorsFor(svgId, NODE_MARK, graph.nodes.map(node => node.element));
+  const nodes = graph.nodes.map((node, at) => ({
     name: nameOf(node.name),
+    selector: marks[at],
     ...(node.path.length > 0 ? { attributes: { [CLUSTER[language]]: node.path.join(', ') } } : {}),
   }));
   return {
@@ -354,7 +354,7 @@ function networkLayer(
     ...(options.nodeLabel ? { axes: { x: { label: options.nodeLabel } } } : {}),
     selectors: selectorsFor(svgId, EDGE_MARK, graph.edges.map(edge => edge.element)),
     data,
-    ...(nodes.length > 0 ? { nodes } : {}),
+    nodes,
   };
 }
 
