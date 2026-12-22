@@ -38,7 +38,7 @@ const IDLE: CredentialProbe = {
  *
  * This lives in the state layer rather than in the settings dialog because a
  * network side effect is not a component's to own — see `rules/ui.md`. It is
- * the sibling of {@link useOllamaModels}, which reaches the same service for
+ * the sibling of {@link useLocalModels}, which reaches the same service for
  * the same reason.
  *
  * The debounce only spaces out request starts; it cannot cancel a request
@@ -47,7 +47,7 @@ const IDLE: CredentialProbe = {
  * therefore never overwrite the state of a newer one.
  *
  * @param modelKey - Which provider the credential belongs to
- * @param credential - The API key, or the server URL for Ollama
+ * @param credential - The API key, or the server's address for a local one
  * @param enabled - Whether the provider is switched on; probes are skipped
  * when it is not
  * @returns What is currently known about the credential

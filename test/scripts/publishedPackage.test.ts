@@ -52,6 +52,16 @@ function sourcemapSettings(): unknown[] {
 }
 
 describe('published package contents', () => {
+  it('should ship the command `npx maidr` runs', () => {
+    const { bin, files } = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as
+      { bin: Record<string, string>; files: string[] };
+
+    expect(bin.maidr).toBe('bin/maidr.mjs');
+    expect(files).toContain('bin');
+    const help = execFileSync(process.execPath, [resolve(ROOT, bin.maidr), '--help'], { encoding: 'utf8' });
+    expect(help).toContain('npx maidr chatgpt');
+  });
+
   it('should exclude sourcemaps from the files npm publishes', () => {
     const { files } = readPackageJson();
 

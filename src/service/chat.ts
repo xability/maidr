@@ -1,15 +1,17 @@
 import type { DisplayService } from '@service/display';
-import type { ApiResponse } from '@type/api';
+import type { ApiError, ApiResponse } from '@type/api';
 import type { Maidr } from '@type/grammar';
 import type { ChatSnapshot, ChatTurn, Llm, LlmRequest, LlmResponse, LlmVersion } from '@type/llm';
+import type { ChatGptPlanError } from '@util/chatGptPlan';
 import type { PromptContext } from './prompts';
 import type { TextService } from './text';
 import { HttpStatus } from '@type/api';
 import { Scope } from '@type/event';
 import { ANTHROPIC_API_VERSION } from '@type/llm';
 import { Api } from '@util/api';
+import { describeChatGptError } from '@util/chatGptPlan';
 import { t } from '@util/i18n';
-import { isValidOllamaBaseUrl, normalizeOllamaBaseUrl } from '@util/llm';
+import { isValidOllamaBaseUrl, normalizeOllamaBaseUrl, parseChatGptAddress } from '@util/llm';
 import { Svg } from '@util/svg';
 import { MODEL_VERSIONS } from './modelVersions';
 import { formatDataPrompt, formatHistoryQuestion, formatSystemPrompt, formatUserPrompt } from './prompts';
@@ -82,6 +84,7 @@ export class ChatService {
       ANTHROPIC_CLAUDE: new Claude(MODEL_VERSIONS.ANTHROPIC_CLAUDE.default),
       GOOGLE_GEMINI: new Gemini(MODEL_VERSIONS.GOOGLE_GEMINI.default),
       OLLAMA: new Ollama(MODEL_VERSIONS.OLLAMA.default),
+      CHATGPT: new ChatGptPlan(MODEL_VERSIONS.CHATGPT.default),
     };
   }
 
@@ -349,7 +352,7 @@ abstract class AbstractLlmModel<T> implements LlmModel {
       if (!response.success) {
         return {
           success: false,
-          error: response.error?.message,
+          error: response.error && this.describeFailure(response.error),
         };
       } else if (!response.data) {
         return {
@@ -365,6 +368,15 @@ abstract class AbstractLlmModel<T> implements LlmModel {
         error: error instanceof Error ? error.message : t('llm.errorUnknown'),
       };
     }
+  }
+
+  /**
+   * Words a request that got no usable answer.
+   * @param {ApiError} error - The status and message of the failure
+   * @returns {string} The message to show in the chat
+   */
+  protected describeFailure(error: ApiError): string {
+    return error.message;
   }
 
   /**
@@ -902,5 +914,116 @@ class Ollama extends AbstractLlmModel<OllamaResponse> {
     return {
       'Content-Type': 'application/json',
     };
+  }
+}
+
+/** What `npx maidr chatgpt` answers a question with. */
+interface ChatGptPlanResponse {
+  text?: string;
+  error?: ChatGptPlanError;
+}
+
+/**
+ * The reader's ChatGPT plan. OpenAI keeps its sign-in out of web pages, so the
+ * question goes to `npx maidr chatgpt` on the reader's own computer
+ * (bin/chatgpt.mjs), which holds the sign-in and asks OpenAI. The request's
+ * `apiKey` field carries the address that command printed.
+ */
+class ChatGptPlan extends AbstractLlmModel<ChatGptPlanResponse> {
+  private readonly version: LlmVersion;
+
+  /**
+   * Creates a new ChatGPT plan model instance.
+   * @param {LlmVersion} version - The model to use when none is selected
+   */
+  public constructor(version: LlmVersion) {
+    super();
+    this.version = version;
+  }
+
+  /**
+   * Gets the chat URL of the command running on this computer.
+   * @param {string} [address] - The connection address (stored in the apiKey field)
+   * @returns {string} The chat URL
+   * @throws {Error} If the address is not one the command prints
+   */
+  protected getApiUrl(address?: string): string {
+    const url = parseChatGptAddress(address);
+    if (!url) {
+      throw new Error(t('llm.errorChatGptAddress'));
+    }
+    return `${url}/chat`;
+  }
+
+  /**
+   * Required by the abstract contract; the plan is only reachable through the
+   * reader's own computer, never through the MAIDR proxy.
+   * @throws {Error} Always
+   */
+  protected getEndPoint(): string {
+    throw new Error(t('llm.errorChatGptAddress'));
+  }
+
+  /**
+   * Constructs the question in the shape of OpenAI's Responses API, which is
+   * the one that serves ChatGPT plans.
+   * @param {PayloadInput} input - What the request is built from
+   * @returns {string} The JSON payload
+   */
+  protected getPayload(input: PayloadInput): string {
+    const conversation = buildConversation(input);
+    const last = conversation.length - 1;
+
+    return JSON.stringify({
+      model: input.version ?? this.version,
+      instructions: formatSystemPrompt(input.customInstruction, input.expertise),
+      input: conversation.map((message, index) => message.role === 'assistant'
+        ? { role: 'assistant', content: message.blocks.join('\n\n') }
+        : {
+            role: 'user',
+            content: [
+              ...message.blocks.map(text => ({ type: 'input_text', text })),
+              ...(index === last && input.image
+                ? [{ type: 'input_image', image_url: input.image }]
+                : []),
+            ],
+          }),
+    });
+  }
+
+  /**
+   * Formats the command's answer into a standard LlmResponse.
+   * @param {ChatGptPlanResponse} response - The answer, or why there is none
+   * @returns {LlmResponse} The formatted response
+   */
+  protected formatResponse(response: ChatGptPlanResponse): LlmResponse {
+    if (response.error) {
+      return { success: false, error: describeChatGptError(response.error) };
+    }
+    if (!response.text) {
+      return { success: false, error: t('llm.errorInvalidFormat') };
+    }
+    return { success: true, data: response.text };
+  }
+
+  /**
+   * The command answers every question it accepts, so a refusal means the
+   * address is not its own, and no answer means it is not running.
+   * @param {ApiError} error - The status and message of the failure
+   * @returns {string} The message to show in the chat
+   */
+  protected override describeFailure(error: ApiError): string {
+    return error.statusCode === HttpStatus.SERVER_ERROR
+      ? t('llm.errorChatGptUnreachable')
+      : t('llm.errorChatGptAddress');
+  }
+
+  /**
+   * Builds HTTP headers without credentials: the address carries its own key.
+   * @param {LlmRequest} _request - The request (unused)
+   * @returns {Record<string, string>} The HTTP headers
+   */
+  protected override getHeaders(_request: LlmRequest): Record<string, string> {
+    return { 'Content-Type': 'application/json' };
   }
 }

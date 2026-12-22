@@ -399,18 +399,34 @@ const LlmModelSettingRow: React.FC<LlmModelSettingRowProps> = ({
     models: availableModels,
   } = useCredentialProbe(modelKey, modelSettings.apiKey, modelSettings.enabled);
 
-  // Ollama is a local server: the credential field holds its base URL and
-  // "validation" means reachability, so most labels differ from the cloud
-  // providers' API-key wording.
+  // Ollama and the ChatGPT plan are reached through a server on the reader's
+  // computer: the credential field holds its address and "validation" means
+  // it answers, so the labels differ from the cloud providers' API-key wording.
   const isOllama = modelKey === 'OLLAMA';
-  const credentialLabel = isOllama
-    ? t('settings.providerServerUrl', { name: modelSettings.name })
-    : t('settings.providerApiKey', { name: modelSettings.name });
+  const isChatGpt = modelKey === 'CHATGPT';
+  const { name } = modelSettings;
+  const isAddressMissing = isChatGpt && modelSettings.enabled && !modelSettings.apiKey.trim();
+
+  const getCredentialLabel = (): string => {
+    if (isChatGpt)
+      return t('settings.chatGptAddress');
+    return t(isOllama ? 'settings.providerServerUrl' : 'settings.providerApiKey', { name });
+  };
+
+  const getPlaceholder = (): string => {
+    if (isChatGpt)
+      return t('settings.chatGptAddress');
+    return isOllama ? t('settings.ollamaUrlPlaceholder') : t('settings.apiKeyPlaceholder', { name });
+  };
 
   const getHelperText = (): string => {
     if (!modelSettings.enabled)
       return '';
+    if (isAddressMissing)
+      return t('settings.chatGptHelp');
     if (isValidating) {
+      if (isChatGpt)
+        return t('settings.checkingChatGpt');
       return t(isOllama
         ? 'settings.checkingOllamaServerHelp'
         : 'settings.validatingApiKeyHelp');
@@ -421,12 +437,14 @@ const LlmModelSettingRow: React.FC<LlmModelSettingRowProps> = ({
       }
       return isOllama
         ? t('settings.ollamaUnreachableHelp')
-        : t('settings.providerApiKeyInvalid', { name: modelSettings.name });
+        : t('settings.providerApiKeyInvalid', { name });
     }
     if (isValid === true) {
+      if (isChatGpt)
+        return t('settings.chatGptConnected');
       return isOllama
         ? t('settings.ollamaReachable')
-        : t('settings.providerApiKeyValid', { name: modelSettings.name });
+        : t('settings.providerApiKeyValid', { name });
     }
     return '';
   };
@@ -435,6 +453,8 @@ const LlmModelSettingRow: React.FC<LlmModelSettingRowProps> = ({
   // decoration by comparison: this region is what the field's
   // `aria-describedby` points at, so it carries the same reason.
   const getStatusLabel = (): string => {
+    if (isChatGpt)
+      return getHelperText();
     if (isValidating)
       return t(isOllama ? 'settings.checkingOllamaServer' : 'settings.validatingApiKey');
     if (isValid === true)
@@ -495,17 +515,13 @@ const LlmModelSettingRow: React.FC<LlmModelSettingRowProps> = ({
                 size="small"
                 value={modelSettings.apiKey}
                 onChange={e => onChangeKey(modelKey, e.target.value)}
-                placeholder={
-                  isOllama
-                    ? t('settings.ollamaUrlPlaceholder')
-                    : t('settings.apiKeyPlaceholder', { name: modelSettings.name })
-                }
-                type={isOllama ? 'text' : 'password'}
+                placeholder={getPlaceholder()}
+                type={isOllama || isChatGpt ? 'text' : 'password'}
                 error={isValid === false}
                 helperText={getHelperText()}
                 slotProps={{
                   input: {
-                    'aria-label': credentialLabel,
+                    'aria-label': getCredentialLabel(),
                     'aria-describedby': `${modelKey}-status`,
                     'endAdornment': (
                       <InputAdornment position="end">

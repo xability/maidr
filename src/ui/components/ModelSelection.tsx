@@ -2,8 +2,8 @@ import type { Llm, LlmVersion, SelectedModel } from '@type/llm';
 import { Box, FormControl, MenuItem, Select, Typography } from '@mui/material';
 import { getValidVersion, MODEL_VERSIONS } from '@service/modelVersions';
 import { useLocale } from '@state/hook/useLocale';
+import { useLocalModels } from '@state/hook/useLocalModels';
 import { useModalContainer } from '@state/hook/useModalContainer';
-import { useOllamaModels } from '@state/hook/useOllamaModels';
 import { useViewModel } from '@state/hook/useViewModel';
 import { resolveVersionOptions } from '@util/llm';
 import React from 'react';
@@ -64,12 +64,16 @@ export const ModelSelection: React.FC<ModelSelectionProps> = ({ enabledModels })
   const chatViewModel = useViewModel('chat');
   const currentSettings = settingsViewModel.state;
 
-  // Probe the local Ollama server for installed models so the dropdown
-  // offers what the user actually has pulled, not just curated suggestions.
-  const ollamaEnabled = enabledModels.some(model => model.modelKey === 'OLLAMA');
-  const ollamaModels = useOllamaModels(
-    ollamaEnabled ? currentSettings.llm.models.OLLAMA.apiKey : null,
-  );
+  // Ask the local servers for their models, so the dropdowns offer what the
+  // user has pulled or their plan includes, not just curated suggestions.
+  const addressOf = (modelKey: Llm): string | null =>
+    enabledModels.some(model => model.modelKey === modelKey)
+      ? currentSettings.llm.models[modelKey].apiKey
+      : null;
+  const localModels: Partial<Record<Llm, string[]>> = {
+    OLLAMA: useLocalModels('OLLAMA', addressOf('OLLAMA')),
+    CHATGPT: useLocalModels('CHATGPT', addressOf('CHATGPT')),
+  };
 
   const handleModelChange = (modelKey: Llm, version: LlmVersion): void => {
     // Get the latest settings state
@@ -102,11 +106,10 @@ export const ModelSelection: React.FC<ModelSelectionProps> = ({ enabledModels })
     const labels = config.labels as Record<string, string>;
 
     // Live model lists are probed in the settings dialog; here only the local
-    // Ollama list is fetched (cloud lists would cost an API call per chat
-    // open). The saved version is always kept selectable either way.
+    // servers are asked (cloud lists would cost an API call per chat open). The saved version is always kept selectable either way.
     const options: readonly string[] = resolveVersionOptions(
       config.options,
-      modelKey === 'OLLAMA' ? ollamaModels : [],
+      localModels[modelKey] ?? [],
       getCurrentVersion(modelKey),
     );
 

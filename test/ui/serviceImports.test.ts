@@ -7,7 +7,7 @@
  * cancel, or reuse, and the same request then grows a second call site with
  * its own idea of what a stale response is. That is exactly what happened to
  * the LLM credential probe, which ran from `Settings.tsx` and, separately,
- * from `useOllamaModels`.
+ * from `useLocalModels`.
  *
  * What is checked is the *service*, not every symbol that happens to live in
  * `src/service/`: `modelVersions` is a catalog of constants and a pure lookup,

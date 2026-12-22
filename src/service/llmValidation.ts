@@ -1,7 +1,9 @@
 import type { Llm } from '@type/llm';
+import type { ChatGptPlanError } from '@util/chatGptPlan';
 import { ANTHROPIC_API_VERSION } from '@type/llm';
+import { describeChatGptError } from '@util/chatGptPlan';
 import { t } from '@util/i18n';
-import { isValidOllamaBaseUrl, normalizeOllamaBaseUrl } from '@util/llm';
+import { isValidOllamaBaseUrl, normalizeOllamaBaseUrl, parseChatGptAddress } from '@util/llm';
 import modelFilters from './modelFilters.json';
 
 // Local servers have no infrastructure-level timeouts, so cap the probe to
@@ -134,6 +136,8 @@ export class LlmValidationService {
               : t('llm.errorOllamaUnreachable'),
           };
         }
+        case 'CHATGPT':
+          return await this.probeChatGpt(apiKey);
         default:
           return { isValid: false, models: [], error: t('llm.errorInvalidModelKey') };
       }
@@ -276,6 +280,36 @@ export class LlmValidationService {
       return { isValid: true, models };
     } catch (error) {
       return { isValid: false, models: [], error: this.describeProbeFailure(error) };
+    }
+  }
+
+  /**
+   * Probes the ChatGPT plan through `npx maidr chatgpt` on the reader's
+   * computer, collecting the models their plan offers.
+   * @param address - The connection address the command printed
+   * @returns Promise resolving to the probe result
+   */
+  private static async probeChatGpt(address: string): Promise<ProviderProbeResult> {
+    const fail = (error: string): ProviderProbeResult => ({ isValid: false, models: [], error });
+    const url = parseChatGptAddress(address);
+    if (!url) {
+      return fail(t('llm.errorChatGptAddress'));
+    }
+    try {
+      const response = await fetch(`${url}/models`, {
+        method: 'GET',
+        signal: AbortSignal.timeout(CLOUD_PROBE_TIMEOUT_MS),
+      });
+      if (!response.ok) {
+        return fail(t('llm.errorChatGptAddress'));
+      }
+      const data = await response.json() as { models?: string[]; error?: ChatGptPlanError };
+      if (data.error) {
+        return fail(describeChatGptError(data.error));
+      }
+      return { isValid: true, models: data.models ?? [] };
+    } catch {
+      return fail(t('llm.errorChatGptUnreachable'));
     }
   }
 

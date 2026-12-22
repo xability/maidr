@@ -10,6 +10,7 @@ MAIDR converts data visualizations into interactive, multimodal formats navigabl
 - [Keyboard Controls](https://maidr.ai/docs/CONTROLS.html): Keyboard shortcuts for navigating data and switching between braille, text and sonification
 - [Live & Streaming Data](https://maidr.ai/docs/LIVE_DATA.html): Realtime updates with setData and appendData, sliding windows, and monitor mode
 - [Browser AI Agents (WebMCP)](https://maidr.ai/docs/WEBMCP.html): Experimental WebMCP tools, on by default, that let in-browser AI agents read chart data, move the reader's cursor and run the reader's command-palette commands; turned off in Settings > General or by the page
+- [ChatGPT Plan in the AI Chat](https://maidr.ai/docs/CHATGPT_PLAN.html): Experimental: use an existing ChatGPT plan in the AI chat instead of an API key, through `npx maidr chatgpt` on the reader's computer
 - [Braille Generation](https://maidr.ai/docs/BRAILLE.html): How each plot type is encoded for refreshable braille displays
 - [Tactile Graphics Display](https://maidr.ai/docs/TACTILE_DISPLAY.html): Rendering charts on a Dot Pad X tactile graphics display over Bluetooth or USB, or on a Monarch in Braille Terminal over WebHID
 - [Violin Plot Specification](https://maidr.ai/docs/VIOLIN_PLOT_SPEC.html): Data structures and navigation for violin plots (KDE and box layers)
