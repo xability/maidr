@@ -32,8 +32,8 @@ describe('trace switching returns the rotor to data mode', () => {
       }),
     } as unknown as CandlestickDeltaService;
     const rotor = {
-      resetToDataMode: jest.fn(() => {
-        calls.push('resetToDataMode');
+      resetToStartingMode: jest.fn(() => {
+        calls.push('resetToStartingMode');
       }),
     } as unknown as RotorNavigationService;
     return { calls, context, delta, rotor };
@@ -44,7 +44,7 @@ describe('trace switching returns the rotor to data mode', () => {
 
     new MoveToNextTraceCommand(context, delta, rotor).execute();
 
-    expect(calls).toEqual(['deactivateIfActive', 'resetToDataMode', 'stepTrace']);
+    expect(calls).toEqual(['deactivateIfActive', 'resetToStartingMode', 'stepTrace']);
     expect(context.stepTrace).toHaveBeenCalledWith('UPWARD');
   });
 
@@ -53,7 +53,7 @@ describe('trace switching returns the rotor to data mode', () => {
 
     new MoveToPrevTraceCommand(context, delta, rotor).execute();
 
-    expect(calls).toEqual(['deactivateIfActive', 'resetToDataMode', 'stepTrace']);
+    expect(calls).toEqual(['deactivateIfActive', 'resetToStartingMode', 'stepTrace']);
     expect(context.stepTrace).toHaveBeenCalledWith('DOWNWARD');
   });
 });

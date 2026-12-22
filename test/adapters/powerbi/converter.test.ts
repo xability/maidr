@@ -1041,6 +1041,8 @@ function mount(conversion: PowerBIConversion): { context: Context; steps: Step[]
   const figure = new Figure(conversion.maidr);
   figure.applyLayout(resolveSubplotLayout(figure.subplots));
   const context = new Context(figure);
+  // The points one by one, each a row of the visual's data.
+  context.setStartsInGrid(false);
   const steps: Step[] = [];
   let text: TextState | null = null;
   figure.subplots.forEach(r => r.forEach(subplot => subplot.traces.forEach(traceRow => traceRow.forEach((trace) => {

@@ -80,7 +80,7 @@ function described(maidr: Maidr): DisplayDescriptionState {
   const service = new DescriptionService(
     new Context(new Figure(maidr)),
     { toggleFocus: jest.fn() } as unknown as DisplayService,
-    { resetToDataMode: jest.fn() } as unknown as RotorNavigationService,
+    { resetToStartingMode: jest.fn() } as unknown as RotorNavigationService,
     new FormatterService(maidr),
   );
   return service.getDescription() as DisplayDescriptionState;

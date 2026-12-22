@@ -10,6 +10,7 @@ import type { GridDivision } from '@type/navigation';
 import { getPlotlyOverlayLayers } from '@adapters/plotly/normalizer';
 import { Context } from '@model/context';
 import { Figure } from '@model/plot';
+import { startsInGrid } from '@model/scatterGrid';
 import { AudioService } from '@service/audio';
 import { AutoplayService } from '@service/autoplay';
 import { BrailleService } from '@service/braille';
@@ -117,6 +118,10 @@ export interface ControllerSession {
   brailleOn: boolean;
   /** The grid size the reader chose on each layer, null where they chose none. */
   gridDivisions: (GridDivision | null)[];
+  /** Whether scatter plots start in grid navigation, as they last chose. */
+  startsInGrid: boolean;
+  /** The grid cell they were in, or null outside grid navigation. */
+  gridCell: { row: number; col: number } | null;
 }
 
 /**
@@ -566,6 +571,10 @@ export class Controller implements Disposable {
       this.textViewModel.restoreMode(session.textMode);
       this.audioService.setOn(session.soundOn);
       this.context.restoreGridDivisions(session.gridDivisions);
+      this.context.setStartsInGrid(session.startsInGrid);
+      if (this.positionResumed) {
+        this.context.restoreGridCell(session.gridCell);
+      }
     }
 
     // Last, because registering hands this chart the page's keyboard: a
@@ -592,6 +601,8 @@ export class Controller implements Disposable {
     return {
       navigation: moved ? navigation : null,
       gridDivisions: this.context.captureGridDivisions(),
+      startsInGrid: this.context.startsInGrid,
+      gridCell: this.context.gridCell,
       scatterExclusions: this.figure.scatterExclusions,
       textMode: this.textService.currentMode,
       soundOn: this.audioService.isOn,
@@ -781,9 +792,10 @@ export class Controller implements Disposable {
    * The modes a controller built from a session would have once it resumed,
    * for a caller asking while no controller is alive.
    *
-   * Monitoring, autoplay and the rotor mode are not carried over, so a new
-   * controller always starts them off and in data mode; high contrast is a
-   * saved setting. Braille comes back where {@link resume} reopens it: on
+   * Monitoring and autoplay are not carried over, so a new controller always
+   * starts them off. Of the rotor's modes only the grid is, which a scatter
+   * plot also starts in; high contrast is a saved setting. Braille comes back
+   * where {@link resume} reopens it: on
    * the reader's point, or, with no point to return to, on the first layer a
    * one-panel figure starts on -- not on the overview of several panels.
    *
@@ -795,6 +807,10 @@ export class Controller implements Disposable {
     const highContrast = loadStoredGeneralSettings(new LocalStorageService()).highContrastMode;
     // Counted as `Figure.size` counts them: more than one opens on the overview.
     const panels = maidr.subplots.reduce((sum, row) => sum + row.length, 0);
+    const first = maidr.subplots[0]?.[0]?.layers[0];
+    const inGrid = session?.navigation
+      ? session.gridCell !== null
+      : panels === 1 && first !== undefined && (session?.startsInGrid ?? true) && startsInGrid(first);
     return {
       text: session?.textMode ?? TextMode.VERBOSE,
       sound: session?.soundOn ?? true,
@@ -802,7 +818,7 @@ export class Controller implements Disposable {
       highContrast: typeof highContrast === 'boolean' ? highContrast : DEFAULT_SETTINGS.general.highContrastMode,
       monitor: false,
       autoplay: false,
-      navigationMode: 'data',
+      navigationMode: inGrid ? 'grid' : 'data',
     };
   }
 
@@ -871,6 +887,9 @@ export class Controller implements Disposable {
     // swap below replaces every trace. Reset while the current trace is still
     // active so its flag is cleared with it; otherwise the rotor would keep
     // routing arrow keys into a mode the rebuilt trace never entered.
+    // The grid cell is kept apart: it is not a position of the row and column
+    // cursor, which the swap restores.
+    const { gridCell } = this.context;
     this.rotorNavigationService.resetToDataMode();
 
     // Ordering is load-bearing: the sliding-window shift must be resolved
@@ -890,6 +909,9 @@ export class Controller implements Disposable {
       () => buildFigure(maidr, this.displayService.plot, scatterExclusions),
       { activeColShift, activeRowShift },
     );
+    if (before !== null && !before.traceEntry) {
+      this.context.restoreGridCell(gridCell);
+    }
 
     this.highContrastService.setFigure(this.figure);
     this.tactileService.setFigure(this.figure);

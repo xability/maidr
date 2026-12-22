@@ -4,7 +4,7 @@ import { ScatterTrace } from '@model/scatter';
 import { TraceType } from '@type/grammar';
 
 /**
- * `resolveGridConfig` only checked that the six grid values were present,
+ * The grid's reading only checked that the six grid values were present,
  * never that they described a grid. A `tickStep` of `0` over a positive range
  * made `computeGridSteps` compute `Infinity` bins and push bin objects until
  * the tab ran out of memory -- inside the constructor, so `new Figure(...)`
@@ -14,6 +14,8 @@ import { TraceType } from '@type/grammar';
  *
  * The Plotly extractor rejects a non-positive step before it reaches here,
  * but hand-authored JSON and other producers construct the trace directly.
+ *
+ * A scatter whose axes describe no grid is cut from its points instead.
  */
 function scatterLayer(x: AxisConfig, y: AxisConfig): MaidrLayer {
   return {
@@ -45,11 +47,10 @@ describe('a scatter grid config that does not describe a grid', () => {
     // to enter.
     ['a y tick step wider than twice the range', { min: 0, max: 10, tickStep: 2 }, { min: 0, max: 1, tickStep: 5 }],
     ['an x tick step wider than twice the range', { min: 0, max: 1, tickStep: 5 }, { min: 0, max: 10, tickStep: 2 }],
-  ])('%s constructs without a grid', (_name, x, y) => {
+  ])('%s is cut from the points instead', (_name, x, y) => {
     const trace = new ScatterTrace(scatterLayer({ label: 'X', ...x }, { label: 'Y', ...y }));
 
-    expect(trace.supportsGridMode()).toBe(false);
-    expect(trace.getGridDimensions()).toBeNull();
+    expect(trace.getGridDimensions()).toEqual({ rows: 5, cols: 5 });
     expect(trace.state.empty).toBe(false);
   });
 

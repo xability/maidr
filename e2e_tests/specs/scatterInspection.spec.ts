@@ -6,9 +6,13 @@ import { TestConstants } from '../utils/constants';
 
 /** Four observations in one column and one grid cell, with a tie on both axes. */
 class ScatterPage extends BasePage {
-  public async open(): Promise<void> {
+  /**
+   * Opens the chart.
+   * @param ticks - What each axis declares of its range
+   */
+  public async open(ticks: object = { min: 0, max: 10, tickStep: 5 }): Promise<void> {
     // Supply the observations before the example's MAIDR bundle reads its SVG.
-    await this.page.addInitScript(() => {
+    await this.page.addInitScript((axis) => {
       document.addEventListener('DOMContentLoaded', () => {
         const svg = document.querySelector('svg[maidr]')!;
         const data = [
@@ -27,15 +31,15 @@ class ScatterPage extends BasePage {
             id: 'observations',
             type: 'point',
             axes: {
-              x: { label: 'X', min: 0, max: 10, tickStep: 5 },
-              y: { label: 'Y', min: 0, max: 10, tickStep: 5 },
+              x: { label: 'X', ...axis },
+              y: { label: 'Y', ...axis },
             },
             selectors: '#inspection circle',
             data,
           }] }]],
         }));
       });
-    });
+    }, ticks);
     await this.navigateTo('examples/scatter_plot.html');
     await this.activateMaidr('#inspection', 'inspection');
   }
@@ -62,6 +66,8 @@ async function hear(page: Page, key: string, ...fragments: string[]): Promise<vo
 
 test('inspect a column, distinguish coincident points and resume at the next column', async ({ page }) => {
   await new ScatterPage(page).open();
+  // From the grid a scatter starts in to its columns.
+  await page.keyboard.press('Alt+Shift+ArrowDown');
   await hear(page, 'ArrowRight', '4 points', 'Enter');
   await hear(page, 'Enter', 'Point 1 of 4', 'Valley');
   await hear(page, 'ArrowRight', 'Point 2 of 4', 'Birch');
@@ -75,8 +81,7 @@ test('inspect a column, distinguish coincident points and resume at the next col
 
 test('inspect a dense grid cell from braille and return to the same cell', async ({ page }) => {
   await new ScatterPage(page).open();
-  await page.keyboard.press('Alt+Shift+ArrowUp');
-  await hear(page, 'Space', 'Cell [1,1]', '4 points');
+  await hear(page, 'ArrowRight', 'Cell [1,1]', '4 points');
   await page.keyboard.press('b');
   const braille = page.locator(`textarea[id^="${TestConstants.BRAILLE_TEXTAREA}"]`);
   await expect(braille).toBeFocused();
@@ -108,6 +113,7 @@ test('compare depth at a single position, then isolate each instrument at the sa
   await page.goto('examples/scatter-depth.html');
   await expect(page.locator('#reef')).toBeVisible();
   await page.keyboard.press('Tab');
+  await page.keyboard.press('Alt+Shift+ArrowDown');
   await hear(page, 'ArrowRight', 'Station is 1', 'Depth (m) is 1, 5, 9', 'Team is Bay');
   await hear(page, 'Enter', 'Point 1 of 3', 'Depth (m) is 1', 'Temperature (°C) is 16');
   await hear(page, 'ArrowRight', 'Point 2 of 3', 'Depth (m) is 5', 'Temperature (°C) is 16');
@@ -126,6 +132,7 @@ test('compare depth at a single position, then isolate each instrument at the sa
 
 test('type a grid size, move between its cells, and find it again after leaving the chart', async ({ page }) => {
   await new ScatterPage(page).open();
+  await page.keyboard.press('Alt+Shift+ArrowDown');
   await hear(page, 'ArrowRight', '4 points');
   await page.keyboard.press('Shift+G');
   const dialog = page.getByRole('dialog', { name: 'Grid size' });
@@ -152,14 +159,13 @@ test('type a grid size, move between its cells, and find it again after leaving 
     button.focus();
   });
   await expect(page.locator('#before-chart')).toBeFocused();
-  await hear(page, 'Tab', 'X is');
+  await hear(page, 'Tab', 'Cell [1,3]');
   await page.keyboard.press('Shift+G');
   await expect(dialog.getByRole('option', { selected: true })).toHaveText('5 by 10, current');
 });
 
 test('choose a grid size from braille with the arrows and return to the braille field', async ({ page }) => {
   await new ScatterPage(page).open();
-  await page.keyboard.press('Alt+Shift+ArrowUp');
   await page.keyboard.press('b');
   const braille = page.locator(`textarea[id^="${TestConstants.BRAILLE_TEXTAREA}"]`);
   await expect(braille).toBeFocused();
@@ -212,7 +218,6 @@ test('choose which groups to include, and never none of them', async ({ page }) 
 test('leave a group out from braille, and read the grid of the rest there', async ({ page }) => {
   await new ReefPage(page).open();
   await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('Alt+Shift+ArrowUp');
   await page.keyboard.press('b');
   const braille = page.locator(`textarea[id^="${TestConstants.BRAILLE_TEXTAREA}"]`);
   await expect(braille).toBeFocused();
@@ -227,4 +232,16 @@ test('leave a group out from braille, and read the grid of the rest there', asyn
   await expect(braille).toBeFocused();
   expect(await braille.inputValue()).not.toBe(before);
   await hear(page, 'ArrowRight', 'Cell');
+});
+
+test('start a scatter whose axes describe no grid in one cut from its points', async ({ page }) => {
+  await new ScatterPage(page).open({});
+
+  const rotor = page.locator('#maidr-rotor-area');
+  await hear(page, 'ArrowRight', 'Cell [5,1]', 'X is 1 through 2.4', '(1, 3)');
+  await hear(page, 'ArrowRight', 'Cell [5,2]', 'no points');
+  await page.keyboard.press('Alt+Shift+ArrowDown');
+  await expect(rotor).toContainText('ROW AND COLUMN NAVIGATION');
+  await page.keyboard.press('Alt+Shift+ArrowUp');
+  await expect(rotor).toContainText('GRID NAVIGATION: 5 by 5 GRID');
 });

@@ -395,16 +395,13 @@ const CASES: ExampleCase[] = [
     ],
   },
   {
-    // Two of the first column's points share a sepal length.
     page: 'highcharts-scatter',
     id: 'scatter-chart',
     type: 'Scatter Plot',
     title: 'Iris Sepal vs Petal Length',
     marks: POINT,
-    braille: 'Braille is not supported for plot type: point',
     steps: [
-      { keys: ['ArrowRight'], heard: 'Sepal Length (cm) is 4.6, Petal Length (cm) are 1.4, 1.5', mark: 3 },
-      { keys: ['ArrowRight'], heard: 'Sepal Length (cm) is 4.7, Petal Length (cm) is 1.3', mark: 2 },
+      { keys: ['ArrowRight'], heard: /^Cell \[3,1\].*point is: \(4\.6, 1\.5\)$/, mark: 3 },
     ],
   },
   {

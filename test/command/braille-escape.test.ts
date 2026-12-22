@@ -87,7 +87,7 @@ function createMockContext(overrides: Record<string, unknown> = {}): Context {
  * A rotor stub: the exit commands hand it back to data mode on the way out.
  */
 function createMockRotor(): RotorNavigationService {
-  return { resetToDataMode: jest.fn() } as unknown as RotorNavigationService;
+  return { resetToStartingMode: jest.fn() } as unknown as RotorNavigationService;
 }
 
 function createMockDisplayService(overrides: Record<string, unknown> = {}): DisplayService {

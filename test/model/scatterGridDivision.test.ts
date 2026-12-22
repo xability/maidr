@@ -51,6 +51,7 @@ describe('setGridDivision', () => {
   test('keeps the reader in the part of the plot they were in', () => {
     const trace = new ScatterTrace(layer());
     trace.setGridMode(true);
+    trace.moveGridUp(); // enters the grid's first cell
     trace.moveGridUp();
     trace.moveGridUp();
     trace.moveGridRight();

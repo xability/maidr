@@ -387,7 +387,7 @@ export class MoveToSubplotContextCommand implements Command {
    */
   public execute(): void {
     if (this.context.isMultiPanel) {
-      this.rotor.resetToDataMode();
+      this.rotor.resetToStartingMode();
     }
     this.context.exitSubplot();
     // Mirror the enter path: keep the focus stack in sync with the scope, but
@@ -467,7 +467,7 @@ export class ExitBrailleAndSubplotCommand implements Command {
       // The rotor has to go back to data mode on every multi-panel exit, for
       // the reason given on MoveToSubplotContextCommand: the lobby cannot act
       // on a rotor mode and has no key to leave one.
-      this.rotor.resetToDataMode();
+      this.rotor.resetToStartingMode();
       this.displayService.dismissModalScope(Scope.SUBPLOT);
       this.context.exitSubplot();
       this.displayService.notifyFocusChange(Scope.SUBPLOT);
@@ -529,7 +529,7 @@ export class MoveToNextTraceCommand implements Command {
    */
   public execute(): void {
     this.candlestickDeltaService.deactivateIfActive();
-    this.rotor.resetToDataMode();
+    this.rotor.resetToStartingMode();
     this.context.stepTrace('UPWARD');
   }
 }
@@ -570,7 +570,7 @@ export class MoveToPrevTraceCommand implements Command {
    */
   public execute(): void {
     this.candlestickDeltaService.deactivateIfActive();
-    this.rotor.resetToDataMode();
+    this.rotor.resetToStartingMode();
     this.context.stepTrace('DOWNWARD');
   }
 }

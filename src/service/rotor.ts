@@ -43,7 +43,7 @@ const FILTER_PREFIX = 'filter:';
  *
  * Available modes vary by trace type:
  * - Traces with a compare search: DATA_MODE → LOWER_VALUE_MODE → HIGHER_VALUE_MODE
- * - Scatter traces (with grid): ROW_COL_MODE → GRID_MODE
+ * - Scatter traces (with grid): ROW_COL_MODE → GRID_MODE, starting in GRID_MODE
  * - Scatter traces (no grid): ROW_COL_MODE only
  *
  * Mode descriptions:
@@ -73,7 +73,8 @@ export class RotorNavigationService {
   private readonly context: Context;
   private readonly text: TextService;
   private readonly notification: NotificationService;
-  private rotorIndex: number;
+  /** The mode the reader turned to, or null for the one the trace starts in. */
+  private rotorIndex: number | null;
 
   /**
    * Creates a new RotorNavigationService instance.
@@ -88,7 +89,7 @@ export class RotorNavigationService {
    */
   public constructor(context: Context, text: TextService, notification: NotificationService) {
     this.context = context;
-    this.rotorIndex = 0;
+    this.rotorIndex = null;
     this.text = text;
     this.notification = notification;
   }
@@ -99,9 +100,10 @@ export class RotorNavigationService {
    */
   public moveToNextRotorUnit(): string {
     const modes = this.getAvailableModes();
-    this.rotorIndex = (this.rotorIndex + 1) % modes.length;
+    this.rotorIndex = (this.indexIn(modes) + 1) % modes.length;
 
     this.setMode();
+    this.rememberStart();
     return this.formatModeDisplay();
   }
 
@@ -111,9 +113,10 @@ export class RotorNavigationService {
    */
   public moveToPrevRotorUnit(): string {
     const modes = this.getAvailableModes();
-    this.rotorIndex = (this.rotorIndex - 1 + modes.length) % modes.length;
+    this.rotorIndex = (this.indexIn(modes) - 1 + modes.length) % modes.length;
 
     this.setMode();
+    this.rememberStart();
     return this.formatModeDisplay();
   }
 
@@ -130,7 +133,32 @@ export class RotorNavigationService {
     }
     this.rotorIndex = index;
     this.setMode();
+    this.rememberStart();
     return this.formatModeDisplay();
+  }
+
+  /**
+   * Keeps the reader's choice between the grid and rows and columns for the
+   * other scatter layers. The modes past them are for the layer they are on.
+   */
+  private rememberStart(): void {
+    const { active } = this.context;
+    const key = this.getModeKey();
+    if (isGridNavigable(active) && active.startsInGrid() && (key === 'grid' || key === 'data')) {
+      this.context.setStartsInGrid(key === 'grid');
+    }
+  }
+
+  /**
+   * Where the rotor stands among the modes on offer.
+   * @param modes - The active trace's modes
+   * @returns The index of the mode the reader turned to, clamped in case the
+   *   list changed since, or of the one the trace started in
+   */
+  private indexIn(modes: readonly RotorMode[]): number {
+    return this.rotorIndex === null
+      ? Math.max(0, this.context.gridCell === null ? 0 : modes.findIndex(mode => mode.key === 'grid'))
+      : this.rotorIndex % modes.length;
   }
 
   /**
@@ -162,7 +190,7 @@ export class RotorNavigationService {
     const modes = this.getAvailableModes();
     return {
       labels: modes.map(mode => mode.label),
-      index: this.rotorIndex % modes.length,
+      index: this.indexIn(modes),
     };
   }
 
@@ -171,7 +199,7 @@ export class RotorNavigationService {
    * @returns The current rotor index
    */
   public getCurrentUnit(): number {
-    return this.rotorIndex;
+    return this.indexIn(this.getAvailableModes());
   }
 
   /**
@@ -433,8 +461,7 @@ export class RotorNavigationService {
    */
   private activeMode(): RotorMode {
     const modes = this.getAvailableModes();
-    // Clamp index in case modes list changed between cycles
-    return modes[this.rotorIndex % modes.length];
+    return modes[this.indexIn(modes)];
   }
 
   /**
@@ -634,6 +661,25 @@ export class RotorNavigationService {
   public resetToDataMode(): void {
     this.rotorIndex = 0;
     this.setMode();
+    this.rotorIndex = null;
+  }
+
+  /**
+   * Resets the rotor for a move to another layer or panel, leaving the active
+   * trace in the mode readers start it in: the grid for a scatter plot, unless
+   * they chose rows and columns, and data mode otherwise. A reader already in
+   * the grid is left in their cell, so the move carries their place.
+   *
+   * Call it while the trace being left is still active.
+   */
+  public resetToStartingMode(): void {
+    if (this.getModeKey() === 'grid') {
+      this.rotorIndex = null;
+      this.context.setRotorEnabled(false);
+      return;
+    }
+    this.resetToDataMode();
+    this.context.startInGrid();
   }
 
   /**

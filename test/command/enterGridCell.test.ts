@@ -64,6 +64,7 @@ describe('Enter on a scatter with a grid', () => {
   test('says an empty cell is empty in grid navigation', () => {
     const { trace, command, notify } = setUp();
     trace.setGridMode(true);
+    trace.moveGridRight(); // enters the first cell
     trace.moveGridRight();
 
     command.execute();

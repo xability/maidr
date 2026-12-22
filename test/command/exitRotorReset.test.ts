@@ -39,8 +39,8 @@ describe('leaving a trace for the lobby returns the rotor to data mode', () => {
       }),
     } as unknown as Context;
     const rotor = {
-      resetToDataMode: jest.fn(() => {
-        calls.push('resetToDataMode');
+      resetToStartingMode: jest.fn(() => {
+        calls.push('resetToStartingMode');
       }),
     } as unknown as RotorNavigationService;
     const displayService = {
@@ -57,7 +57,7 @@ describe('leaving a trace for the lobby returns the rotor to data mode', () => {
 
     new MoveToSubplotContextCommand(context, displayService, cue, rotor).execute();
 
-    expect(calls).toEqual(['resetToDataMode', 'exitSubplot']);
+    expect(calls).toEqual(['resetToStartingMode', 'exitSubplot']);
     expect(cue.announceExit).toHaveBeenCalled();
   });
 
@@ -75,7 +75,7 @@ describe('leaving a trace for the lobby returns the rotor to data mode', () => {
       rotor,
     ).execute();
 
-    expect(calls).toEqual(['resetToDataMode', 'exitSubplot']);
+    expect(calls).toEqual(['resetToStartingMode', 'exitSubplot']);
     expect(brailleViewModel.toggle).not.toHaveBeenCalled();
   });
 
@@ -98,7 +98,7 @@ describe('leaving a trace for the lobby returns the rotor to data mode', () => {
       rotor,
     ).execute();
 
-    expect(rotor.resetToDataMode).not.toHaveBeenCalled();
+    expect(rotor.resetToStartingMode).not.toHaveBeenCalled();
     expect(brailleViewModel.toggle).toHaveBeenCalledWith(traceState);
   });
 });

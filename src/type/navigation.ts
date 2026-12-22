@@ -16,6 +16,8 @@ export interface GridNavigable {
   supportsGridMode: () => boolean;
   /** Whether the reader is navigating by grid cells now (the rotor's grid mode). */
   isGridModeActive: () => boolean;
+  /** Whether a reader starts on this trace in grid navigation. */
+  startsInGrid: () => boolean;
   moveGridUp: () => boolean;
   moveGridDown: () => boolean;
   moveGridLeft: () => boolean;
@@ -27,7 +29,12 @@ export interface GridNavigable {
   getChosenGrid: () => GridDivision | null;
   /** Cuts the grid another way; null puts the chart's own division back. */
   setGridDivision: (division: GridDivision | null) => void;
+  /** The cell the reader is in, counted from 1. */
   getGridPosition: () => { row: number; col: number } | null;
+  /** Puts the reader in a cell, counted from 1, without announcing it. */
+  setGridPosition: (cell: { row: number; col: number }) => void;
+  /** Takes over the cell the reader is in on another view of the same points. */
+  takeGridCell: (from: unknown) => void;
   // The same detail scope also opens a scatter row or column.
   canInspectStack?: () => boolean;
   isInCellMode: () => boolean;

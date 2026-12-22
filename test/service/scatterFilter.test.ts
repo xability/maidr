@@ -18,21 +18,17 @@ describe('ScatterFilterService', () => {
     notifyActiveTrace: () => calls.push('announce'),
   };
   const notify = jest.fn();
-  let mode = 'data';
   let service: ScatterFilterService;
 
   beforeEach(() => {
     jest.useFakeTimers();
     calls.length = 0;
-    mode = 'data';
     notify.mockClear();
     service = new ScatterFilterService(
       context as unknown as Context,
       { toggleFocus: () => calls.push('focus') } as unknown as DisplayService,
       {
-        getModeKey: () => mode,
-        resetToDataMode: () => calls.push('rotor'),
-        enterGridMode: () => calls.push('grid'),
+        resetToStartingMode: () => calls.push('rotor'),
       } as unknown as RotorNavigationService,
       { notify } as unknown as NotificationService,
       () => {},
@@ -48,13 +44,6 @@ describe('ScatterFilterService', () => {
     jest.runAllTimers();
     expect(calls).toEqual(['focus', 'rotor', 'filter', 'announce']);
     expect(notify).not.toHaveBeenCalled();
-  });
-
-  it('returns a reader who was in the grid to the grid, before speaking', () => {
-    mode = 'grid';
-    service.apply(['A']);
-    jest.runAllTimers();
-    expect(calls).toEqual(['focus', 'rotor', 'filter', 'grid', 'announce']);
   });
 
   it('speaks once for two choices applied in the same turn', () => {

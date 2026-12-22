@@ -420,7 +420,7 @@ test.describe('ApexCharts adapter', () => {
       'apexcharts-bar-horizontal': ['Language is Mandarin, Native speakers (millions) is 939'],
       // Entered at the (empty) lower outliers; see the box plot test.
       'apexcharts-box-horizontal': ['Class D', 'Minimum Score is 52'],
-      'apexcharts-bubble': ['GDP per person ($ thousands) is 2.4, Life expectancy (years) is 70.8'],
+      'apexcharts-bubble': ['Cell [1,1]', '(2.4, 70.8)'],
       'apexcharts-candlestick': ['Trading day is Mar 3, close Price ($) is 52.9'],
       'apexcharts-donut': ['Browser is Chrome, Share (%) is 65, Percentage is 65.0%'],
       'apexcharts-funnel': ['Stage is Applied, Count is 1380'],
@@ -430,7 +430,7 @@ test.describe('ApexCharts adapter', () => {
       'apexcharts-normalized': ['Age group is 18-29, Share of respondents is 73.57, Series is Agree'],
       'apexcharts-polar-area': ['Season is Spring, Hours is 5.2'],
       'apexcharts-radar': ['Skill is Coding, Rating is 8, Series is Alice'],
-      'apexcharts-scatter': ['Height (cm) is 155, Weight (kg) is 53'],
+      'apexcharts-scatter': ['Cell [1,1]', '(155, 53)'],
       'apexcharts-stacked': ['Year is 2019, Generation (TWh) is 210, Series is Coal'],
       'apexcharts-stacked-area': ['Month is Jan, Visits is 4200, Band is Organic'],
       'apexcharts-step': ['Quarter is 2022 Q1, Rate (%) is 0.25'],

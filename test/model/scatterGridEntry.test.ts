@@ -142,12 +142,12 @@ describe('entering grid navigation', () => {
     expect(campaigns.getGridPosition()).toEqual({ row: 2, col: 1 });
   });
 
-  test('starts in the bottom-left cell before the reader has entered the data', () => {
+  test('starts in the cell of the first column before the reader has entered the data', () => {
     const trace = new ScatterTrace(quadrant());
 
     trace.setGridMode(true);
 
-    expect(trace.getGridPosition()).toEqual({ row: 1, col: 1 });
+    expect(trace.getGridPosition()).toEqual({ row: 2, col: 1 });
   });
 
   test('starts in the bottom-left cell when the point lies outside the grid', () => {

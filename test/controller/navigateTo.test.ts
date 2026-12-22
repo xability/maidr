@@ -251,6 +251,8 @@ describe('a host changing the chart during scatter inspection', () => {
     const store = createMaidrStore();
     controller = new Controller(config, plot, store);
     controller.runCommand('MOVE_RIGHT' as Keys);
+    // From the grid a scatter starts in to its columns.
+    controller.runCommand('ROTOR_PREV_NAV' as Keys);
     expect(controller.runCommand('ENTER_GRID_CELL' as Keys)).toBe('now');
     expect(setScope).toHaveBeenLastCalledWith(Scope.GRID_CELL);
     return { chart: controller, config, announced: () => store.getState().text.value ?? '' };

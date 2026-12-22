@@ -232,9 +232,22 @@ also offer ways to find points of interest, such as where two lines cross.
 
 ### Exploring a scatter plot
 
-**Left and Right** walk columns of points sharing an x value. **Up and Down**
-walk rows sharing a y value. The first arrow along the other axis switches to
-the row or column through the middle point of the group you are on.
+A scatter plot starts in **grid navigation**: the plot is cut into cells, 5 by
+5 unless the chart declares its own, and the arrows move between neighbouring
+cells. Your first arrow reads the cell holding the leftmost point. Each cell gives the
+number of points in it and its axis ranges, and **B** shows the whole grid in
+braille. Press **Shift + G** to change how finely the plot is divided: see
+[Setting the grid size](#setting-the-grid-size).
+
+Turn the rotor (**Alt + Shift + Up or Down**, Option on a Mac) for another way
+to browse. From the grid, one step down is row and column navigation, which
+starts at a point of the cell you were in. **Left and Right** walk columns of
+points sharing an x value. **Up and Down** walk rows sharing a y value. The
+first arrow along the other axis switches to the row or column through the
+middle point of the group you are on. If you turn to rows and columns, the
+plot's other groups and the other scatter plots of the chart open in them too,
+until you turn back to the grid. Jumping to the highest and lowest points works
+outside the grid, where the arrows move between points.
 
 A group of up to three points reads in full. For four or more, you hear
 the count and the range along the varying numeric axis. In grid navigation
@@ -259,10 +272,8 @@ then Right takes you to the next x value.
 
 The rotor offers other ways to browse the same data.
 
-- **Grid navigation**, when the chart supplies a grid, starts in the cell
-  containing your point. Use the arrows to compare neighbouring cells.
-  Press **Shift + G**, in any of these modes or in braille, to choose how
-  finely the plot is divided: see [Setting the grid size](#setting-the-grid-size).
+- **Grid navigation**, entered from another mode, starts in the cell
+  containing your point.
 - **Point navigation** visits the entire plot. Left and Right follow reading
   order, from the highest row down and left to right within each row.
   Down moves through each column from top to bottom and continues to the
@@ -291,8 +302,13 @@ new cells. From another navigation mode, the size also takes you into grid
 navigation. The size holds for every category of the plot, and when you leave
 the chart and come back, until the page is reloaded.
 
-A layer without a grid, whose axes do not declare a `min`, `max` and
-`tickStep`, says it has no grid to divide.
+A plot whose axes declare a `min`, `max` and `tickStep` starts with the cells
+they describe. Any other is cut 5 by 5 over the range of its points, evenly
+even on a logarithmic axis. A plot says it has no grid to divide when all its
+points share one x or one y, or when an axis holds names and declares no grid.
+A volcano or Manhattan plot has one only when its axes declare it. Those, and
+a quadrant chart or Wardley map, start in rows and columns, with the grid a
+turn of the rotor away.
 
 #### Hearing depth and categories
 

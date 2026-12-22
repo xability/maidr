@@ -99,6 +99,7 @@ describe('the navigate callback reaches a point cloud', () => {
     figure = new Figure(figureData());
     figure.applyLayout(resolveSubplotLayout(figure.subplots));
     context = new Context(figure);
+    context.setStartsInGrid(false);
     seen = [];
     register(event => void seen.push(event));
   });

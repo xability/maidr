@@ -79,7 +79,7 @@ function describeCandlestick(formatted: boolean): DisplayDescriptionState {
   const service = new DescriptionService(
     new Context(figure),
     { toggleFocus: jest.fn() } as unknown as DisplayService,
-    { resetToDataMode: jest.fn() } as unknown as RotorNavigationService,
+    { resetToStartingMode: jest.fn() } as unknown as RotorNavigationService,
     formatter,
   );
   const description = service.getDescription();

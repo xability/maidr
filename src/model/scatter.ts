@@ -5,6 +5,7 @@ import type { GridDivision, GridNavigable, PointCloudAddressable, PointCloudHigh
 import type { AudioState, AxisType, BrailleState, DescriptionStat, DescriptionState, HighlightState, TextAside, TextState, TraceEmptyState, TraceState } from '@type/state';
 import type { MessageKey } from '@util/i18n';
 import type { Dimension, NearestPoint } from './abstract';
+import type { ScatterGrid } from './scatterGrid';
 import type { ScatterView } from './scatterGroups';
 import { TraceType } from '@type/grammar';
 import { defaultFormat, listSeparator, numberText } from '@util/format';
@@ -18,6 +19,7 @@ import { watchViewport } from '@util/viewport';
 import { AbstractTrace, MAX_DESCRIPTION_TABLE_ROWS } from './abstract';
 import { extremumAt } from './extremaTarget';
 import { MovablePlane } from './movable';
+import { gridCount, scatterGrid, startsInGrid } from './scatterGrid';
 import { scatterCategory, scatterGroups } from './scatterGroups';
 
 /**
@@ -326,7 +328,9 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   // Grid navigation state
   /** The grid as last built, or null before the first use and without one. */
   private builtGrid: GridCell[][] | null = null;
-  /** The axes' own division, or null when they do not describe a grid. */
+  /** The axes the grid is cut from, or null without a grid. */
+  private readonly grid: ScatterGrid | null;
+  /** The division the reader starts with, or null without a grid. */
   private readonly authoredGrid: GridDivision | null;
   /** Cuts the axes' range into a division; absent without a grid and once disposed. */
   private buildGrid?: (division: GridDivision) => GridCell[][];
@@ -401,6 +405,11 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    * it enters the new one.
    */
   private pointModeExitIndex: number | null;
+  /**
+   * The same for the cell they left grid navigation from: the point that
+   * stands for it, where the mode entered next starts.
+   */
+  private cellExitIndex: number | null = null;
 
   // Intersection navigation state (INTERSECTION_MODE)
   // - xPointsSvg / yPointsSvg: parallel to xPoints / yPoints. Indexed the
@@ -594,17 +603,15 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     this.highlightCenters = null;
     this.movable = new MovablePlane(this.xPoints, this.yPoints);
 
-    // Build grid if per-axis config (axes.x.{min,max,tickStep}) is provided.
     this.isInGridMode = false;
     this.gridRow = 0;
     this.gridCol = 0;
-    const gridConfig = this.resolveGridConfig(layer);
-    if (gridConfig) {
-      const { xMin, xMax, xTickStep, yMin, yMax, yTickStep } = gridConfig;
-      const authored = {
-        rows: Math.round((yMax - yMin) / yTickStep),
-        cols: Math.round((xMax - xMin) / xTickStep),
-      };
+    // A category's view is cut where the whole cloud is, so one cell means
+    // the same place on every layer.
+    this.grid = this.scaleSource ? this.scaleSource.grid : scatterGrid(layer);
+    if (this.grid) {
+      const { x, y } = this.grid;
+      const authored = { rows: gridCount(y), cols: gridCount(x) };
       this.authoredGrid = authored;
       // The axes' own division keeps their tick step, so its cells end on the
       // ticks the chart draws; any other cuts the range evenly.
@@ -613,8 +620,8 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       // it holds, and most readers never enter it.
       this.buildGrid = ({ rows, cols }) => this.buildGridCells(
         data,
-        this.computeGridSteps(xMin, xMax, cols === authored.cols ? xTickStep : (xMax - xMin) / cols),
-        this.computeGridSteps(yMin, yMax, rows === authored.rows ? yTickStep : (yMax - yMin) / rows),
+        this.computeGridSteps(x.min, x.max, cols === authored.cols ? x.step : (x.max - x.min) / cols),
+        this.computeGridSteps(y.min, y.max, rows === authored.rows ? y.step : (y.max - y.min) / rows),
         allSvgClones,
       );
     } else {
@@ -2258,6 +2265,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    * @returns True, the grid always has an edge to jump to
    */
   private moveToExtremeInGrid(direction: MovableDirection): boolean {
+    this.isInitialEntry = false;
     switch (direction) {
       case 'UPWARD':
         this.gridRow = this.numGridRows - 1;
@@ -2333,6 +2341,9 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       if (col >= 0 && col < this.xPoints.length) {
         this.col = col;
         this.row = 0;
+        if (this.isInGridMode) {
+          this.moveToCellOf(this.computeEntryPointIndex());
+        }
         this.notifyStateUpdate();
         return true;
       } else {
@@ -2345,6 +2356,9 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
         // Keep the x cursor inside the target row's bounds: ROW-mode panning
         // and highlight lookup index yPoints[row].x by this.col.
         this.col = Math.max(0, Math.min(this.col, this.yPoints[row].x.length - 1));
+        if (this.isInGridMode) {
+          this.moveToCellOf(this.computeEntryPointIndex());
+        }
         this.notifyStateUpdate();
         return true;
       } else {
@@ -2368,6 +2382,9 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    * @returns The current x, or null when the cursor is off the data
    */
   public override getCurrentXValue(): XValue | null {
+    if (this.isInGridMode && this.flatPoints.length > 0) {
+      return this.flatPoints[this.gridAnchor()].x;
+    }
     if (this.mode === NavMode.COL) {
       return this.xPoints[this.col]?.x ?? null;
     }
@@ -2402,10 +2419,11 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       return null;
     }
     const named = this.text.asides?.find(aside => aside.identifies === true)?.value;
-    if (named !== undefined || this.isInPointMode || this.isInGridMode || this.isInIntersectionMode) {
+    if (named !== undefined || this.isInPointMode || this.isInIntersectionMode) {
       return named ?? null;
     }
-    return this.flatPoints[this.computeEntryPointIndex()]?.label ?? null;
+    const index = this.isInGridMode ? this.gridAnchor() : this.computeEntryPointIndex();
+    return this.flatPoints[index]?.label ?? null;
   }
 
   /**
@@ -2660,14 +2678,139 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       this.isInGridMode = false;
       return;
     }
+    if (!enabled && this.isInGridMode && !this.isInitialEntry) {
+      this.leaveCell();
+    }
     this.isInGridMode = enabled;
     if (enabled) {
-      const point = this.pointModeExitIndex ?? this.computeEntryPointIndex();
-      const cell = this.isInitialEntry ? null : this.gridCellOf(point);
+      const point = this.cellExitIndex ?? this.pointModeExitIndex ?? this.computeEntryPointIndex();
+      const cell = this.gridCellOf(point);
       this.gridRow = cell?.row ?? 0;
       this.gridCol = cell?.col ?? 0;
       this.pointModeExitIndex = null;
+      this.cellExitIndex = null;
     }
+  }
+
+  /**
+   * Puts the row and column cursor on the point {@link gridAnchor} names, so
+   * the mode entered next starts from the cell the reader leaves.
+   */
+  private leaveCell(): void {
+    const index = this.gridAnchor();
+    if (index !== this.computeEntryPointIndex()) {
+      this.mode = NavMode.COL;
+      this.col = this.flatPoints[index].xIndex;
+      this.row = 0;
+    }
+    this.cellExitIndex = index;
+  }
+
+  /**
+   * The point that stands for the cell the reader is in: the one the row and
+   * column cursor is on while the cell holds it, else the cell's leftmost, or
+   * for an empty cell the nearest to its middle. Moving between cells leaves
+   * the row and column cursor behind.
+   *
+   * @returns An index into the layer's points
+   */
+  private gridAnchor(): number {
+    const current = this.computeEntryPointIndex();
+    const cell = this.gridCells?.[this.gridRow][this.gridCol];
+    if (!cell || !this.grid || this.isInitialEntry || cell.indices.includes(current)) {
+      return current;
+    }
+    const lowest = (indices: Iterable<number>, rank: (point: FlatPoint) => number): number => {
+      let best = current;
+      let bestRank = Number.POSITIVE_INFINITY;
+      for (const index of indices) {
+        const own = rank(this.flatPoints[index]);
+        if (own < bestRank) {
+          best = index;
+          bestRank = own;
+        }
+      }
+      return best;
+    };
+    if (cell.indices.length > 0) {
+      return lowest(cell.indices, point => point.x);
+    }
+    const { x, y } = this.grid;
+    const middleX = (cell.xRange.min + cell.xRange.max) / 2;
+    const middleY = (cell.yRange.min + cell.yRange.max) / 2;
+    return lowest(this.flatPoints.keys(), point => Math.hypot(
+      (point.x - middleX) / (x.max - x.min),
+      (point.y - middleY) / (y.max - y.min),
+    ));
+  }
+
+  /** Moves the reader to the cell holding a point; a point in none moves nothing. */
+  private moveToCellOf(index: number): void {
+    const cell = this.gridCellOf(index);
+    if (cell) {
+      this.gridRow = cell.row;
+      this.gridCol = cell.col;
+    }
+  }
+
+  public startsInGrid(): boolean {
+    return startsInGrid(this.layer) && this.supportsGridMode();
+  }
+
+  /**
+   * Puts the reader in a cell of the grid, silently: the one they were in
+   * before the chart was rebuilt.
+   *
+   * @param cell - The cell, counted from 1 as {@link getGridPosition} counts
+   * @param cell.row - Its row, the lowest first
+   * @param cell.col - Its column
+   */
+  public setGridPosition({ row, col }: { row: number; col: number }): void {
+    this.gridRow = MathUtil.clamp(row - 1, 0, this.numGridRows - 1);
+    this.gridCol = MathUtil.clamp(col - 1, 0, this.numGridCols - 1);
+  }
+
+  /**
+   * Keeps the reader in the same cell on another view of one cloud, so
+   * categories are compared over the same part of the plot.
+   *
+   * @param from - The layer being left
+   */
+  public takeGridCell(from: unknown): void {
+    if (from instanceof ScatterTrace && from.isInGridMode && this.isInGridMode
+      && !from.isInitialEntry && from.gridOwner === this.gridOwner) {
+      this.gridRow = from.gridRow;
+      this.gridCol = from.gridCol;
+    }
+  }
+
+  /**
+   * Back to where the first arrow key enters: the first column's point, and
+   * the cell holding it, which unlike the corner cell is never an empty one.
+   */
+  public override resetToInitialEntry(): void {
+    super.resetToInitialEntry();
+    this.mode = NavMode.COL;
+    this.gridRow = 0;
+    this.gridCol = 0;
+    this.moveToCellOf(this.computeEntryPointIndex());
+    this.pointModeExitIndex = null;
+    this.cellExitIndex = null;
+  }
+
+  /**
+   * Announces the cell the reader starts in, for the first arrow key they
+   * press: as in every other mode, it enters the chart rather than moves.
+   *
+   * @returns False when they have entered already
+   */
+  private enterGridInitially(): boolean {
+    if (!this.isInitialEntry) {
+      return false;
+    }
+    this.handleInitialEntry();
+    this.notifyStateUpdate();
+    return true;
   }
 
   /** The trace that holds the reader's division for the whole cloud. */
@@ -2722,7 +2865,9 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     const from = this.isInGridMode ? this.gridCells?.[this.gridRow][this.gridCol] : undefined;
     this.gridOwner.chosenGrid = division;
     const grid = from && this.gridCells;
-    if (grid) {
+    if (grid && this.isInitialEntry) {
+      this.resetToInitialEntry();
+    } else if (grid) {
       const middle = (range: { min: number; max: number }): number => (range.min + range.max) / 2;
       this.gridRow = Math.max(0, this.findGridBin(middle(from.yRange), grid.map(row => row[0].yRange)));
       this.gridCol = Math.max(0, this.findGridBin(middle(from.xRange), grid[0].map(cell => cell.xRange)));
@@ -2735,6 +2880,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    */
   public override notifyStateUpdate(): void {
     this.pointModeExitIndex = null;
+    this.cellExitIndex = null;
     super.notifyStateUpdate();
   }
 
@@ -2747,6 +2893,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    */
   public override notifyObserversWithState(state: TraceState): void {
     this.pointModeExitIndex = null;
+    this.cellExitIndex = null;
     super.notifyObserversWithState(state);
   }
 
@@ -2799,6 +2946,8 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   public moveGridUp(): boolean {
     if (!this.gridCells)
       return false;
+    if (this.enterGridInitially())
+      return true;
     if (this.gridRow >= this.numGridRows - 1) {
       this.notifyOutOfBounds();
       return false;
@@ -2811,6 +2960,8 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   public moveGridDown(): boolean {
     if (!this.gridCells)
       return false;
+    if (this.enterGridInitially())
+      return true;
     if (this.gridRow <= 0) {
       this.notifyOutOfBounds();
       return false;
@@ -2823,6 +2974,8 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   public moveGridLeft(): boolean {
     if (!this.gridCells)
       return false;
+    if (this.enterGridInitially())
+      return true;
     if (this.gridCol <= 0) {
       this.notifyOutOfBounds();
       return false;
@@ -2835,6 +2988,8 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   public moveGridRight(): boolean {
     if (!this.gridCells)
       return false;
+    if (this.enterGridInitially())
+      return true;
     if (this.gridCol >= this.numGridCols - 1) {
       this.notifyOutOfBounds();
       return false;
@@ -3140,7 +3295,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     }
     this.isInPointMode = enabled;
     if (enabled) {
-      this.pointModeIndex = this.computeEntryPointIndex();
+      this.pointModeIndex = this.cellExitIndex ?? this.computeEntryPointIndex();
       // Seeding the cursor IS the entry into the data, so consume the
       // initial-entry handshake here. Leaving it armed makes moveOnce swallow
       // autoplay's first tick — it takes the initial-entry branch, notifies
@@ -3148,6 +3303,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       this.isInitialEntry = false;
     } else {
       this.pointModeExitIndex = this.pointModeIndex;
+      this.cellExitIndex = null;
     }
   }
 
@@ -3247,90 +3403,6 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   }
 
   // ── Grid construction helpers ─────────────────────────────────────────
-
-  /**
-   * Resolves grid configuration from the layer's axes.
-   *
-   * Grid properties are read directly from each axis:
-   * `axes.x = { min, max, tickStep }` and `axes.y = { min, max, tickStep }`.
-   *
-   * Returns null if any of the six required values is missing.
-   */
-  private resolveGridConfig(
-    layer: MaidrLayer,
-  ): { xMin: number; xMax: number; xTickStep: number; yMin: number; yMax: number; yTickStep: number } | null {
-    const axes = layer.axes;
-    if (!axes)
-      return null;
-
-    const xMin = axes.x?.min;
-    const xMax = axes.x?.max;
-    const xTickStep = axes.x?.tickStep;
-    const yMin = axes.y?.min;
-    const yMax = axes.y?.max;
-    const yTickStep = axes.y?.tickStep;
-
-    // All six values must be present for a valid grid config
-    if (xMin == null || xMax == null || xTickStep == null || yMin == null || yMax == null || yTickStep == null) {
-      return null;
-    }
-
-    // ...and describe a grid. A zero step over a positive range asks
-    // `computeGridSteps` for `Infinity` bins, which it pushes until the tab
-    // runs out of memory -- inside the constructor, so nothing can catch it.
-    // A negative step or an inverted range yields the opposite, a grid with
-    // no cell to enter. Neither is a grid, so neither advertises one.
-    if (!this.isGridAxis(xMin, xMax, xTickStep) || !this.isGridAxis(yMin, yMax, yTickStep)) {
-      return null;
-    }
-
-    // ...and a grid a reader can hold. `buildGridCells` allocates one cell
-    // object with six arrays per row-column pair up front, so two axes that
-    // each pass the per-axis bound on their own still multiply into a grid
-    // whose construction is the same tab-freezing allocation, only reached
-    // by their product rather than by either one.
-    const cells = ((xMax - xMin) / xTickStep) * ((yMax - yMin) / yTickStep);
-    if (cells > ScatterTrace.MAX_GRID_CELLS) {
-      return null;
-    }
-
-    return { xMin, xMax, xTickStep, yMin, yMax, yTickStep };
-  }
-
-  /**
-   * The most bins one axis may be cut into.
-   *
-   * A positive but tiny step is the same hang as a zero step, only slower:
-   * `computeGridSteps` would build billions of finite bins in the
-   * constructor. No reader navigates a grid that fine, so a step that asks
-   * for more than this is read as not describing a grid at all.
-   */
-  private static readonly MAX_GRID_BINS = 10_000;
-
-  /**
-   * The most cells a grid may hold across both axes.
-   *
-   * Bounding each axis on its own is not enough: two bounds that each look
-   * reasonable multiply, and it is the product that `buildGridCells`
-   * allocates in one synchronous pass in the constructor.
-   */
-  private static readonly MAX_GRID_CELLS = 100_000;
-
-  /**
-   * Whether one axis's range and step can be cut into at least one bin.
-   * The bin count is rounded as `computeGridSteps` rounds it, so a step wider
-   * than twice the range, which rounds to zero bins, is not a grid axis.
-   * @param min - The axis minimum
-   * @param max - The axis maximum
-   * @param tick - The bin width
-   * @returns True when the values yield a finite, positive, bounded number of bins
-   */
-  private isGridAxis(min: number, max: number, tick: number): boolean {
-    return Number.isFinite(min) && Number.isFinite(max) && Number.isFinite(tick)
-      && tick > 0 && max > min
-      && Math.round((max - min) / tick) >= 1
-      && (max - min) / tick <= ScatterTrace.MAX_GRID_BINS;
-  }
 
   /**
    * Computes bin boundaries for one axis.
@@ -3756,6 +3828,19 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     // the user while the state getters keep reading the mode's own index, so a
     // mouse twitch would re-announce an unchanged point against changed data.
     if (this.isInPointMode || this.isInIntersectionMode || this.isInCellMode()) {
+      return;
+    }
+    if (this.isInGridMode) {
+      // To the hovered point's cell, not its column's: a column can run
+      // through several. Quiet while the pointer stays within one.
+      const index = this.xPointIndices[nearest.row]?.[nearest.col];
+      const cell = index === undefined ? null : this.gridCellOf(index);
+      if (cell && (this.isInitialEntry || cell.row !== this.gridRow || cell.col !== this.gridCol)) {
+        this.isInitialEntry = false;
+        this.gridRow = cell.row;
+        this.gridCol = cell.col;
+        this.notifyStateUpdate();
+      }
       return;
     }
     this.mode = NavMode.COL;
