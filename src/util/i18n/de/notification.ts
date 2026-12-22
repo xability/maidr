@@ -54,4 +54,6 @@ export const notification = {
   'notification.deltaPickerDescription': 'Wählen Sie eine Referenzlinie, mit der jede Kerze verglichen wird. Bewegen Sie sich mit den Pfeiltasten auf und ab und drücken Sie dann Enter. Nach der Auswahl drücken Sie {alt} L, um den Vergleich ein- oder auszuschalten.',
   'notification.deltaPickerListLabel': 'Referenzlinien',
   'notification.objectListGone': '{label} ist nicht mehr im Diagramm',
+  'notification.gridSize': 'Raster {rows} mal {cols}',
+  'notification.gridDivided': '{grid}. {cell}',
 } satisfies Partial<Record<MessageKey, string>>;

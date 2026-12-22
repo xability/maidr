@@ -46,4 +46,6 @@ export const notification = {
   'notification.deltaPickerDescription': 'Scegliere una linea di riferimento con cui confrontare ogni candela. Usare le frecce su e giù per spostarsi, poi premere Invio. Una volta scelta, premere {alt} L per attivare o disattivare il confronto.',
   'notification.deltaPickerListLabel': 'Linee di riferimento',
   'notification.objectListGone': '{label} non è più nel grafico',
+  'notification.gridSize': 'Griglia {rows} per {cols}',
+  'notification.gridDivided': '{grid}. {cell}',
 } satisfies Partial<Record<MessageKey, string>>;

@@ -800,6 +800,7 @@ export const AGENT_COMMANDS: readonly AgentCommand[] = [
   { id: 'open_object_list', key: 'OBJECT_LIST_TOGGLE', reason: OPENS_DIALOG },
   { id: 'next_navigation_mode', key: 'ROTOR_NEXT_NAV' },
   { id: 'previous_navigation_mode', key: 'ROTOR_PREV_NAV' },
+  { id: 'open_grid_size', key: 'OPEN_GRID_DIVISION', reason: OPENS_DIALOG },
   { id: 'open_help', key: 'TOGGLE_HELP', reason: OPENS_DIALOG },
   { id: 'open_chat', key: 'TOGGLE_CHAT', reason: OPENS_DIALOG },
   { id: 'open_command_palette', key: 'TOGGLE_COMMAND_PALETTE', reason: OPENS_DIALOG },

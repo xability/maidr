@@ -56,6 +56,18 @@ export const dialogs = {
   'dialogs.extremaReturningTo': '移動先の一覧に戻ります、{label}',
   'dialogs.extremaReturning': '移動先の一覧に戻ります',
 
+  // Grid size dialog.
+  'dialogs.gridDivisionTitle': 'グリッドのサイズ',
+  'dialogs.gridDivisionHelp': '「4 6」のように行数と列数を入力するか、上下の矢印キーでサイズを選びます。Enterで適用、Escapeで閉じます。',
+  'dialogs.gridDivisionInput': '行数と列数',
+  'dialogs.gridDivisionOptions': 'グリッドのサイズ一覧',
+  'dialogs.gridDivisionSize': '{rows}行{cols}列',
+  'dialogs.gridDivisionChartDefault': 'チャートの既定',
+  'dialogs.gridDivisionBraille': '点字ディスプレイに合わせる',
+  'dialogs.gridDivisionInvalid': '1から{max}までの数字を1つか2つ、行数を先に入力してください。「4 6」は4行6列です。',
+  'dialogs.gridDivisionCancel': 'キャンセル',
+  'dialogs.gridDivisionApply': '適用',
+
   // Object list dialog.
   'dialogs.objectListTitle': 'オブジェクト一覧',
   'dialogs.objectListClose': 'オブジェクト一覧を閉じる',

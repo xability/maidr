@@ -130,7 +130,7 @@ With four height levels of Braille, the encoding is as follows:
 
 #### Multiline Displays
 
-When the grid navigation rotor is activated, the braille representation of the scatter plot changes to highlight the number of points in each grid cell. The representation is similar to that of a heatmap, where the number of points in each cell is represented by the height of the Braille character.
+When the grid navigation rotor is activated, the braille representation of the scatter plot changes to highlight the number of points in each grid cell. The representation is similar to that of a heatmap, where the number of points in each cell is represented by the height of the Braille character. Press **Shift + G** to change how many rows and columns the grid has; with a braille display of several lines chosen in Settings, one of the sizes offered fills it.
 
 In multiline braille displays, all cells are represented simultaneously. Horizontally, the height of the braille encoding from left to right represents the number of data points in the corresponding grid cell. Vertically, each line of the braille display corresponds to a different row of the grid, allowing users to perceive the distribution of points across the entire grid at once.
 

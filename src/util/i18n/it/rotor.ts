@@ -8,7 +8,7 @@ export const rotor = {
   'rotor.gridMode': 'NAVIGAZIONE A GRIGLIA',
   'rotor.intersectionMode': 'NAVIGAZIONE PER PUNTI DI INTERSEZIONE',
   'rotor.pointMode': 'NAVIGAZIONE PER PUNTI',
-  'rotor.gridModeDimensions': 'NAVIGAZIONE A GRIGLIA: GRIGLIA {rows}×{cols}',
+  'rotor.gridModeDimensions': 'NAVIGAZIONE A GRIGLIA: GRIGLIA {rows} PER {cols}',
 
   'rotor.directionAbove': 'sopra',
   'rotor.directionBelow': 'sotto',

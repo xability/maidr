@@ -150,4 +150,5 @@ export const text = {
   'text.unavailableBecause': '{message}（{reason}）',
   'text.pointPosition': '{point}、{total}個中{position}番目',
   'text.noObjectList': 'このレイヤーにはオブジェクト一覧がありません。矢印キーで移動してください。',
+  'text.noGrid': 'このレイヤーには分割できるグリッドがありません。',
 } satisfies Partial<Record<MessageKey, string>>;

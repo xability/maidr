@@ -53,4 +53,6 @@ export const notification = {
   'notification.deltaPickerDescription': 'Choisissez une ligne de référence à laquelle comparer chaque bougie. Utilisez les flèches haut et bas pour vous déplacer, puis appuyez sur Entrée. Une fois la ligne choisie, appuyez sur {alt} L pour activer ou désactiver la comparaison.',
   'notification.deltaPickerListLabel': 'Lignes de référence',
   'notification.objectListGone': '{label} n\'est plus dans le graphique',
+  'notification.gridSize': 'Grille de {rows} par {cols}',
+  'notification.gridDivided': '{grid}. {cell}',
 } satisfies Partial<Record<MessageKey, string>>;

@@ -118,8 +118,24 @@ export class RotorNavigationService {
   }
 
   /**
+   * Turns the rotor to grid navigation, for a reader who asked for a grid from
+   * another mode.
+   * @returns The mode's announcement, or null when the rotor was already there
+   *   or the layer has no grid
+   */
+  public enterGridMode(): string | null {
+    const index = this.getAvailableModes().findIndex(mode => mode.key === 'grid');
+    if (index === -1 || this.getModeKey() === 'grid') {
+      return null;
+    }
+    this.rotorIndex = index;
+    this.setMode();
+    return this.formatModeDisplay();
+  }
+
+  /**
    * Formats the mode display string.
-   * For grid mode, returns "GRID NAVIGATION: 5×4 GRID".
+   * For grid mode, returns "GRID NAVIGATION: 5 by 4 GRID".
    * For other modes, returns the mode name.
    */
   private formatModeDisplay(): string {

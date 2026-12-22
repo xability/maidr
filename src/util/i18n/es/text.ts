@@ -166,4 +166,5 @@ export const text = {
   'text.unavailableBecause': '{message}: {reason}',
   'text.pointPosition': '{point}; {position} de {total}',
   'text.noObjectList': 'Esta capa no tiene lista de objetos. Recórrala con las flechas.',
+  'text.noGrid': 'Esta capa no tiene una cuadrícula que dividir.',
 } satisfies Partial<Record<MessageKey, string>>;

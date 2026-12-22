@@ -13,6 +13,7 @@ import CandlestickDeltaSettings from './component/CandlestickDeltaSettings';
 import Chat from './component/Chat';
 import CommandPalette from './component/CommandPalette';
 import Description from './component/Description';
+import GridDivision from './component/GridDivision';
 import Help from './component/Help';
 import ObjectList from './component/ObjectList';
 import Review from './component/Review';
@@ -61,6 +62,9 @@ const App: FC<AppProps> = ({ plot, announcer }) => {
 
       case 'GO_TO_EXTREMA':
         return <GoToExtrema />;
+
+      case 'GRID_DIVISION':
+        return <GridDivision />;
 
       case 'HELP':
         return <Help />;

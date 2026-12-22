@@ -18,6 +18,7 @@ import type { ChatViewModel } from '@state/viewModel/chatViewModel';
 import type { CommandPaletteViewModel } from '@state/viewModel/commandPaletteViewModel';
 import type { DescriptionViewModel } from '@state/viewModel/descriptionViewModel';
 import type { GoToExtremaViewModel } from '@state/viewModel/goToExtremaViewModel';
+import type { GridDivisionViewModel } from '@state/viewModel/gridDivisionViewModel';
 import type { HelpViewModel } from '@state/viewModel/helpViewModel';
 import type { ObjectListViewModel } from '@state/viewModel/objectListViewModel';
 import type { ReviewViewModel } from '@state/viewModel/reviewViewModel';
@@ -70,6 +71,7 @@ import {
   GridCellMoveLeftCommand,
   GridCellMoveRightCommand,
 } from './gridCell';
+import { OpenGridDivisionCommand } from './gridDivision';
 import {
   ExitBrailleAndSubplotCommand,
   MoveDownCommand,
@@ -156,6 +158,7 @@ export class CommandFactory {
   private readonly goToExtremaViewModel: GoToExtremaViewModel;
   private readonly helpViewModel: HelpViewModel;
   private readonly tactileConnectionViewModel: TactileConnectionViewModel;
+  private readonly gridDivisionViewModel: GridDivisionViewModel;
   private readonly objectListViewModel: ObjectListViewModel;
   private readonly reviewViewModel: ReviewViewModel;
   private readonly settingsViewModel: SettingsViewModel;
@@ -195,6 +198,7 @@ export class CommandFactory {
     this.goToExtremaViewModel = commandContext.goToExtremaViewModel;
     this.helpViewModel = commandContext.helpViewModel;
     this.tactileConnectionViewModel = commandContext.tactileConnectionViewModel;
+    this.gridDivisionViewModel = commandContext.gridDivisionViewModel;
     this.objectListViewModel = commandContext.objectListViewModel;
     this.reviewViewModel = commandContext.reviewViewModel;
     this.settingsViewModel = commandContext.settingsViewModel;
@@ -334,6 +338,13 @@ export class CommandFactory {
           this.notificationService,
           this.textService,
           this.audioService,
+        );
+      case 'OPEN_GRID_DIVISION':
+        return new OpenGridDivisionCommand(
+          this.gridDivisionViewModel,
+          this.notificationService,
+          this.audioService,
+          this.autoplayService,
         );
       case 'OBJECT_LIST_TOGGLE':
         return new ObjectListToggleCommand(

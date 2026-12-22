@@ -6,6 +6,7 @@ import type { CommandPaletteViewModel } from '@state/viewModel/commandPaletteVie
 import type { DescriptionViewModel } from '@state/viewModel/descriptionViewModel';
 import type { DisplayViewModel } from '@state/viewModel/displayViewModel';
 import type { GoToExtremaViewModel } from '@state/viewModel/goToExtremaViewModel';
+import type { GridDivisionViewModel } from '@state/viewModel/gridDivisionViewModel';
 import type { HelpViewModel } from '@state/viewModel/helpViewModel';
 import type { ObjectListViewModel } from '@state/viewModel/objectListViewModel';
 import type { ReviewViewModel } from '@state/viewModel/reviewViewModel';
@@ -27,6 +28,7 @@ export interface ViewModelMap {
   description: DescriptionViewModel;
   display: DisplayViewModel;
   goToExtrema: GoToExtremaViewModel;
+  gridDivision: GridDivisionViewModel;
   help: HelpViewModel;
   objectList: ObjectListViewModel;
   review: ReviewViewModel;

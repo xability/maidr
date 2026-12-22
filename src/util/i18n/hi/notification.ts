@@ -46,4 +46,6 @@ export const notification = {
   'notification.deltaPickerDescription': 'हर कैंडल की तुलना के लिए एक संदर्भ रेखा चुनें। चलने के लिए ऊपर और नीचे तीर दबाएँ, फिर Enter दबाएँ। चुनने के बाद तुलना चालू या बंद करने के लिए {alt} L दबाएँ।',
   'notification.deltaPickerListLabel': 'संदर्भ रेखाएँ',
   'notification.objectListGone': '{label} अब चार्ट में नहीं है',
+  'notification.gridSize': 'ग्रिड {rows} गुणा {cols}',
+  'notification.gridDivided': '{grid}। {cell}',
 } satisfies Partial<Record<MessageKey, string>>;

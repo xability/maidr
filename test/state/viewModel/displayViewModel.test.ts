@@ -62,6 +62,7 @@ const EXPECTED_DIALOG_SCOPES: Focus[] = [
   Scope.COMMAND_PALETTE,
   Scope.DESCRIPTION,
   Scope.GO_TO_EXTREMA,
+  Scope.GRID_DIVISION,
   Scope.HELP,
   Scope.OBJECT_LIST,
   Scope.SETTINGS,

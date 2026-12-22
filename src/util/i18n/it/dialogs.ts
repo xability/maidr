@@ -56,6 +56,18 @@ export const dialogs = {
   'dialogs.extremaReturningTo': 'Ritorno alle opzioni dei valori estremi: {label}',
   'dialogs.extremaReturning': 'Ritorno alle opzioni dei valori estremi',
 
+  // Grid size dialog.
+  'dialogs.gridDivisionTitle': 'Dimensione della griglia',
+  'dialogs.gridDivisionHelp': 'Digitare righe e colonne, ad esempio 4 6, oppure scegliere una dimensione con le frecce su e giù. Invio la applica, Esc chiude.',
+  'dialogs.gridDivisionInput': 'Righe e colonne',
+  'dialogs.gridDivisionOptions': 'Dimensioni della griglia',
+  'dialogs.gridDivisionSize': '{rows} per {cols}',
+  'dialogs.gridDivisionChartDefault': 'predefinita del grafico',
+  'dialogs.gridDivisionBraille': 'adatta al display braille',
+  'dialogs.gridDivisionInvalid': 'Digitare uno o due numeri da 1 a {max}, prima le righe: 4 6 significa 4 righe e 6 colonne.',
+  'dialogs.gridDivisionCancel': 'Annulla',
+  'dialogs.gridDivisionApply': 'Applica',
+
   // Object list dialog.
   'dialogs.objectListTitle': 'Elenco degli oggetti',
   'dialogs.objectListClose': 'Chiudi l\'elenco degli oggetti',

@@ -63,6 +63,10 @@ const SUBPLOT_EXIT_FREQUENCIES = [783.99, 659.25, 523.25]; // G5-E5-C5 falling
 // octave apart rather than a fifth, so "the chart is on" is not mistaken for
 // a dialog opening.
 const CHART_ACTIVATE_FREQUENCIES = [523.25, 1046.5]; // C5-C6 rising
+// Grid size cue: three even taps and a higher one, the lines of a grid being
+// drawn. Repeated notes are in no other cue, so it is not mistaken for one.
+const GRID_DIVISION_FREQUENCIES = [783.99, 783.99, 783.99, 1174.66]; // G5 G5 G5-D6
+const GRID_DIVISION_DELAY = 0.2; // clears the dialog's close cue
 
 // Rotor cue: a clock being wound -- a few soft ratchet ticks, one per pawl
 // click, played when the reader cycles the rotor mode. Kept short and well
@@ -185,6 +189,8 @@ export class AudioService implements Observer<PlotState>, Disposable {
   private readonly audioPalette: AudioPaletteService;
 
   private isCombinedAudio: boolean;
+  /** Whether state updates are silent for now; see {@link runMuted}. */
+  private muted = false;
   private mode: AudioMode;
   private readonly activeAudioIds: Map<AudioId, AudioNode | AudioNode[]>;
   // Pending setTimeouts for queued echoes. Tracked separately from
@@ -346,6 +352,20 @@ export class AudioService implements Observer<PlotState>, Disposable {
   }
 
   /**
+   * Runs a change whose state update should make no sound, because a cue of
+   * its own stands in for the point's tones.
+   * @param change - What notifies the observers
+   */
+  public runMuted(change: () => void): void {
+    this.muted = true;
+    try {
+      change();
+    } finally {
+      this.muted = false;
+    }
+  }
+
+  /**
    * Observer callback invoked when plot state changes.
    * Plays appropriate audio based on the current data point, including:
    * - Empty/warning tones for out-of-bounds navigation
@@ -380,7 +400,7 @@ export class AudioService implements Observer<PlotState>, Disposable {
     this.scatterDepthActive = !state.empty && state.type === 'trace' && !!state.audio?.scatterDepth;
 
     // Play audio only if turned on.
-    if (this.mode === AudioMode.OFF) {
+    if (this.mode === AudioMode.OFF || this.muted) {
       return;
     }
 
@@ -1471,6 +1491,16 @@ export class AudioService implements Observer<PlotState>, Disposable {
   }
 
   /**
+   * Plays the "grid cut" cue -- three quick even taps and a higher one -- when
+   * the reader changes how many cells a scatter plot's grid has. It starts
+   * once the dialog's close cue, played in the same turn, has finished. Plays
+   * in any audio mode except OFF.
+   */
+  public playGridDivisionTone(): void {
+    this.playMenuTone(GRID_DIVISION_FREQUENCIES, GRID_DIVISION_DELAY);
+  }
+
+  /**
    * Plays the rotor cue -- a few soft ratchet ticks, like a clock being
    * wound -- when the reader cycles the rotor mode. A navigational
    * affordance, so it plays in any audio mode except OFF, and it is kept
@@ -1543,8 +1573,9 @@ export class AudioService implements Observer<PlotState>, Disposable {
    * Schedules a sequence of short menu-cue beeps. Shared by the open/close
    * cues; the frequency order encodes direction (rising = open, falling = close).
    * @param frequencies - Beep frequencies in play order.
+   * @param delay - Seconds to wait before the first beep.
    */
-  private playMenuTone(frequencies: number[]): void {
+  private playMenuTone(frequencies: number[], delay = 0): void {
     // Menu cues are navigational: silence only when the user turned sound OFF.
     if (this.mode === AudioMode.OFF) {
       return;
@@ -1555,7 +1586,7 @@ export class AudioService implements Observer<PlotState>, Disposable {
       return;
     }
 
-    this.scheduleWhenRunning(() => this.scheduleMenuTone(frequencies));
+    this.scheduleWhenRunning(() => this.scheduleMenuTone(frequencies, delay));
   }
 
   /**
@@ -1564,8 +1595,9 @@ export class AudioService implements Observer<PlotState>, Disposable {
    * {@link AudioContext.resume}, by which point the user may have turned sound
    * off or to zero, or the context may have been closed on disposal.
    * @param frequencies - Beep frequencies in play order.
+   * @param delay - Seconds to wait before the first beep.
    */
-  private scheduleMenuTone(frequencies: number[]): void {
+  private scheduleMenuTone(frequencies: number[], delay: number): void {
     if (this.mode === AudioMode.OFF || this.volume <= 0) {
       return;
     }
@@ -1573,7 +1605,7 @@ export class AudioService implements Observer<PlotState>, Disposable {
       return;
     }
 
-    const now = this.audioContext.currentTime;
+    const now = this.audioContext.currentTime + delay;
     frequencies.forEach((freq, i) => {
       this.playMenuBeep(freq, now + i * (MENU_TONE_DURATION + MENU_TONE_SPACE));
     });

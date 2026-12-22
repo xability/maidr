@@ -133,4 +133,5 @@ export const text = {
   'text.unavailableBecause': '{message}: {reason}',
   'text.pointPosition': '{point}; {position} di {total}',
   'text.noObjectList': 'Questo livello non ha un elenco degli oggetti. Percorrerlo con le frecce.',
+  'text.noGrid': 'Questo livello non ha una griglia da dividere.',
 } satisfies Partial<Record<MessageKey, string>>;

@@ -56,6 +56,18 @@ export const dialogs = {
   'dialogs.extremaReturningTo': 'Retour aux options d\'extremums : {label}',
   'dialogs.extremaReturning': 'Retour aux options d\'extremums',
 
+  // Grid size dialog.
+  'dialogs.gridDivisionTitle': 'Taille de la grille',
+  'dialogs.gridDivisionHelp': 'Saisissez les lignes et les colonnes, par exemple 4 6, ou choisissez une taille avec les flèches haut et bas. Entrée l\'applique, Échap ferme.',
+  'dialogs.gridDivisionInput': 'Lignes et colonnes',
+  'dialogs.gridDivisionOptions': 'Tailles de grille',
+  'dialogs.gridDivisionSize': '{rows} par {cols}',
+  'dialogs.gridDivisionChartDefault': 'valeur du graphique',
+  'dialogs.gridDivisionBraille': 'adaptée à votre afficheur braille',
+  'dialogs.gridDivisionInvalid': 'Saisissez un ou deux nombres de 1 à {max}, les lignes d\'abord : 4 6 signifie 4 lignes et 6 colonnes.',
+  'dialogs.gridDivisionCancel': 'Annuler',
+  'dialogs.gridDivisionApply': 'Appliquer',
+
   // Object list dialog.
   'dialogs.objectListTitle': 'Liste des objets',
   'dialogs.objectListClose': 'Fermer la liste des objets',

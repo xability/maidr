@@ -149,4 +149,5 @@ export const text = {
   'text.unavailableBecause': '{message}: {reason}',
   'text.pointPosition': '{point}, {total} में से {position}',
   'text.noObjectList': 'इस लेयर के लिए कोई ऑब्जेक्ट सूची नहीं है। तीर कुंजियों से आगे बढ़ें।',
+  'text.noGrid': 'इस लेयर में बाँटने के लिए कोई ग्रिड नहीं है।',
 } satisfies Partial<Record<MessageKey, string>>;

@@ -1,5 +1,11 @@
 import type { BarPoint, LinePoint, ScatterPoint, SegmentedPoint, SmoothPoint } from '@type/grammar';
 
+/** How many rows and columns a grid cuts the plot area into. */
+export interface GridDivision {
+  readonly rows: number;
+  readonly cols: number;
+}
+
 /**
  * Interface for traces that support grid-based navigation.
  * Implemented by trace types that can divide their plot area into
@@ -14,7 +20,13 @@ export interface GridNavigable {
   moveGridDown: () => boolean;
   moveGridLeft: () => boolean;
   moveGridRight: () => boolean;
-  getGridDimensions: () => { rows: number; cols: number } | null;
+  getGridDimensions: () => GridDivision | null;
+  /** The division the chart's axes describe, or null without a grid. */
+  getAuthoredGrid: () => GridDivision | null;
+  /** The division the reader chose, or null while they are on the chart's own. */
+  getChosenGrid: () => GridDivision | null;
+  /** Cuts the grid another way; null puts the chart's own division back. */
+  setGridDivision: (division: GridDivision | null) => void;
   getGridPosition: () => { row: number; col: number } | null;
   // The same detail scope also opens a scatter row or column.
   canInspectStack?: () => boolean;

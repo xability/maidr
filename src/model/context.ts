@@ -2,6 +2,7 @@ import type { Disposable } from '@type/disposable';
 import type { Event } from '@type/event';
 import type { NavigationTarget } from '@type/grammar';
 import type { MovableDirection } from '@type/movable';
+import type { GridDivision } from '@type/navigation';
 import type { LayerSummary, PlotState, PointerGuidanceState, SubplotSummary } from '@type/state';
 import type { MessageKey } from '@util/i18n';
 import type { Figure, Subplot, Trace } from './plot';
@@ -195,10 +196,12 @@ export class Context implements Disposable {
     options: ReplaceFigureOptions = {},
   ): Figure {
     const snapshot = this.captureNavigation();
+    const divisions = this.captureGridDivisions();
     this.figure.dispose();
 
     const figure = createFigure();
     this.figure = figure;
+    this.restoreGridDivisions(divisions);
     this.plotContext.clear();
 
     if (snapshot !== null && snapshot.shape === this.describeShape(figure)) {
@@ -249,6 +252,37 @@ export class Context implements Disposable {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * The grid size the reader chose on each layer, in the figure's order.
+   * @returns One entry per layer, null where they are on the chart's own
+   */
+  public captureGridDivisions(): (GridDivision | null)[] {
+    return this.traces().map(trace => isGridNavigable(trace) ? trace.getChosenGrid() : null);
+  }
+
+  /**
+   * Puts back the grid sizes a reader chose, on a figure rebuilt under them.
+   * @param divisions - What {@link captureGridDivisions} returned; ignored
+   *   when the figure now has a different number of layers
+   */
+  public restoreGridDivisions(divisions: readonly (GridDivision | null)[]): void {
+    const traces = this.traces();
+    if (traces.length !== divisions.length) {
+      return;
+    }
+    traces.forEach((trace, i) => {
+      const division = divisions[i];
+      if (division !== null && isGridNavigable(trace)) {
+        trace.setGridDivision(division);
+      }
+    });
+  }
+
+  /** Every layer of the figure, in order. */
+  private traces(): Trace[] {
+    return this.figure.subplots.flat().flatMap(subplot => subplot.traces.flat());
   }
 
   /**

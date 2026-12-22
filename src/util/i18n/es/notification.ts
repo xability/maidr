@@ -55,4 +55,6 @@ export const notification = {
   'notification.deltaPickerDescription': 'Elija una línea de referencia con la que comparar cada vela. Use las flechas arriba y abajo para moverse y luego presione Enter. Una vez elegida, presione {alt} L para activar o desactivar la comparación.',
   'notification.deltaPickerListLabel': 'Líneas de referencia',
   'notification.objectListGone': '{label} ya no está en el gráfico',
+  'notification.gridSize': 'Cuadrícula de {rows} por {cols}',
+  'notification.gridDivided': '{grid}. {cell}',
 } satisfies Partial<Record<MessageKey, string>>;

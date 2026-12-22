@@ -157,4 +157,5 @@ export const text = {
   'text.unavailableBecause': '{message}: {reason}',
   'text.pointPosition': '{point}; {position} von {total}',
   'text.noObjectList': 'Für diese Ebene gibt es keine Objektliste. Bewegen Sie sich mit den Pfeiltasten.',
+  'text.noGrid': 'Diese Ebene hat kein Raster, das sich unterteilen lässt.',
 } satisfies Partial<Record<MessageKey, string>>;

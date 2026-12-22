@@ -56,6 +56,18 @@ export const dialogs = {
   'dialogs.extremaReturningTo': 'चरम मान विकल्पों पर वापस: {label}',
   'dialogs.extremaReturning': 'चरम मान विकल्पों पर वापस',
 
+  // Grid size dialog.
+  'dialogs.gridDivisionTitle': 'ग्रिड का आकार',
+  'dialogs.gridDivisionHelp': 'पंक्तियाँ और कॉलम टाइप करें, जैसे 4 6, या ऊपर और नीचे तीर से आकार चुनें। Enter लागू करता है, Escape बंद करता है।',
+  'dialogs.gridDivisionInput': 'पंक्तियाँ और कॉलम',
+  'dialogs.gridDivisionOptions': 'ग्रिड के आकार',
+  'dialogs.gridDivisionSize': '{rows} गुणा {cols}',
+  'dialogs.gridDivisionChartDefault': 'चार्ट का डिफ़ॉल्ट',
+  'dialogs.gridDivisionBraille': 'आपके ब्रेल डिस्प्ले के अनुरूप',
+  'dialogs.gridDivisionInvalid': '1 से {max} तक एक या दो संख्याएँ टाइप करें, पहले पंक्तियाँ: 4 6 यानी 4 पंक्तियाँ और 6 कॉलम।',
+  'dialogs.gridDivisionCancel': 'रद्द करें',
+  'dialogs.gridDivisionApply': 'लागू करें',
+
   // Object list dialog.
   'dialogs.objectListTitle': 'ऑब्जेक्ट सूची',
   'dialogs.objectListClose': 'ऑब्जेक्ट सूची बंद करें',

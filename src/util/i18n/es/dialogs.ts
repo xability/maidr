@@ -65,6 +65,18 @@ export const dialogs = {
   'dialogs.extremaReturningTo': 'Volviendo a las opciones de valores extremos: {label}',
   'dialogs.extremaReturning': 'Volviendo a las opciones de valores extremos',
 
+  // Grid size dialog.
+  'dialogs.gridDivisionTitle': 'Tamaño de la cuadrícula',
+  'dialogs.gridDivisionHelp': 'Escriba filas y columnas, como 4 6, o elija un tamaño con las flechas arriba y abajo. Enter lo aplica y Escape cierra.',
+  'dialogs.gridDivisionInput': 'Filas y columnas',
+  'dialogs.gridDivisionOptions': 'Tamaños de cuadrícula',
+  'dialogs.gridDivisionSize': '{rows} por {cols}',
+  'dialogs.gridDivisionChartDefault': 'predeterminado del gráfico',
+  'dialogs.gridDivisionBraille': 'ajustado a su pantalla braille',
+  'dialogs.gridDivisionInvalid': 'Escriba uno o dos números del 1 al {max}, primero las filas: 4 6 son 4 filas y 6 columnas.',
+  'dialogs.gridDivisionCancel': 'Cancelar',
+  'dialogs.gridDivisionApply': 'Aplicar',
+
   // Object list dialog.
   'dialogs.objectListTitle': 'Lista de objetos',
   'dialogs.objectListClose': 'Cerrar la lista de objetos',

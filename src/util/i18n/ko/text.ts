@@ -151,4 +151,5 @@ export const text = {
   'text.unavailableBecause': '{message}({reason})',
   'text.pointPosition': '{point}, {total}개 중 {position}',
   'text.noObjectList': '이 레이어에는 오브젝트 목록이 없습니다. 화살표 키로 이동하세요.',
+  'text.noGrid': '이 레이어에는 나눌 격자가 없습니다.',
 } satisfies Partial<Record<MessageKey, string>>;

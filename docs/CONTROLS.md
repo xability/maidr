@@ -48,6 +48,7 @@ focus in the braille text area.
 | Return to that row, column or cell         | Escape                      | Escape                      |
 | Next Navigation Mode (Rotor)              | Alt + Shift + Up            | Option + Shift + Up         |
 | Previous Navigation Mode (Rotor)          | Alt + Shift + Down          | Option + Shift + Down       |
+| Set the grid size (scatter plot)          | Shift + G                   | Shift + G                   |
 
 There is no separate shortcut for the first or last element of a chart: **Go to
 Left Extreme** and **Go to Right Extreme** are those moves. On a bar chart,
@@ -259,6 +260,8 @@ The rotor offers other ways to browse the same data.
 
 - **Grid navigation**, when the chart supplies a grid, starts in the cell
   containing your point. Use the arrows to compare neighbouring cells.
+  Press **Shift + G**, in any of these modes or in braille, to choose how
+  finely the plot is divided: see [Setting the grid size](#setting-the-grid-size).
 - **Point navigation** visits the entire plot. Left and Right follow reading
   order, from the highest row down and left to right within each row.
   Down moves through each column from top to bottom and continues to the
@@ -266,6 +269,29 @@ The rotor offers other ways to browse the same data.
 - **Intersecting point navigation**, when points share an x or y, lets you
   step through the current row or column with Left and Right. Use the rotor
   again to switch modes.
+
+#### Setting the grid size
+
+A coarse grid such as 2 by 2 gives the overall shape of the data in a few
+moves. A fine one such as 10 by 10 shows where the points gather.
+
+1. Press **Shift + G**. The dialog opens on the size in use.
+2. Type the size straight away, rows first: **4 6** is 4 rows and 6 columns,
+   and **5** alone is 5 by 5. `4x6`, `4 by 6` and `4,6` work too. Each number
+   can be from 1 to 100. Or choose a size with **Up** and **Down**: the chart's
+   own, 2 by 2, 3 by 3, 4 by 4, 5 by 5, 10 by 10, and, where Settings has a
+   braille display of several lines, the size that fills it.
+3. Press **Enter**. You hear a short cue of three even taps and a higher one,
+   then the new size and the cell you are in. **Escape** closes the dialog and
+   changes nothing.
+
+You stay in the part of the plot you were in, and the arrows move between the
+new cells. From another navigation mode, the size also takes you into grid
+navigation. The size holds for every category of the plot, and when you leave
+the chart and come back, until the page is reloaded.
+
+A layer without a grid, whose axes do not declare a `min`, `max` and
+`tickStep`, says it has no grid to divide.
 
 #### Hearing depth and categories
 
