@@ -65,6 +65,7 @@ export const text = {
 
   // Scatter rows, columns and grid cells.
   'text.scatterPointCount': 'ポイント{count}個',
+  'text.clusterPosition': 'クラスター {index}/{total}',
   'text.inspectKey': 'Enter',
   'text.inspectPoints': '{summary}。ポイントを一つずつ確認するには {key} キーを押してください。',
   'text.scatterPointPosition': 'ポイント{size}個中{index}番目',

@@ -831,6 +831,12 @@ export class AnnouncePositionCommand extends AnnounceCommand {
       return;
     }
 
+    if (state.text.cluster) {
+      const { index, total, where } = state.text.cluster;
+      this.answer(`${t('text.clusterPosition', { index, total })}, ${where}`);
+      return;
+    }
+
     // Grid mode: announce axis ranges without points
     if (state.text.gridPoints !== undefined && state.text.range && state.text.crossRange) {
       this.announceGridPosition(state);

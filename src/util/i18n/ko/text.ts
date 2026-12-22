@@ -66,6 +66,7 @@ export const text = {
 
   // Scatter rows, columns and grid cells.
   'text.scatterPointCount': '점 {count}개',
+  'text.clusterPosition': '군집 {total}개 중 {index}번째',
   'text.inspectKey': '엔터',
   'text.inspectPoints': '{summary}. 점을 하나씩 살펴보려면 {key} 키를 누르세요.',
   'text.scatterPointPosition': '점 {size}개 중 {index}번째',

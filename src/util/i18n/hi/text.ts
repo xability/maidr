@@ -64,6 +64,7 @@ export const text = {
 
   // Scatter rows, columns and grid cells.
   'text.scatterPointCount': '{count} बिंदु',
+  'text.clusterPosition': '{total} में से क्लस्टर {index}',
   'text.inspectKey': 'Enter',
   'text.inspectPoints': '{summary}। एक-एक बिंदु देखने के लिए {key} दबाएँ।',
   'text.scatterPointPosition': '{size} में से बिंदु {index}',

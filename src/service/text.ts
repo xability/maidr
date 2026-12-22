@@ -659,6 +659,9 @@ export class TextService implements Observer<PlotState>, Disposable {
    * @returns Verbose formatted text with complete coordinate information
    */
   private formatVerboseTraceText(state: TextState): string {
+    if (state.cluster) {
+      return this.formatClusterText(state, state.cluster, true);
+    }
     if (state.gridPoints !== undefined && state.range && state.crossRange) {
       return this.formatGridText(state, true);
     }
@@ -859,6 +862,9 @@ export class TextService implements Observer<PlotState>, Disposable {
    * @returns Terse formatted text with compact coordinate representation
    */
   private formatTerseTraceText(state: TextState): string {
+    if (state.cluster) {
+      return this.formatClusterText(state, state.cluster, false);
+    }
     if (state.gridPoints !== undefined && state.range && state.crossRange) {
       return this.formatGridText(state, false);
     }
@@ -1027,6 +1033,39 @@ export class TextService implements Observer<PlotState>, Disposable {
       parts.push(t(verbose ? key : 'text.tersePoints', { points: coordinates }));
     }
     return parts.join(Constant.COMMA_SPACE);
+  }
+
+  /**
+   * A cluster as a whole, the plainest facts first: which one, where on the
+   * plot, how many points and of what. Its ranges come last, in verbose mode
+   * only.
+   */
+  private formatClusterText(
+    state: TextState,
+    cluster: NonNullable<TextState['cluster']>,
+    verbose: boolean,
+  ): string {
+    const parts = [
+      t('text.clusterPosition', { index: cluster.index, total: cluster.total }),
+      cluster.where,
+      t('text.scatterPointCount', { count: cluster.size }),
+      ...(state.asides ?? []).map(aside => (verbose ? TextService.asideClause(aside) : aside.terse ?? aside.value)),
+    ];
+    if (!verbose) {
+      return parts.join(Constant.COMMA_SPACE);
+    }
+    for (const [label, range, axis] of [
+      [state.main.label, state.range, state.mainAxis ?? 'x'],
+      [state.cross?.label ?? '', state.crossRange, state.crossAxis ?? 'y'],
+    ] as const) {
+      if (range) {
+        const min = this.formatSingleValue(range.min, axis);
+        const max = this.formatSingleValue(range.max, axis);
+        parts.push(t('text.labelIsRange', { label, min, max }));
+      }
+    }
+    const summary = parts.join(Constant.COMMA_SPACE);
+    return cluster.hint ? this.withInspectHint(summary) : summary;
   }
 
   /**

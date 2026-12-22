@@ -368,6 +368,41 @@ The rotor offers other ways to browse the same data.
 - **Intersecting point navigation**, when points share an x or y, lets you
   step through the current row or column with Left and Right. Use the rotor
   again to switch modes.
+- **Clusters**, when the points fall into separate clumps: see
+  [Exploring clusters](#exploring-clusters).
+
+#### Exploring clusters
+
+Clumps of points with space between them are the first thing a sighted reader
+sees in a scatter plot. When a plot has them, the description (**D**) starts
+with how many there are, where each lies and how many points it holds, and the
+rotor offers them as its last mode: two turns down (**Alt + Shift + Down**)
+from the grid. It is announced with their number, such as "3 clusters".
+
+1. Press any arrow to hear the cluster you are in or nearest to: "Cluster 1 of
+   3, lower left, 50 points". Where the points are coloured by group you also
+   hear which group the cluster is made of, or how many points of each when none
+   makes up two thirds of it. Verbose mode adds its axis ranges.
+2. **Left and Right** move to the next cluster to the left or right, and
+   **Up and Down** to the next one lower or higher. Either pair of keys reaches
+   every cluster. Clusters are numbered from left to right, and keep their
+   numbers whichever way you come to them.
+3. Press **Enter** to go through the points of the cluster, left to right, and
+   **Escape** to come back to it.
+
+Each cluster sounds its points together, from left to right when **S** is set to
+staggered notes; one of over a hundred points sounds a hundred of them, spread
+evenly. In braille (**B**) you see the grid with only that cluster's points in
+it. When you turn the rotor on, you go on from the middle of the cluster.
+
+Clusters are worked out by maidr from where the points lie, not declared by the
+chart, so take them as a guide. A clump counts only when the points between it
+and the next are about a quarter as dense, or thinner, and when it has at least
+five points and a twentieth of the plot's. Clumps that run into one another are
+one cluster, as they look. Points far from any cluster are in none, and the
+description says how many. A plot of fewer than 16 points, or with an axis of
+names, has no clusters to offer, nor do volcano and Manhattan plots. On an
+axis the chart declares logarithmic they are found as they are drawn.
 
 #### Setting the grid size
 

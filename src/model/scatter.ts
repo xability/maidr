@@ -4,7 +4,8 @@ import type { MovableDirection } from '@type/movable';
 import type { GridDivision, GridNavigable, PointCloudAddressable, PointCloudHighlightable, PointNavigable, XValue } from '@type/navigation';
 import type { AudioState, AxisType, BrailleState, DescriptionStat, DescriptionState, HighlightState, TextAside, TextState, TraceEmptyState, TraceState } from '@type/state';
 import type { MessageKey } from '@util/i18n';
-import type { Dimension, NearestPoint } from './abstract';
+import type { Dimension, NearestPoint, RotorFilterUnit } from './abstract';
+import type { PlotAxes, ScatterCluster, ScatterClusters } from './scatterClusters';
 import type { ScatterGrid } from './scatterGrid';
 import type { ScatterView } from './scatterGroups';
 import { TraceType } from '@type/grammar';
@@ -19,6 +20,7 @@ import { watchViewport } from '@util/viewport';
 import { AbstractTrace, MAX_DESCRIPTION_TABLE_ROWS } from './abstract';
 import { extremumAt } from './extremaTarget';
 import { MovablePlane } from './movable';
+import { NO_CLUSTERS, placeOnPlot, scatterClusters } from './scatterClusters';
 import { gridBins, gridCount, gridMiddle, gridPosition, gridSpan, scatterGrid, startsInGrid } from './scatterGrid';
 import { scatterCategory, scatterGroups } from './scatterGroups';
 
@@ -98,6 +100,18 @@ interface GridCell {
   xRange: { min: number; max: number };
   yRange: { min: number; max: number };
 }
+
+/** The key of the rotor unit that walks the clusters. */
+const CLUSTER_UNIT = 'clusters';
+
+/**
+ * The most notes a cluster sounds. Past this they blur together, and a
+ * staggered cluster would play for minutes.
+ */
+const CLUSTER_NOTES = 100;
+
+/** The share of a cluster one group holds for the cluster to be mostly it. */
+const MOSTLY = 2 / 3;
 
 enum NavMode {
   COL = 'col',
@@ -371,6 +385,18 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   /** Stereo slots of the distinct x values in the open grid cell only. */
   private readonly cellPan = new Map<number, number>();
   private filtering = false;
+
+  /** The clusters, once something has asked for them. */
+  private foundClusters: ScatterClusters | null = null;
+  /** The cluster the reader is on in cluster navigation, or null outside it. */
+  private clusterIndex: number | null = null;
+  /**
+   * Whether the reader has heard a cluster since turning to them. Until then
+   * a turn of the rotor past them leaves their place alone.
+   */
+  private clusterHeard = false;
+  /** Whether to say which key opens a cluster: on the first one heard only. */
+  private clusterHint = false;
 
   // Point navigation state (POINT_MODE)
   // - flatPoints: every individual datapoint, in original data order
@@ -835,6 +861,9 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   }
 
   protected get braille(): BrailleState {
+    if (this.cluster) {
+      return this.clusterBraille(this.cluster);
+    }
     if (this.isInIntersectionMode) {
       // Intersection mode focuses a single point — same braille story as
       // POINT_MODE, no meaningful 2-D surface to render.
@@ -959,7 +988,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
 
     // The same indices pick the highlighted marks, spoken names and notes.
     // Re-sorting labels on their own loses the pairing at coincident points.
-    const indices = this.localPointIndices;
+    const indices = this.cluster && !this.isInCellMode() ? this.clusterNotes(this.cluster) : this.localPointIndices;
     audio.scatterTimbre = Array.isArray(audio.freq.raw)
       ? indices.map(i => this.timbres?.[i])
       : this.timbres[indices[0]];
@@ -967,15 +996,15 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     // Keep pitch and stereo comparable when isolating one category. Position
     // announcements and description statistics still refer to this view.
     const scale = this.scaleSource ?? this;
-    const row = this.mode === NavMode.ROW && !this.isInPointMode && !this.isInGridMode;
+    const row = this.walksRows && !this.isInPointMode;
     if (this.scaleSource) {
       audio.freq.min = row ? scale.minX : scale.minY;
       audio.freq.max = row ? scale.maxX : scale.maxY;
     }
-    if (indices.length && (this.scaleSource || this.isInGridMode)) {
+    if (indices.length && (this.scaleSource || this.isInGridMode || this.cluster)) {
       const pan = (i: number): number => scale.xIndexOf(this.flatPoints[i].x);
       audio.scatterPan = { x: pan(indices[0]), cols: scale.xValues.length };
-      if (Array.isArray(audio.freq.raw) && (row || this.isInGridMode)) {
+      if (Array.isArray(audio.freq.raw) && (row || this.isInGridMode || this.cluster)) {
         audio.panX = indices.map(pan);
       }
     }
@@ -988,11 +1017,21 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       // Match the chord the reader just heard: a row sounds x, a column
       // or grid cell sounds y.
       return {
-        freq: !this.isInGridMode && this.mode === NavMode.ROW
+        freq: this.walksRows
           ? { raw: point.x, min: this.minX, max: this.maxX }
           : { raw: point.y, min: this.minY, max: this.maxY },
         panning: this.listPanning(),
         zIntensity: this.zIntensityFor([point.z])?.[0],
+      };
+    }
+
+    if (this.cluster) {
+      const notes = this.clusterNotes(this.cluster).map(index => this.flatPoints[index]);
+      return {
+        freq: { raw: notes.map(note => note.y), min: this.minY, max: this.maxY },
+        panning: this.clusterPanning(this.cluster),
+        panX: notes.map(note => note.xIndex),
+        zIntensity: this.zIntensityFor(notes.map(note => note.z)),
       };
     }
 
@@ -1265,7 +1304,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       const point = this.flatPoints[this.pointList[this.cellPointIndex]];
       const x = { label: this.xAxis, value: named(point.x, point.xLabel) };
       const y = { label: this.yAxis, value: named(point.y, point.yLabel) };
-      const row = !this.isInGridMode && this.mode === NavMode.ROW;
+      const row = this.walksRows;
       return this.named({
         main: row ? y : x,
         cross: row ? x : y,
@@ -1275,6 +1314,10 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
         pointInGroup: { index: this.cellPointIndex + 1, size: this.pointList.length },
         gridPosition: this.isInGridMode ? { row: this.gridRow + 1, col: this.gridCol + 1 } : undefined,
       }, [point.label]);
+    }
+
+    if (this.cluster) {
+      return this.clusterText(this.cluster);
     }
 
     if (this.isInIntersectionMode) {
@@ -1379,7 +1422,9 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   public get description(): DescriptionState {
     const totalPoints = this.xPoints.reduce((sum, xp) => sum + xp.y.length, 0);
 
-    const stats: DescriptionState['stats'] = [];
+    // First of all: a cloud in clumps is seen as clumps before it is seen to
+    // tilt, and its correlation is often no more than where they lie.
+    const stats: DescriptionState['stats'] = this.clusterStats();
 
     const correlation = this.correlationStat();
     if (correlation) {
@@ -1702,6 +1747,10 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   }
 
   protected get dimension(): Dimension {
+    if (this.cluster && !this.isInCellMode()) {
+      const { length } = this.clusters.list;
+      return { rows: length, cols: length };
+    }
     if (this.isInIntersectionMode) {
       // Match the audio panning geometry so out-of-bounds fallback pans the
       // same way as the in-bounds case. Both use full-chart cols (xPoints
@@ -1741,6 +1790,12 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   }
 
   protected override get highlight(): HighlightState {
+    if (this.cluster && !this.isInCellMode()) {
+      const elements = this.cluster.indices
+        .map(index => this.flatPoints[index].svg)
+        .filter((svg): svg is SVGElement => svg !== null);
+      return elements.length > 0 ? { empty: false, elements } : this.outOfBoundsState;
+    }
     if (this.isInIntersectionMode) {
       // Highlight a single point in the current stack. Parallel SVG arrays
       // for each axis line up with the corresponding xPoints / yPoints
@@ -1835,6 +1890,10 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       return [this.pointList[this.cellPointIndex]];
     }
 
+    if (this.cluster) {
+      return this.cluster.indices;
+    }
+
     if (this.isInIntersectionMode) {
       // A single point in the current stack, selected the same way the SVG
       // branch selects its element.
@@ -1919,6 +1978,15 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
         type: 'trace',
         traceType: this.type,
         audio: this.listPanning(),
+      };
+    }
+
+    if (this.cluster) {
+      return {
+        empty: true,
+        type: 'trace',
+        traceType: this.type,
+        audio: this.clusterPanning(this.cluster),
       };
     }
 
@@ -2055,6 +2123,10 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       return this.moveOnceInList(direction);
     }
 
+    if (this.cluster) {
+      return this.stepCluster(direction) || this.refuseMove();
+    }
+
     // Handle grid mode navigation (used by autoplay and direct calls)
     if (this.isInGridMode && this.gridCells) {
       return this.moveOnceInGridMode(direction);
@@ -2184,6 +2256,16 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     // unannounced, the moment they left the mode.
     if (this.isInCellMode()) {
       return this.moveToExtremeInList(direction);
+    }
+    if (this.cluster) {
+      const { upward, list } = this.clusters;
+      const target = {
+        FORWARD: list.length - 1,
+        BACKWARD: 0,
+        UPWARD: upward[upward.length - 1],
+        DOWNWARD: upward[0],
+      }[direction];
+      return this.readCluster(target);
     }
     if (this.isInGridMode && this.gridCells) {
       return this.moveToExtremeInGrid(direction);
@@ -2329,6 +2411,11 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   }
 
   public override moveToIndex(row: number, col: number): boolean {
+    if (this.cluster) {
+      // Only the braille field moves by position here, and it shows the grid.
+      const target = this.clusterInCell(row, col);
+      return target === null ? this.refuseMove() : this.readCluster(target);
+    }
     // Grid semantics: `col` is the x index (COL mode) and `row` is the y index
     // (ROW mode). `moveToXValueInValues` (@util/navigation) preserves X across
     // layer switches by calling moveToIndex(0, xIndex), so COL mode must read
@@ -2574,6 +2661,10 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       return row >= 0 && row < this.yPoints.length && col >= 0 && col < this.xPoints.length;
     }
 
+    if (this.cluster && !this.isInCellMode()) {
+      return !this.clusterHeard || this.clusterToward(target) !== undefined;
+    }
+
     if (this.isInPointMode) {
       switch (target) {
         case 'FORWARD':
@@ -2693,7 +2784,11 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    * the mode entered next starts from the cell the reader leaves.
    */
   private leaveCell(): void {
-    const index = this.gridAnchor();
+    this.standOn(this.gridAnchor());
+  }
+
+  /** Puts the row and column cursor on a point, for the mode entered next. */
+  private standOn(index: number): void {
     if (index !== this.computeEntryPointIndex()) {
       this.mode = NavMode.COL;
       this.col = this.flatPoints[index].xIndex;
@@ -2806,6 +2901,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     this.gridCol = cell?.col ?? 0;
     this.pointModeExitIndex = null;
     this.cellExitIndex = null;
+    this.clusterHeard = false;
   }
 
   /**
@@ -3011,13 +3107,38 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
 
   // ── Inspecting a row, column or grid cell ─────────────────────────────
 
-  /** A volcano's filter is active even before it lands on its first point. */
+  /**
+   * A volcano's filter is active even before it lands on its first point.
+   *
+   * Clusters start from the one the reader is in or nearest to, and leave
+   * them at its middle point; see {@link clusterHeard}.
+   */
   public override setRotorFilterUnit(key: string | null): void {
     this.filtering = key !== null;
+    if (key !== CLUSTER_UNIT) {
+      if (this.cluster && this.clusterHeard) {
+        this.standOn(this.cluster.center);
+      }
+      this.clusterIndex = null;
+      return;
+    }
+    if (this.clusters.list.length > 0) {
+      const from = this.isInPointMode
+        ? this.pointModeIndex
+        : this.isInGridMode
+          ? this.gridAnchor()
+          : this.cellExitIndex ?? this.pointModeExitIndex ?? this.computeEntryPointIndex();
+      this.clusterIndex = this.clusterNearest(from);
+      this.clusterHeard = false;
+      this.clusterHint = true;
+    }
   }
 
   /** Whether Enter can open the current row or column without a grid. */
   public canInspectStack(): boolean {
+    if (this.cluster) {
+      return !this.isInCellMode();
+    }
     return !this.filtering && !this.isInGridMode && !this.isInPointMode && !this.isInIntersectionMode
       && !this.isInCellMode() && this.getIntersectionStackValues().length > 1;
   }
@@ -3051,6 +3172,9 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
           this.cellPan.set(x, this.cellPan.size);
         }
       }
+    } else if (this.cluster) {
+      this.pointList = this.cluster.indices;
+      this.clusterHeard = true;
     } else if (this.canInspectStack()) {
       this.pointList = this.mode === NavMode.COL
         ? this.xPointIndices[this.col]
@@ -3119,6 +3243,250 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     };
   }
 
+  // ── Cluster navigation ────────────────────────────────────────────────
+
+  /**
+   * The clusters the points fall into, found on the first call and kept.
+   *
+   * Only for a plain scatter plot, as the grid it starts in is: a volcano's
+   * points are drawn apart by a threshold, and an axis of names has no
+   * distances to find clumps by.
+   */
+  private get clusters(): ScatterClusters {
+    this.foundClusters ??= this.startsInGrid()
+      ? scatterClusters(this.flatPoints, this.plotAxes)
+      : NO_CLUSTERS;
+    return this.foundClusters;
+  }
+
+  /**
+   * The axes the clusters are seen on: the whole plot's on one group's layer.
+   * A logarithmic one leaves out the points it cannot draw, as the grid does.
+   */
+  private get plotAxes(): PlotAxes {
+    const { minX, maxX, minY, maxY } = this.scaleSource ?? this;
+    const { x, y } = this.grid ?? {};
+    return {
+      x: x?.log ? x : { min: minX, max: maxX, step: maxX - minX },
+      y: y?.log ? y : { min: minY, max: maxY, step: maxY - minY },
+    };
+  }
+
+  /** The cluster the reader is on, or undefined outside cluster navigation. */
+  private get cluster(): ScatterCluster | undefined {
+    return this.clusterIndex === null ? undefined : this.clusters.list[this.clusterIndex];
+  }
+
+  /** Whether the group the reader is on is a row, which sounds and reads x. */
+  private get walksRows(): boolean {
+    return this.mode === NavMode.ROW && !this.isInGridMode && !this.cluster;
+  }
+
+  /**
+   * Offers the clusters where there are some, and says how many, so that the
+   * reader knows how far there is to go before they start.
+   *
+   * @returns The cluster unit alongside whatever else is offered
+   */
+  public override getRotorFilterUnits(): readonly RotorFilterUnit[] {
+    const inherited = super.getRotorFilterUnits();
+    const count = this.clusters.list.length;
+    if (count === 0) {
+      return inherited;
+    }
+    const noun = t('model.rotorNounCluster');
+    return [...inherited, {
+      key: CLUSTER_UNIT,
+      label: t('model.rotorUnitScatterClusters', { count }),
+      noun,
+      vertical: {
+        up: t('rotor.noneFoundVerticalTerse', { noun, direction: t('rotor.directionAbove') }),
+        down: t('rotor.noneFoundVerticalTerse', { noun, direction: t('rotor.directionBelow') }),
+      },
+    }];
+  }
+
+  /**
+   * Moves to the next cluster in a direction. Left and right walk all of them
+   * by where their middles are across the plot, and up and down all of them
+   * by how high they are, so none is out of reach of either pair of keys.
+   *
+   * @param key - The active rotor unit
+   * @param direction - The arrow pressed
+   * @returns True when the reader is on a cluster to be read
+   */
+  public override moveToRotorFilter(
+    key: string,
+    direction: 'left' | 'right' | 'up' | 'down',
+  ): boolean {
+    if (key !== CLUSTER_UNIT) {
+      return super.moveToRotorFilter(key, direction);
+    }
+    const toward = { left: 'BACKWARD', right: 'FORWARD', up: 'UPWARD', down: 'DOWNWARD' } as const;
+    if (this.stepCluster(toward[direction])) {
+      return true;
+    }
+    this.notifyRotorBounds();
+    return false;
+  }
+
+  /** The first press after turning to the clusters reads the one they are at. */
+  private stepCluster(direction: MovableDirection): boolean {
+    const target = this.clusterHeard ? this.clusterToward(direction) : this.clusterIndex ?? undefined;
+    return target !== undefined && this.readCluster(target);
+  }
+
+  private clusterToward(direction: MovableDirection): number | undefined {
+    if (this.clusterIndex === null) {
+      return undefined;
+    }
+    const { list, upward } = this.clusters;
+    const step = direction === 'FORWARD' || direction === 'UPWARD' ? 1 : -1;
+    if (direction === 'UPWARD' || direction === 'DOWNWARD') {
+      return upward[upward.indexOf(this.clusterIndex) + step];
+    }
+    const next = this.clusterIndex + step;
+    return next in list ? next : undefined;
+  }
+
+  private readCluster(index: number): boolean {
+    this.clusterHint = !this.clusterHeard;
+    this.clusterIndex = index;
+    this.clusterHeard = true;
+    this.isInitialEntry = false;
+    this.notifyStateUpdate();
+    return true;
+  }
+
+  private refuseMove(): false {
+    this.notifyOutOfBounds();
+    return false;
+  }
+
+  /** The cluster a point is in, or else the one whose middle is nearest it. */
+  private clusterNearest(index: number): number {
+    const { list, ofPoint } = this.clusters;
+    const own = ofPoint.get(index);
+    if (own !== undefined) {
+      return own;
+    }
+    const axes = this.plotAxes;
+    const from = placeOnPlot(this.flatPoints[index], axes);
+    const distances = list.map(({ center }) => {
+      const to = placeOnPlot(this.flatPoints[center], axes);
+      return Math.hypot(to.x - from.x, to.y - from.y);
+    });
+    return Math.max(0, distances.indexOf(Math.min(...distances)));
+  }
+
+  /** The cluster with the most points in a grid cell, or null with none there. */
+  private clusterInCell(row: number, col: number): number | null {
+    const { list, ofPoint } = this.clusters;
+    const inCell = this.gridCells?.[row]?.[col]?.indices ?? [];
+    const counts = list.map((_, at) => inCell.filter(index => ofPoint.get(index) === at).length);
+    const most = Math.max(0, ...counts);
+    return most === 0 ? null : counts.indexOf(most);
+  }
+
+  /** The points a cluster sounds, left to right, spread evenly over a large one. */
+  private clusterNotes({ indices }: ScatterCluster): readonly number[] {
+    const every = indices.length / CLUSTER_NOTES;
+    return every <= 1
+      ? indices
+      : Array.from({ length: CLUSTER_NOTES }, (_, note) => indices[Math.floor(note * every)]);
+  }
+
+  private clusterPanning({ center }: ScatterCluster): AudioState['panning'] {
+    const { x, y } = this.flatPoints[center];
+    return { x: this.xIndexOf(x), y: Math.max(0, this.yIndexOf(y)), rows: this.yValues.length, cols: this.xValues.length };
+  }
+
+  /** The grid with only this cluster's points in it: its shape and its place. */
+  private clusterBraille({ indices, center }: ScatterCluster): BrailleState {
+    const cells = this.gridCells;
+    if (!cells) {
+      return this.brailleOutsideGrid;
+    }
+    const own = new Set(indices);
+    const values = cells.map(row => row.map(cell => cell.indices.filter(index => own.has(index)).length));
+    const at = this.gridCellOf(center);
+    return {
+      empty: false,
+      id: this.id,
+      values,
+      min: 0,
+      max: this.countGridPoints(cells).max,
+      row: at?.row ?? 0,
+      col: at?.col ?? 0,
+    };
+  }
+
+  private clusterText(cluster: ScatterCluster): TextState {
+    const category = this.clusterCategory(cluster);
+    return {
+      main: { label: this.xAxis, value: '' },
+      cross: { label: this.yAxis, value: '' },
+      range: cluster.xRange,
+      crossRange: cluster.yRange,
+      cluster: {
+        index: (this.clusterIndex ?? 0) + 1,
+        total: this.clusters.list.length,
+        size: cluster.indices.length,
+        where: t(cluster.where),
+        hint: this.clusterHint,
+      },
+      ...(category ? { asides: [category] } : {}),
+    };
+  }
+
+  /**
+   * Which group of the legend a cluster is made of, where the points have
+   * groups: the question a cloud coloured by group is drawn to answer.
+   */
+  private clusterCategory({ indices }: ScatterCluster): TextAside | null {
+    const { categories } = this;
+    // On one group's own layer they are all of that group.
+    if (!categories || new Set(categories).size < 2) {
+      return null;
+    }
+    const counts = new Map<string, number>();
+    for (const index of indices) {
+      counts.set(categories[index], (counts.get(categories[index]) ?? 0) + 1);
+    }
+    const ranked = [...counts].sort((a, b) => b[1] - a[1]);
+    const [category, count] = ranked[0];
+    const total = indices.length;
+    const label = this.view?.label ?? t('model.nounGroup');
+    if (count === total) {
+      return { label, value: category };
+    }
+    if (count >= total * MOSTLY) {
+      return { label, value: t('model.clusterMostly', { category, count, total }) };
+    }
+    const names = ranked.slice(0, SCATTER_INLINE_POINTS)
+      .map(([name, size]) => t('model.clusterWithSize', { name, count: size }))
+      .join(listSeparator());
+    const more = ranked.length - SCATTER_INLINE_POINTS;
+    return { label, value: more > 0 ? t('model.listedAndMore', { names, count: more }) : names };
+  }
+
+  private clusterStats(): DescriptionStat[] {
+    const { list } = this.clusters;
+    if (list.length === 0) {
+      return [];
+    }
+    const outside = this.flatPoints.length - list.reduce((sum, { indices }) => sum + indices.length, 0);
+    return [
+      {
+        label: t('model.statScatterClusters'),
+        value: list
+          .map(({ where, indices }, at) => t('model.clusterItem', { index: at + 1, where: t(where), count: indices.length }))
+          .join('; '),
+      },
+      ...(outside > 0 ? [{ label: t('model.statOutsideClusters'), value: outside }] : []),
+    ];
+  }
+
   // ── Intersection navigation (INTERSECTION_MODE) ───────────────────────
 
   /**
@@ -3170,6 +3538,9 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   public override noExtremaReason(): string | null {
     if (this.isInGridMode) {
       return t('model.noExtremaGridCells');
+    }
+    if (this.cluster) {
+      return t('model.noExtremaClusters');
     }
     if (this.isInIntersectionMode) {
       return t('model.noExtremaIntersectionStack');
@@ -3785,6 +4156,8 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     const wasInIntersectionMode = this.isInIntersectionMode;
     const wasInGridMode = this.isInGridMode;
     const pointList = this.pointList;
+    const clusterIndex = this.clusterIndex;
+    this.clusterIndex = null;
     this.isInPointMode = false;
     this.isInIntersectionMode = false;
     this.isInGridMode = false;
@@ -3796,6 +4169,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       this.isInIntersectionMode = wasInIntersectionMode;
       this.isInGridMode = wasInGridMode;
       this.pointList = pointList;
+      this.clusterIndex = clusterIndex;
     }
   }
 
@@ -3813,6 +4187,15 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     // the user while the state getters keep reading the mode's own index, so a
     // mouse twitch would re-announce an unchanged point against changed data.
     if (this.isInPointMode || this.isInIntersectionMode || this.isInCellMode()) {
+      return;
+    }
+    if (this.cluster) {
+      // Quiet between the clusters, and while the pointer stays within one.
+      const index = this.xPointIndices[nearest.row]?.[nearest.col];
+      const hovered = this.clusters.ofPoint.get(index);
+      if (hovered !== undefined && (hovered !== this.clusterIndex || !this.clusterHeard)) {
+        this.readCluster(hovered);
+      }
       return;
     }
     if (this.isInGridMode) {
@@ -3866,7 +4249,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
    *   a plot with no measured y
    */
   public override getExtremaTargets(): ExtremaTarget[] {
-    if (this.isInGridMode || this.isInIntersectionMode) {
+    if (this.isInGridMode || this.isInIntersectionMode || this.cluster) {
       return [];
     }
     if (this.isInPointMode) {

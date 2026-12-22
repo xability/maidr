@@ -65,6 +65,7 @@ export const text = {
 
   // Scatter rows, columns and grid cells.
   'text.scatterPointCount': '{count} 个点',
+  'text.clusterPosition': '第 {index} 个聚类，共 {total} 个',
   'text.inspectKey': 'Enter',
   'text.inspectPoints': '{summary}。按 {key} 逐个查看数据点。',
   'text.scatterPointPosition': '第 {index} 个点，共 {size} 个',
