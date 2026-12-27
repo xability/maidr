@@ -23,6 +23,7 @@ export const tactile = {
   'tactile.lineUncontracted': 'संक्षिप्त ब्रेल उपलब्ध नहीं है, इसलिए स्पर्श डिस्प्ले की टेक्स्ट पंक्ति असंक्षिप्त ब्रेल में है',
 
   'tactile.deviceDisconnected': 'DotPad डिस्कनेक्ट हुआ',
+  'tactile.needsHttps': 'यह पेज HTTPS पर नहीं खोला गया है, इसलिए स्पर्श डिस्प्ले तक नहीं पहुँच सकता। इसे Chromium ब्राउज़र में HTTPS पर खोलें।',
   'tactile.deviceNoBluetooth': 'यह पेज Bluetooth से DotPad तक नहीं पहुँच सकता। Web Bluetooth के लिए Chromium ब्राउज़र और उसके उपयोग की अनुमति वाला पेज या iframe चाहिए।',
   'tactile.deviceNoUsb': 'यह पेज USB से DotPad तक नहीं पहुँच सकता। Web Serial के लिए डेस्कटॉप पर Chromium ब्राउज़र और उसके उपयोग की अनुमति वाला पेज या iframe चाहिए।',
   'tactile.deviceNoSdk': 'इस पेज पर DotPad SDK नहीं मिला।',

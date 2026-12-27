@@ -23,6 +23,7 @@ export const tactile = {
   'tactile.lineUncontracted': '축약 점자를 사용할 수 없어 촉각 디스플레이의 텍스트 줄이 비축약 점자로 표시됩니다',
 
   'tactile.deviceDisconnected': 'DotPad 연결이 끊겼습니다',
+  'tactile.needsHttps': '이 페이지는 HTTPS로 열리지 않아 촉각 디스플레이에 연결할 수 없습니다. Chromium 계열 브라우저에서 HTTPS 주소로 여세요.',
   'tactile.deviceNoBluetooth': '이 페이지에서는 Bluetooth로 DotPad에 연결할 수 없습니다. Web Bluetooth를 사용하려면 Chromium 계열 브라우저와 사용이 허용된 페이지 또는 iframe이 필요합니다.',
   'tactile.deviceNoUsb': '이 페이지에서는 USB로 DotPad에 연결할 수 없습니다. Web Serial을 사용하려면 데스크톱의 Chromium 계열 브라우저와 사용이 허용된 페이지 또는 iframe이 필요합니다.',
   'tactile.deviceNoSdk': '이 페이지에서 DotPad SDK를 찾을 수 없습니다.',

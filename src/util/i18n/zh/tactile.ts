@@ -23,6 +23,7 @@ export const tactile = {
   'tactile.lineUncontracted': '缩写盲文不可用，触觉显示器的文本行以非缩写盲文显示',
 
   'tactile.deviceDisconnected': 'DotPad 已断开连接',
+  'tactile.needsHttps': '此页面未通过 HTTPS 打开，因此无法连接触觉显示器。请在 Chromium 内核的浏览器中通过 HTTPS 打开。',
   'tactile.deviceNoBluetooth': '此页面无法通过 Bluetooth 连接 DotPad。Web Bluetooth 需要 Chromium 内核的浏览器，以及获准使用它的页面或 iframe。',
   'tactile.deviceNoUsb': '此页面无法通过 USB 连接 DotPad。Web Serial 需要桌面版 Chromium 内核的浏览器，以及获准使用它的页面或 iframe。',
   'tactile.deviceNoSdk': '此页面上找不到 DotPad SDK。',

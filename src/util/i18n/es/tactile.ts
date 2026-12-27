@@ -32,6 +32,7 @@ export const tactile = {
 
   // Device connection.
   'tactile.deviceDisconnected': 'DotPad desconectado',
+  'tactile.needsHttps': 'Esta página no puede conectarse con un dispositivo táctil porque no se abrió por HTTPS. Ábrala por HTTPS en un navegador Chromium.',
   'tactile.deviceNoBluetooth': 'Esta página no puede conectarse con un DotPad por Bluetooth. Web Bluetooth requiere un navegador Chromium y una página, o un iframe, con permiso para usarlo.',
   'tactile.deviceNoUsb': 'Esta página no puede conectarse con un DotPad por USB. Web Serial requiere un navegador Chromium de escritorio y una página, o un iframe, con permiso para usarlo.',
   'tactile.deviceNoSdk': 'No se encontró el SDK de DotPad en esta página.',

@@ -23,6 +23,7 @@ export const tactile = {
   'tactile.lineUncontracted': 'Le braille abrégé n\'est pas disponible, la ligne de texte de l\'afficheur tactile est donc en braille intégral',
 
   'tactile.deviceDisconnected': 'DotPad déconnecté',
+  'tactile.needsHttps': 'Cette page ne peut pas joindre d\'afficheur tactile, car elle n\'a pas été ouverte en HTTPS. Ouvrez-la en HTTPS dans un navigateur Chromium.',
   'tactile.deviceNoBluetooth': 'Cette page ne peut pas joindre un DotPad par Bluetooth. Web Bluetooth nécessite un navigateur Chromium et une page, ou un iframe, autorisée à l\'utiliser.',
   'tactile.deviceNoUsb': 'Cette page ne peut pas joindre un DotPad par USB. Web Serial nécessite un navigateur Chromium sur ordinateur et une page, ou un iframe, autorisée à l\'utiliser.',
   'tactile.deviceNoSdk': 'Le SDK DotPad est introuvable sur cette page.',

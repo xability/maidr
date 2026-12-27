@@ -23,6 +23,7 @@ export const tactile = {
   'tactile.lineUncontracted': '縮約点字が使用できないため、触覚ディスプレイのテキスト行は非縮約点字で表示されます',
 
   'tactile.deviceDisconnected': 'DotPad の接続が切れました',
+  'tactile.needsHttps': 'このページは HTTPS で開かれていないため、触覚ディスプレイに接続できません。Chromium 系のブラウザーで、HTTPS のアドレスから開いてください。',
   'tactile.deviceNoBluetooth': 'このページからは Bluetooth で DotPad に接続できません。Web Bluetooth を使用するには、Chromium 系のブラウザーと、使用を許可されたページまたは iframe が必要です。',
   'tactile.deviceNoUsb': 'このページからは USB で DotPad に接続できません。Web Serial を使用するには、デスクトップの Chromium 系ブラウザーと、使用を許可されたページまたは iframe が必要です。',
   'tactile.deviceNoSdk': 'このページに DotPad SDK が見つかりませんでした。',

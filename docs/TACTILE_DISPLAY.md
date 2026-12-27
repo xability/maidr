@@ -83,6 +83,9 @@ own:
 - **A Chromium browser.** None of Web Bluetooth, Web Serial and WebHID is
   implemented in Firefox or Safari, and WebHID, which reaches a Monarch, is not
   in Chromium on Android either.
+- **HTTPS, on a site.** The browser removes these features from a page opened
+  over plain `http://`. A page on `localhost` or opened from disk is allowed
+  them without it.
 - **A page permitted to use it.** Inside an iframe — which is how charts are
   embedded in notebooks — the frame's `allow` attribute decides whether it may
   use `bluetooth` (a Dot Pad's wireless path), `serial` (its cabled one) and

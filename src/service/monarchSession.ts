@@ -5,7 +5,7 @@ import type { TactileDisplayDriver } from '@type/tactileDisplay';
 import type { HidBitField, HidBrailleLayout, HidKey } from '@util/tactile/hidBraille';
 import type { SpacedCellLayout } from '@util/tactile/spacedCells';
 import { Emitter } from '@type/event';
-import { allowsDeviceFeature } from '@util/deviceFeature';
+import { allowsDeviceFeature, needsHttpsForDevices } from '@util/deviceFeature';
 import { t } from '@util/i18n';
 import { BrailleUsage, HidBraille } from '@util/tactile/hidBraille';
 import { DotPack } from '@util/tactile/pack';
@@ -421,7 +421,13 @@ class MonarchSession implements TactileDisplayDriver {
     }
     const hid = MonarchSession.hid();
     if (transport !== 'hid' || !this.supports('hid') || hid === null) {
-      this.setState({ status: 'unavailable', deviceName: null, transport: null, geometry: null, message: t('tactile.monarchNoHid') });
+      this.setState({
+        status: 'unavailable',
+        deviceName: null,
+        transport: null,
+        geometry: null,
+        message: needsHttpsForDevices() ? t('tactile.needsHttps') : t('tactile.monarchNoHid'),
+      });
       return this.state;
     }
 

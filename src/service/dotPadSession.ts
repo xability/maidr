@@ -10,7 +10,7 @@ import type {
 import type { Event } from '@type/event';
 import type { TactileDisplayDriver } from '@type/tactileDisplay';
 import { Emitter } from '@type/event';
-import { allowsDeviceFeature } from '@util/deviceFeature';
+import { allowsDeviceFeature, needsHttpsForDevices } from '@util/deviceFeature';
 import { t } from '@util/i18n';
 import { DisplayHandoff } from './displayHandoff';
 import sdkManifest from './dotPadSdk.json';
@@ -885,9 +885,11 @@ class DotPadSession implements TactileDisplayDriver {
         deviceName: null,
         transport: null,
         geometry: null,
-        message: transport === 'bluetooth'
-          ? t('tactile.deviceNoBluetooth')
-          : t('tactile.deviceNoUsb'),
+        message: needsHttpsForDevices()
+          ? t('tactile.needsHttps')
+          : transport === 'bluetooth'
+            ? t('tactile.deviceNoBluetooth')
+            : t('tactile.deviceNoUsb'),
       });
       return this.state;
     }

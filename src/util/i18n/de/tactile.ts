@@ -27,6 +27,7 @@ export const tactile = {
 
   // Device connection.
   'tactile.deviceDisconnected': 'DotPad getrennt',
+  'tactile.needsHttps': 'Diese Seite kann kein taktiles Display erreichen, weil sie nicht über HTTPS geöffnet wurde. Öffnen Sie sie über HTTPS in einem Chromium-Browser.',
   'tactile.deviceNoBluetooth': 'Diese Seite kann kein DotPad über Bluetooth erreichen. Web Bluetooth benötigt einen Chromium-Browser und eine Seite oder ein iframe mit der Berechtigung, es zu verwenden.',
   'tactile.deviceNoUsb': 'Diese Seite kann kein DotPad über USB erreichen. Web Serial benötigt einen Chromium-Browser auf einem Desktop-Rechner und eine Seite oder ein iframe mit der Berechtigung, es zu verwenden.',
   'tactile.deviceNoSdk': 'Das DotPad-SDK wurde auf dieser Seite nicht gefunden.',
