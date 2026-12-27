@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { JSHandle, Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,65 +64,88 @@ async function pictureSentWithQuestion(page: Page): Promise<string> {
   return sent!;
 }
 
-/** Decodes a picture and describes it. */
-async function describePicture(page: Page, picture: string): Promise<Picture> {
-  return page.evaluate(async (url) => {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
+/**
+ * Reads a picture's pixels, in the page. Through an `ImageBitmap`, because
+ * WebKit now and then draws nothing for an `<img>` it says it has decoded.
+ */
+async function pixelsOf(page: Page, picture: string): Promise<JSHandle<ImageData>> {
+  return page.evaluateHandle(async (url) => {
+    const image = await createImageBitmap(await (await fetch(url)).blob());
     const canvas = document.createElement('canvas');
-    canvas.width = image.naturalWidth;
-    canvas.height = image.naturalHeight;
+    canvas.width = image.width;
+    canvas.height = image.height;
     const ctx = canvas.getContext('2d')!;
     ctx.drawImage(image, 0, 0);
-    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    return ctx.getImageData(0, 0, canvas.width, canvas.height);
+  }, picture);
+}
+
+/** Decodes a picture and describes it. */
+async function describePicture(page: Page, picture: string): Promise<Picture> {
+  return page.evaluate(({ data, width, height }) => {
     const colors = new Set<number>();
     for (let i = 0; i < data.length; i += 4) {
       colors.add((data[i] >> 6) * 16 + (data[i + 1] >> 6) * 4 + (data[i + 2] >> 6));
     }
     return {
-      width: canvas.width,
-      height: canvas.height,
+      width,
+      height,
       corner: Array.from(data.slice(0, 3)),
       colors: colors.size,
     };
-  }, picture);
+  }, await pixelsOf(page, picture));
 }
 
 /**
- * How many spots plainly differ between two pictures of one chart. Each is
- * shrunk to a quarter first, so that a half pixel's shift is not a difference,
- * and the edge is left out, where the page shows its focus ring.
+ * Moves the page down by the fraction of a pixel that puts its chart on a
+ * whole one. A screenshot covers every pixel the chart touches, so one that
+ * starts partway down a pixel comes out a row taller than the chart, and
+ * everything in it a row lower than in the picture it is compared with.
+ */
+async function alignToPixel(page: Page): Promise<void> {
+  const svg = page.locator('svg').first();
+  await svg.waitFor();
+  const top = await svg.evaluate((element) => {
+    const { y } = element.getBoundingClientRect();
+    document.body.style.paddingTop = `${Math.ceil(y) - y}px`;
+    return element.getBoundingClientRect().y;
+  });
+  expect(top, 'the chart starts on a whole pixel').toBeCloseTo(Math.round(top), 1);
+}
+
+/**
+ * How many spots plainly differ between two pictures of one chart. Each spot
+ * is the average of four pixels by four, so that a half pixel's shift is not a
+ * difference, and the edge is left out, where the page shows its focus ring.
+ * The average is taken here: browsers do not shrink a picture alike, and
+ * WebKit's way overshoots at every edge between two colors.
  */
 async function countDiffering(page: Page, a: string, b: string): Promise<number> {
-  return page.evaluate(async (urls) => {
-    const images = await Promise.all(urls.map(async (url) => {
-      const image = new Image();
-      image.src = url;
-      await image.decode();
-      return image;
-    }));
-    const width = Math.round(images[0].naturalWidth / 4);
-    const height = Math.round(images[0].naturalHeight / 4);
-    const [first, second] = images.map((image) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d')!;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(image, 0, 0, width, height);
-      return ctx.getImageData(0, 0, width, height).data;
-    });
+  return page.evaluate(([first, second]) => {
+    if (Math.abs(first.width - second.width) > 1 || Math.abs(first.height - second.height) > 1) {
+      throw new Error(`a ${first.width}x${first.height} chart was sent as ${second.width}x${second.height}`);
+    }
+    const side = 4;
+    const width = Math.floor(Math.min(first.width, second.width) / side);
+    const height = Math.floor(Math.min(first.height, second.height) / side);
+    const average = ({ data, width: row }: ImageData, x: number, y: number, channel: number): number => {
+      let sum = 0;
+      for (let dy = 0; dy < side; dy++) {
+        for (let dx = 0; dx < side; dx++) {
+          sum += data[((y * side + dy) * row + x * side + dx) * 4 + channel];
+        }
+      }
+      return sum / side ** 2;
+    };
     const edge = 3;
     let differing = 0;
     for (let y = edge; y < height - edge; y++) {
       for (let x = edge; x < width - edge; x++) {
-        const i = (y * width + x) * 4;
-        differing += [0, 1, 2].some(c => Math.abs(first[i + c] - second[i + c]) > 60) ? 1 : 0;
+        differing += [0, 1, 2].some(c => Math.abs(average(first, x, y, c) - average(second, x, y, c)) > 60) ? 1 : 0;
       }
     }
     return differing;
-  }, [a, b]);
+  }, [await pixelsOf(page, a), await pixelsOf(page, b)]);
 }
 
 test.describe('the picture sent to the AI', () => {
@@ -155,6 +178,7 @@ test.describe('the picture sent to the AI', () => {
       await page.setViewportSize({ width: 1200, height: 1000 });
       await serveLibrary(page, 'https://cdn.plot.ly/plotly-*.min.js', 'plotly.js-dist-min', 'plotly.min.js');
       await page.goto(`examples/${example}.html`);
+      await alignToPixel(page);
       await enterChart(page);
       const svg = page.locator('svg').first();
       const onPage = `data:image/png;base64,${(await svg.screenshot()).toString('base64')}`;
