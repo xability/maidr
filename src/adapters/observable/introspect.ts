@@ -557,8 +557,22 @@ function spans(range: [number, number], other: [number, number]): boolean {
 function leafElements(group: Element): Element[] {
   const facets = facetGroupsOf(group);
   if (facets.length > 0)
-    return facets.flatMap(facet => Array.from(facet.children));
-  return Array.from(group.children);
+    return facets.flatMap(drawnChildren);
+  return drawnChildren(group);
+}
+
+/**
+ * The marks a group holds, each taken out of the link Plot draws it in.
+ *
+ * An `href` channel wraps every mark in an `<a>` of its own. Read as drawn,
+ * the group then holds nothing but links and the chart had no marks at all.
+ *
+ * @param group - A mark group, or one facet of it.
+ * @returns The drawn elements, in document order.
+ */
+function drawnChildren(group: Element): Element[] {
+  return Array.from(group.children).map(child =>
+    child.tagName.toLowerCase() === 'a' && child.children.length === 1 ? child.children[0] : child);
 }
 
 /**
@@ -611,11 +625,11 @@ export function splitFacets(group: Element): MarkFacet[] {
   if (facetGroups.length > 0) {
     return facetGroups.map((facet) => {
       const [offsetX, offsetY] = translateOf(facet);
-      return { offsetX, offsetY, elements: Array.from(facet.children) };
+      return { offsetX, offsetY, elements: drawnChildren(facet) };
     });
   }
 
-  return [{ offsetX: 0, offsetY: 0, elements: Array.from(group.children) }];
+  return [{ offsetX: 0, offsetY: 0, elements: drawnChildren(group) }];
 }
 
 /**

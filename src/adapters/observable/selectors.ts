@@ -66,8 +66,13 @@ export function stampLayer(
  * @param elements - The mark's elements, in the order the data describes them.
  */
 export function orderElements(elements: readonly Element[]): void {
-  for (const element of elements)
-    element.parentNode?.appendChild(element);
+  for (const element of elements) {
+    // A mark with an `href` sits alone in its own `<a>`, and it is the link
+    // that has siblings to be ordered among.
+    const parent = element.parentElement;
+    const moved = parent?.tagName.toLowerCase() === 'a' ? parent : element;
+    moved.parentNode?.appendChild(moved);
+  }
 }
 
 /**

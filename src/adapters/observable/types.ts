@@ -43,6 +43,8 @@ export interface PlotScale {
   range?: unknown[];
   /** Width of one band, for band scales only. */
   bandwidth?: number;
+  /** Whether Plot multiplied the values by 100 (`percent: true`). */
+  percent?: boolean;
   /** Distance between band starts, for band scales only. */
   step?: number;
   /** Maps a domain value to its output value. */

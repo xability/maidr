@@ -342,6 +342,7 @@ const GUIDES: Record<string, Guide> = {
       // Example sections are named after Plot's marks, not charts.
       'hexbins': ['hexbin'],
       'precision-recall curves': ['pr_curve'],
+      'gaps in a line': ['line'],
       'regression lines': ['smooth'],
       '100% stacked charts': ['stacked_normalized_bar', 'stacked_normalized_area'],
       'step curves': ['step'],

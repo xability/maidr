@@ -78,14 +78,17 @@ import {
   treeComposite,
 } from './introspect';
 import {
+  asKey,
   bandIntervals,
-  cleanNumber,
   cleanToGeometry,
+  dataError,
   deriveScale,
+  insetFreeIntervals,
   isContinuous,
   isDiscrete,
   isTemporal,
   readScales,
+  snapTime,
   toNumber,
   valueAtColor,
   valueAtPixel,
@@ -142,6 +145,8 @@ export function observablePlotToMaidr(
   const scales = resolveScales(element, svg);
   const containerId = ensureContainerId(svg, PREFIX);
   const titles = readTitles(element);
+  // `ariaLabel` is what an author names a chart by when they draw no title.
+  const title = options.title ?? titles.title ?? (svg.getAttribute('aria-label')?.trim() || undefined);
 
   const context: ConversionContext = {
     scales,
@@ -170,7 +175,7 @@ export function observablePlotToMaidr(
 
   return {
     id: options.id ?? nextId(PREFIX),
-    ...(options.title ?? titles.title ? { title: options.title ?? titles.title } : {}),
+    ...(title ? { title } : {}),
     ...(options.subtitle ?? titles.subtitle ? { subtitle: options.subtitle ?? titles.subtitle } : {}),
     ...(options.caption ?? titles.caption ? { caption: options.caption ?? titles.caption } : {}),
     ...(figureAxes ? { axes: figureAxes } : {}),
@@ -293,11 +298,8 @@ function collectFacetCells(svg: Element, context: ConversionContext): FacetCell[
     if (claimed.has(index))
       continue;
     for (const facet of splitFacets(group)) {
-      const converted = convertMark(label, facet, context);
-      if (!converted)
-        continue;
-
-      place(facet, converted);
+      for (const converted of [convertMark(label, facet, context) ?? []].flat())
+        place(facet, converted);
     }
   }
 
@@ -441,7 +443,8 @@ interface ConvertedMark {
 }
 
 /**
- * Converts one mark, in one facet, into a layer.
+ * Converts one mark, in one facet, into a layer -- or into one per series,
+ * where the series share positions and only their colours tell them apart.
  *
  * @param label   - The mark's Plot `aria-label`, which names its kind.
  * @param facet   - The mark's elements within one facet.
@@ -452,7 +455,7 @@ function convertMark(
   label: string,
   facet: MarkFacet,
   context: ConversionContext,
-): ConvertedMark | null {
+): ConvertedMark | ConvertedMark[] | null {
   if (facet.elements.length === 0)
     return null;
 
@@ -1543,7 +1546,10 @@ function isFloating(
  * @param context - The conversion context.
  * @returns The layer, or `null` when the rects cannot be read.
  */
-function convertRect(facet: MarkFacet, context: ConversionContext): ConvertedMark | null {
+function convertRect(
+  facet: MarkFacet,
+  context: ConversionContext,
+): ConvertedMark | ConvertedMark[] | null {
   const override = context.markTypes.rect;
   const orientation = barOrientation(context.scales);
   if (orientation && override !== TraceType.HISTOGRAM)
@@ -1561,11 +1567,19 @@ function convertRect(facet: MarkFacet, context: ConversionContext): ConvertedMar
   const binned = binnedOrientation(facet.elements, scales);
   const binScale = binned === Orientation.VERTICAL ? scales.x : scales.y;
 
-  const bins = facet.elements
+  const measured = facet.elements
     .map(element => readRectDatum(element, scales, binned, false))
     .filter((datum): datum is MarkDatum => datum !== null);
-  if (bins.length === 0)
+  if (measured.length === 0)
     return null;
+
+  // A rect on two binned axes stands on no baseline: its height is the size of
+  // a bin and not a count, and read as a bar chart every one of its bars says
+  // the same number. So does a rect given both of its ends.
+  if (!standsOnBaseline(measured, scales, binned))
+    return null;
+
+  const bins = withTrueEdges(measured, binScale, binned);
 
   // A binned rect given a `fill` channel is a *stacked* histogram: each bin is
   // drawn as several rects, one per series. Read as one bin apiece it would
@@ -1573,18 +1587,102 @@ function convertRect(facet: MarkFacet, context: ConversionContext): ConvertedMar
   // over the bins instead — which is what it is, and keeps the series split
   // that the fill was added to show.
   if (hasStackedBins(bins)) {
-    const columns = distinctBins(bins);
-    const edges = uniformBinEdges(columns, binScale);
-    return buildBarLayer(
-      bins.map(bin => binAsCategory(bin, columns, edges)),
-      context,
-      binned,
-      TraceType.BAR,
-    );
+    // Histograms drawn over one another, each from the baseline, share their
+    // bins without adding up to anything, so each keeps a layer of its own.
+    const overlaid = anyOverlap(bins.map(bin => bin.element)) ? bySeries(bins) : null;
+    if (overlaid)
+      return overlaid.map(({ name, data }) => buildHistogramLayer(data, context, binned, name));
+    return buildBarLayer(bins, context, binned, TraceType.BAR);
   }
 
+  return buildHistogramLayer(bins, context, binned);
+}
+
+/**
+ * Splits a mark's data by the series its colours name.
+ *
+ * @param data - The mark's data, as read.
+ * @returns One entry per series in first-drawn order, or `null` when the mark
+ *          has fewer than two series or an element of none.
+ */
+function bySeries(data: readonly MarkDatum[]): { name: string; data: MarkDatum[] }[] | null {
+  const split = new Map<string, MarkDatum[]>();
+  for (const datum of data) {
+    if (datum.series === undefined)
+      return null;
+    split.set(datum.series, [...(split.get(datum.series) ?? []), datum]);
+  }
+  return split.size < 2 ? null : [...split].map(([name, own]) => ({ name, data: own }));
+}
+
+/**
+ * Whether every column of a binned mark rests on the value axis' zero.
+ *
+ * Asked per column rather than per rect, because the upper segments of a
+ * stacked histogram rest on the ones below them.
+ *
+ * @param bins   - The mark's rects, as measured.
+ * @param scales - The plot's scales.
+ * @param binned - Which way the bars run.
+ * @returns False when some column floats; true when the scale has no zero to
+ *          rest on, which leaves the question unanswered.
+ */
+function standsOnBaseline(bins: readonly MarkDatum[], scales: PlotScales, binned: Orientation): boolean {
+  const vertical = binned === Orientation.VERTICAL;
+  const baseline = baselinePixel(vertical ? scales.y : scales.x);
+  if (baseline === null || !Number.isFinite(baseline))
+    return true;
+  const attributes = vertical ? (['y', 'height'] as const) : (['x', 'width'] as const);
+  const columns = new Map<string, Element[]>();
+  for (const bin of bins) {
+    const key = `${bin.xMin}:${bin.xMax}`;
+    columns.set(key, [...(columns.get(key) ?? []), bin.element]);
+  }
+  return [...columns.values()].every(column => countTouching(column, attributes, baseline) > 0);
+}
+
+/**
+ * Puts each bin on the edges it was drawn for, and its category at the middle.
+ *
+ * @param bins   - The mark's rects, as measured.
+ * @param scale  - The scale of the binned axis.
+ * @param binned - Which way the bars run.
+ * @returns The same bins, with `xMin`, `xMax` and `x` corrected.
+ */
+function withTrueEdges(
+  bins: readonly MarkDatum[],
+  scale: PlotScale | undefined,
+  binned: Orientation,
+): MarkDatum[] {
+  const [start, extent] = binned === Orientation.VERTICAL ? ['x', 'width'] : ['y', 'height'];
+  const intervals = bins.map(({ element }): [number, number] => {
+    const from = attributeNumber(element, start) ?? Number.NaN;
+    return [from, from + (attributeNumber(element, extent) ?? Number.NaN)];
+  });
+  const edges = insetFreeIntervals(scale, intervals);
+  return bins.map((bin, index) => {
+    const [low, high] = edges?.[index] ?? [bin.xMin ?? 0, bin.xMax ?? 0];
+    return { ...bin, xMin: low, xMax: high, x: (low + high) / 2 };
+  });
+}
+
+/**
+ * Builds the layer of one histogram.
+ *
+ * @param bins    - The bins, in draw order.
+ * @param context - The conversion context.
+ * @param binned  - Which way the bars run.
+ * @param name    - The series this histogram is of, when it shares its axes.
+ * @returns The layer.
+ */
+function buildHistogramLayer(
+  bins: MarkDatum[],
+  context: ConversionContext,
+  binned: Orientation,
+  name?: string,
+): ConvertedMark {
   const ordered = orderedByBin(bins);
-  const data = toHistogramPoints(ordered, binScale, binned);
+  const data = toHistogramPoints(ordered, binned);
   // The bins are announced left to right, so the elements are moved to match:
   // a selector resolves in document order, and Plot draws pre-binned intervals
   // in whatever order the author's rows arrived in.
@@ -1596,6 +1694,7 @@ function convertRect(facet: MarkFacet, context: ConversionContext): ConvertedMar
     layer: {
       id: token,
       type: TraceType.HISTOGRAM,
+      ...(name === undefined ? {} : { name }),
       orientation: binned,
       selectors: stampLayer(ordered.map(bin => bin.element), context.containerId, token),
       axes: axisConfig(context),
@@ -1702,47 +1801,6 @@ function hasStackedBins(bins: MarkDatum[]): boolean {
 }
 
 /**
- * The distinct intervals a stacked histogram's rects cover, ordered along the
- * axis.
- *
- * @param bins - The mark's rects, as read.
- * @returns One entry per bin, with the duplicates each series contributed
- *          collapsed.
- */
-function distinctBins(bins: MarkDatum[]): MarkDatum[] {
-  const seen = new Map<string, MarkDatum>();
-  for (const bin of bins) {
-    const key = `${bin.xMin}:${bin.xMax}`;
-    if (!seen.has(key))
-      seen.set(key, bin);
-  }
-  return [...seen.values()].sort((a, b) => (a.xMin ?? 0) - (b.xMin ?? 0));
-}
-
-/**
- * Re-labels a bin by its midpoint, so a stacked histogram reads as a bar chart.
- *
- * The midpoint comes from the reconstructed edges where they could be
- * recovered, so a stacked histogram's categories read as `1` and `3` rather
- * than as the inset-shifted `1.0086` the rect was measured at.
- *
- * @param bin     - The bin.
- * @param columns - The distinct bins, ordered along the axis.
- * @param edges   - Reconstructed bin edges, or `null` when they could not be.
- * @returns The same datum with a numeric category on `x`.
- */
-function binAsCategory(
-  bin: MarkDatum,
-  columns: MarkDatum[],
-  edges: number[] | null,
-): MarkDatum {
-  const index = columns.findIndex(one => one.xMin === bin.xMin && one.xMax === bin.xMax);
-  if (edges && index >= 0)
-    return { ...bin, x: (edges[index] + edges[index + 1]) / 2 };
-  return { ...bin, x: ((bin.xMin ?? 0) + (bin.xMax ?? 0)) / 2 };
-}
-
-/**
  * Orders a mark's rects along the axis.
  *
  * A chart drawn out of order still reads left to right, and the elements are
@@ -1759,34 +1817,14 @@ function orderedByBin(bins: MarkDatum[]): MarkDatum[] {
 /**
  * Turns bin rectangles into histogram points.
  *
- * The edges cannot simply be read off the rects. Plot insets a binned rect so
- * neighbouring bars are visually separated, and the inset is not symmetric —
- * the left edge moves in by a pixel and the right edge does not — so a bin over
- * `[0, 2]` reads back as `[0.024, 2]`. The bias is a pixel wide, which is
- * nothing on screen and plainly wrong in an announcement.
- *
- * What is exact is the *spacing*: every rect is displaced the same way, so the
- * distance between consecutive left edges is the bin width to full precision.
- * Plot also fits the x domain to the bins' extent, which pins where the first
- * one starts. Together those give every edge, and the reconstruction is only
- * used when the two agree — a plot with an author-set domain or uneven bins
- * fails that check and keeps its measured edges rather than being forced onto
- * a grid it was never drawn on.
- *
- * @param bins  - The bins, already ordered along the axis.
- * @param scale - The x scale, whose domain bounds the bins.
+ * @param bins        - The bins, already ordered along the axis.
+ * @param orientation - Which way the bars run.
  * @returns One histogram point per bin, in the same order.
  */
-function toHistogramPoints(
-  bins: MarkDatum[],
-  scale: PlotScale | undefined,
-  orientation: Orientation,
-): HistogramPoint[] {
-  const edges = uniformBinEdges(bins, scale);
-
-  return bins.map((bin, index) => {
-    const low = edges ? edges[index] : (bin.xMin ?? 0);
-    const high = edges ? edges[index + 1] : (bin.xMax ?? 0);
+function toHistogramPoints(bins: MarkDatum[], orientation: Orientation): HistogramPoint[] {
+  return bins.map((bin) => {
+    const low = bin.xMin ?? 0;
+    const high = bin.xMax ?? 0;
     const midpoint = (low + high) / 2;
     const count = bin.y;
 
@@ -1797,44 +1835,6 @@ function toHistogramPoints(
       ? { x: midpoint, y: count, xMin: low, xMax: high, yMin: 0, yMax: count }
       : { x: count, y: midpoint, xMin: 0, xMax: count, yMin: low, yMax: high };
   });
-}
-
-/**
- * Reconstructs evenly spaced bin edges from the x domain.
- *
- * @param bins  - The bins, ordered along the axis.
- * @param scale - The x scale.
- * @returns `bins.length + 1` edges, or `null` when the bins are not evenly
- *          spaced across the domain and so cannot be reconstructed.
- */
-function uniformBinEdges(bins: MarkDatum[], scale: PlotScale | undefined): number[] | null {
-  if (!scale || !Array.isArray(scale.domain) || scale.domain.length < 2 || bins.length === 0)
-    return null;
-  const first = toNumber(scale.domain[0]);
-  const last = toNumber(scale.domain[scale.domain.length - 1]);
-  if (first === null || last === null || first === last)
-    return null;
-  // A reversed axis states its domain high-to-low. The bins still run low to
-  // high along the data, so the endpoints are ordered rather than taken as
-  // given — read literally, a reversed axis looks like an empty domain and
-  // every bin keeps the inset-shifted edge it was measured at.
-  const start = Math.min(first, last);
-  const end = Math.max(first, last);
-
-  const width = (end - start) / bins.length;
-  // The measured left edges are all displaced by the same inset, so their
-  // spacing is the true bin width even though their positions are not.
-  for (let index = 1; index < bins.length; index++) {
-    const measured = (bins[index].xMin ?? 0) - (bins[index - 1].xMin ?? 0);
-    if (Math.abs(measured - width) > width * 0.02)
-      return null;
-  }
-
-  const span = end - start;
-  return Array.from(
-    { length: bins.length + 1 },
-    (_, index) => cleanNumber(start + index * width, span),
-  );
 }
 
 /**
@@ -1869,7 +1869,7 @@ function uniformBinEdges(bins: MarkDatum[], scale: PlotScale | undefined): numbe
 function convertText(
   facet: MarkFacet,
   context: ConversionContext,
-): ConvertedMark | null {
+): ConvertedMark | ConvertedMark[] | null {
   const { scales } = context;
   return isContinuous(scales.x) && isContinuous(scales.y)
     ? convertDot(facet, context)
@@ -1883,7 +1883,7 @@ function convertDot(
   // Only a `dot` is sized by an `r` channel and listed in a colour legend by
   // its own symbol; a tick's or a text's colour is not read.
   readsDepth = false,
-): ConvertedMark | null {
+): ConvertedMark | ConvertedMark[] | null {
   const { scales } = context;
 
   if (isContinuous(scales.x) && isContinuous(scales.y)) {
@@ -1946,6 +1946,20 @@ function convertDot(
   if (data.length === 0)
     return null;
 
+  // Dots of several colours in one category are several groups measured there,
+  // and a flat row of them says "Q1" three times without saying which is which.
+  // Each group is a row of its own, named from the legend. A colour that only
+  // repeats the category splits nothing and stays one row.
+  const groups = bySeries(data);
+  const categories = new Set(data.map(datum => datum.x)).size;
+  const pairs = new Set(data.map(datum => `${datum.series}\u0000${datum.x}`)).size;
+  if (groups && pairs > categories) {
+    return groups.map(({ name, data: own }) => {
+      const converted = buildBarLayer(own, context, orientation, TraceType.DOT);
+      return { ...converted, layer: { ...converted.layer, name } };
+    });
+  }
+
   return buildBarLayer(data, context, orientation, TraceType.DOT);
 }
 
@@ -1999,7 +2013,7 @@ function readDotGroups(
       point.zGroup = name;
   });
   // Written as `valueAtColor` writes the names it returned.
-  const levels = [...new Set(scale.domain.map(value => (value instanceof Date ? value.toISOString() : String(value))))]
+  const levels = [...new Set(scale.domain.map(value => String(asKey(value))))]
     .filter(name => seen.has(name));
   return {
     ...(typeof scale.label === 'string' && scale.label !== '' ? { label: scale.label } : {}),
@@ -2231,8 +2245,8 @@ function convertSpans(
 
   const laneScale = alongX ? scales.y : scales.x;
   const spanScale = alongX ? scales.x : scales.y;
-  const lanes = laneScale?.domain;
-  if (!Array.isArray(lanes) || lanes.length === 0)
+  const lanes = laneScale?.domain?.map(asKey);
+  if (!lanes || lanes.length === 0)
     return null;
 
   // Nested by lane, in the scale's order rather than the drawing's, so a lane
@@ -2261,7 +2275,7 @@ function convertSpans(
     return null;
 
   const token = `L${context.layerCount++}`;
-  const data: GanttData = { points: rows, lanes: lanes as (string | number)[] };
+  const data: GanttData = { points: rows, lanes };
 
   return {
     legend: [],
@@ -2717,18 +2731,35 @@ function convertLine(
   // Parsed first, read second: whether a band's floor is the series below it
   // or a lower bound of its own is a question about the whole mark, and the
   // answer decides how each band's own value is read.
-  const drawn: { element: Element; path: ParsedPath; name: unknown }[] = [];
+  const drawn: { elements: Element[]; path: ParsedPath; name: unknown }[] = [];
+  let previous: Element | null = null;
   for (const element of facet.elements) {
     if (element.tagName.toLowerCase() !== 'path')
       continue;
 
     const name = valueAtColor(scales.color, strokeOrFill(element));
     const path = parsePathVertices(element, type === TraceType.AREA);
+    const continues: boolean = type === TraceType.LINE && previous !== null && continuesLine(previous, element);
+    previous = path === null ? null : element;
     if (path === null)
       continue;
     stepDirection ??= path.stepDirection;
 
-    drawn.push({ element, path, name });
+    // A line whose colour changes along the way is drawn as a path per colour,
+    // each starting on the sample the last one ended on. It is one line, and
+    // read as its pieces it was several of two points each.
+    const line = drawn[drawn.length - 1];
+    if (continues && line) {
+      const offset = line.path.vertices.length - 1;
+      line.elements.push(element);
+      line.path.vertices.push(...path.vertices.slice(1));
+      line.path.gaps.push(...path.gaps.map(gap => ({ ...gap, after: gap.after + offset })));
+      if (line.name !== name)
+        line.name = null;
+      continue;
+    }
+
+    drawn.push({ elements: [element], path, name });
     // Every parsed band counts towards the stack question, including one whose
     // vertices go on to invert to nothing and leave it with no points. Whether
     // the bands rest on one another is a fact about what was drawn, and a band
@@ -2752,7 +2783,7 @@ function convertLine(
   // per-series values read off the band are.
   const stacked = type === TraceType.AREA && bandsStack(bands);
 
-  for (const { element, path, name } of drawn) {
+  for (const { elements: own, path, name } of drawn) {
     // Subtracting the floor turns a stack's running total back into each
     // series' own value, and it says something quite different about a band
     // that stacks on nothing. A floor that follows the data is a lower bound —
@@ -2803,8 +2834,13 @@ function convertLine(
     if (points.length === 0)
       continue;
 
-    series.push(points);
-    elements.push([element]);
+    // Only where every vertex became a point, since a gap is placed by which
+    // two vertices it falls between.
+    const others = drawn.filter(one => one.path !== path).flatMap(one => one.path.vertices.map(vertex => vertex.x));
+    series.push(points.length === path.vertices.length
+      ? withGaps(points, path, scales.x, others)
+      : points);
+    elements.push(own);
     if (name !== null && !legend.includes(String(name)))
       legend.push(String(name));
   }
@@ -2817,7 +2853,7 @@ function convertLine(
   // column: bands that add to one at every x are a 100% area.
   const heights = series[0]?.map((_, sample) =>
     series.map(band => Number(band[sample]?.y))) ?? [];
-  const normalized = stacked && columnsAreShares(heights);
+  const normalized = stacked && columnsAreShares(heights, scales.y?.percent ? 100 : 1);
   if (normalized) {
     const scaled = toCategoryShares(series.map(band => band.map(point => Number(point.y))));
     for (const [band, values] of scaled.entries()) {
@@ -2851,6 +2887,119 @@ function convertLine(
       data: series,
     },
   };
+}
+
+/**
+ * Whether a path carries on the line the one before it was drawing.
+ *
+ * @param before - The earlier path of the mark.
+ * @param after  - The path drawn next.
+ * @returns True when the later one starts on the sample the earlier ended on.
+ */
+function continuesLine(before: Element, after: Element): boolean {
+  const last = datumIndices(before)?.slice(-1)[0];
+  return last !== undefined && last >= 0 && last === datumIndices(after)?.[0];
+}
+
+/** The datum indices Plot binds to a path, `-1` for each missing sample. */
+function datumIndices(element: Element): number[] | null {
+  const data = (element as Element & { __data__?: unknown }).__data__;
+  return Array.isArray(data) ? data : null;
+}
+
+/** How unevenly spaced a series may be and still say where a sample is missing. */
+const SPACING_TOLERANCE = 0.15;
+
+/**
+ * Puts a series' missing readings back between the ones that were drawn.
+ *
+ * Plot breaks a line at a missing value and binds a `-1` where the sample was,
+ * so how many are missing and between which two is known. Where along the axis
+ * they stood is not drawn, and is answered only from something that says so:
+ * the categories of a discrete axis, the samples another line of the mark has
+ * there, or the even spacing of the series itself, a month of 28 days counting
+ * as even. A gap none of those places is left as the break between two
+ * readings rather than being given a position nobody drew.
+ *
+ * @param points - The series' readings.
+ * @param path   - The path they were read from.
+ * @param scale  - The x scale.
+ * @param others - The x pixels the mark's other series have samples at.
+ * @returns The readings, with a `null` one for every missing sample placed.
+ */
+function withGaps(
+  points: LinePoint[],
+  path: ParsedPath,
+  scale: PlotScale | undefined,
+  others: readonly number[],
+): LinePoint[] {
+  const filled = [...points];
+  // Last gap first, so that an insertion moves no index still to be used.
+  for (const { after, count } of [...path.gaps].reverse()) {
+    const next = after + 1;
+    const places = missingPositions(points, path, scale, others, after, next, count);
+    filled.splice(next, 0, ...places.map(x => ({
+      x,
+      y: null,
+      ...(points[after].z === undefined ? {} : { z: points[after].z }),
+    })));
+  }
+  return filled;
+}
+
+/**
+ * Where the samples missing between two readings stood, when something says.
+ *
+ * @param points - The series' readings.
+ * @param path   - The path they were read from.
+ * @param scale  - The x scale.
+ * @param others - The x pixels the mark's other series have samples at.
+ * @param after  - Index of the reading before the gap.
+ * @param next   - Index of the reading after it.
+ * @param count  - How many samples are missing.
+ * @returns One position per missing sample, or none.
+ */
+function missingPositions(
+  points: readonly LinePoint[],
+  path: ParsedPath,
+  scale: PlotScale | undefined,
+  others: readonly number[],
+  after: number,
+  next: number,
+  count: number,
+): (string | number)[] {
+  const [from, to] = [points[after].x, points[next].x];
+  if (isDiscrete(scale)) {
+    const categories = scale?.domain.map(asKey) ?? [];
+    const between = categories.slice(categories.indexOf(from) + 1, categories.indexOf(to));
+    return between.length === count ? between : [];
+  }
+  if (typeof from !== 'number' || typeof to !== 'number')
+    return [];
+
+  const [left, right] = [path.vertices[after].x, path.vertices[next].x];
+  const shared = [...new Set(others)]
+    .filter(pixel => (pixel - left) * (pixel - right) < 0)
+    .sort((a, b) => (a - b) * Math.sign(right - left));
+  if (shared.length === count) {
+    const places = shared.map(pixel => pathValue(scale, pixel, path.pixelError));
+    return places.every(place => place !== null) ? places : [];
+  }
+
+  const steps = points.slice(1)
+    .map((point, index) => Number(point.x) - Number(points[index].x))
+    .filter((_, index) => !path.gaps.some(gap => gap.after === index))
+    .sort((a, b) => a - b);
+  const step = steps[Math.floor(steps.length / 2)];
+  const spacing = (to - from) / (count + 1);
+  if (step === undefined || !(Math.abs(spacing - step) <= Math.abs(step) * SPACING_TOLERANCE))
+    return [];
+  return Array.from({ length: count }, (_, index) => {
+    const place = from + spacing * (index + 1);
+    return isTemporal(scale)
+      ? snapTime(place, Math.abs(step) * SPACING_TOLERANCE, scale?.type === 'utc').time
+      : cleanToGeometry(place, scale, path.pixelError);
+  });
 }
 
 /**
@@ -2954,7 +3103,8 @@ function buildBarLayer(
     Number(horizontal ? point.x : point.y);
   const columns = grid.rows[0]?.map((_, column) =>
     grid.rows.map(row => magnitude(row[column]))) ?? [];
-  const shares = columnsAreShares(columns);
+  const valueScale = horizontal ? context.scales.x : context.scales.y;
+  const shares = columnsAreShares(columns, valueScale?.percent ? 100 : 1);
 
   return {
     legend: seriesNames,
@@ -2962,8 +3112,19 @@ function buildBarLayer(
       id: token,
       type: shares ? TraceType.NORMALIZED : TraceType.STACKED,
       orientation,
-      selectors: stampLayer(grid.elements, context.containerId, token),
-      domMapping: { order: 'row' },
+      // A cell nothing was drawn for reads as zero, which is also what a segment
+      // of zero reads as, and Plot draws a flat rect for that one. Counting
+      // elements cannot tell the two apart, so once a cell is missing each is
+      // named outright.
+      ...(grid.elements.length === grid.cells.flat().length
+        ? {
+            selectors: stampLayer(grid.elements, context.containerId, token),
+            domMapping: { order: 'row' as const },
+          }
+        : {
+            selectors: grid.cells.map((row, r) => row.map((element, c) =>
+              element && stampLayer([element], context.containerId, `${token}-${r}-${c}`))),
+          }),
       axes: axisConfig(context),
       data: shares ? toSegmentedShares(grid.rows, horizontal) : grid.rows,
     },
@@ -2991,20 +3152,25 @@ function buildBarLayer(
  * so `0.3`/`0.7` and Plot's `0.75`/`0.25` both come out as percentages of a
  * hundred.
  *
+ * A share is never negative. The two sides of a population pyramid can add up
+ * to one by coincidence, and are not parts of anything.
+ *
  * @param columns - The stack's magnitudes, as `[column][segment]`.
- * @returns True when every column sums to one.
+ * @param whole   - What a whole column adds up to: one, or a hundred on a scale
+ *                  Plot was told to draw in percent.
+ * @returns True when every column sums to the whole.
  */
-function columnsAreShares(columns: readonly number[][]): boolean {
+function columnsAreShares(columns: readonly number[][], whole: number): boolean {
   if (columns.length === 0)
     return false;
   return columns.every((column) => {
-    if (column.some(value => !Number.isFinite(value)))
+    if (column.some(value => !Number.isFinite(value) || value < 0))
       return false;
     const total = column.reduce((sum, value) => sum + value, 0);
     // Loose enough for the float noise of inverting a pixel, tight enough that
     // a stack of counts is never mistaken for one of shares: the nearest
     // whole-number total is two.
-    return Math.abs(total - 1) < 1e-6;
+    return Math.abs(total / whole - 1) < 1e-6;
   });
 }
 
@@ -3117,8 +3283,7 @@ function placePoint(
  * them — Plot draws in the order the data arrived, which for a stack out of a
  * database is whatever the rows were sorted by. The elements are then listed in
  * the order the grid reads, so the caller can move the DOM to match; a cell
- * with no segment contributes a zero and no element, which is the shape
- * `domMapping` already describes.
+ * with no segment contributes a zero and a `null` cell.
  *
  * @param data        - The mark's segments, as read.
  * @param seriesNames - The series, in first-drawn order.
@@ -3130,7 +3295,7 @@ function stackedGrid(
   data: MarkDatum[],
   seriesNames: string[],
   orientation: Orientation,
-): { rows: SegmentedPoint[][]; elements: Element[] } | null {
+): { rows: SegmentedPoint[][]; elements: Element[]; cells: (Element | null)[][] } | null {
   const categories = categoriesAlongAxis(data, orientation);
   if (data.length <= categories.length)
     return null;
@@ -3157,33 +3322,44 @@ function stackedGrid(
 
   const rows: SegmentedPoint[][] = [];
   const elements: Element[] = [];
-  let missing = false;
-  let drawnZero = false;
+  const cells: (Element | null)[][] = [];
   for (const name of seriesNames) {
     const row: SegmentedPoint[] = [];
+    const cellRow: (Element | null)[] = [];
     for (const category of categories) {
       const match = data.find(datum => datum.series === name && datum.x === category);
-      row.push({ ...placePoint(category, match?.y ?? 0, orientation), z: name });
-      if (match) {
+      row.push({
+        ...placePoint(category, match?.y ?? 0, orientation),
+        z: name,
+        ...binOf(data.find(datum => datum.x === category), orientation),
+      });
+      cellRow.push(match?.element ?? null);
+      if (match)
         elements.push(match.element);
-        drawnZero ||= match.y === 0;
-      } else {
-        missing = true;
-      }
     }
     rows.push(row);
+    cells.push(cellRow);
   }
 
-  // A cell with no segment is written as zero, which is the same thing a
-  // segment whose value *is* zero says — and Plot draws a flat rect for that
-  // one. A segmented layer skips zero-valued cells when it has fewer elements
-  // than cells, so with both kinds present it skips one too many and every
-  // later highlight slides along by one. A plain bar layer has no such
-  // ambiguity: it announces exactly the segments that were drawn.
-  if (missing && drawnZero)
-    return null;
+  return { rows, elements, cells };
+}
 
-  return { rows, elements };
+/**
+ * The bin a stacked histogram's column covers, on the axis it is binned along.
+ *
+ * @param datum       - Any segment of the column.
+ * @param orientation - Which way the bars run.
+ * @returns The bin's two edges, or nothing for a column that is a category.
+ */
+function binOf(
+  datum: MarkDatum | undefined,
+  orientation: Orientation,
+): Pick<SegmentedPoint, 'xMin' | 'xMax' | 'yMin' | 'yMax'> {
+  if (datum?.xMin === undefined || datum.xMax === undefined)
+    return {};
+  return orientation === Orientation.VERTICAL
+    ? { xMin: datum.xMin, xMax: datum.xMax }
+    : { yMin: datum.xMin, yMax: datum.xMax };
 }
 
 /**
@@ -3669,10 +3845,18 @@ function tickCentre(element: Element): { x: number; y: number } | null {
 function readPathGeometry(
   element: Element,
 ): { vertices: { x: number; y: number }[]; pixelError: number; subpaths: number } | null {
-  const d = element.getAttribute('d');
-  if (!d)
-    return null;
+  return readPathData(element.getAttribute('d') ?? '');
+}
 
+/**
+ * Reads where path data goes, and how precisely it says so.
+ *
+ * @param d - The path data.
+ * @returns As {@link readPathGeometry}.
+ */
+function readPathData(
+  d: string,
+): { vertices: { x: number; y: number }[]; pixelError: number; subpaths: number } | null {
   const vertices: { x: number; y: number }[] = [];
   let decimals = 0;
   // Each drawing command ends at a coordinate pair; for M and L that pair is
@@ -3725,26 +3909,75 @@ function parsePathVertices(
   element: Element,
   isArea: boolean,
 ): ParsedPath | null {
-  const drawn = readPathGeometry(element);
+  const d = element.getAttribute('d') ?? '';
+  const samples = datumIndices(element);
+  if (samples === null)
+    return parseRun(d, null, isArea);
+
+  // Each stretch between missing samples is a subpath of its own, holding that
+  // stretch's samples and nothing else. Read whole, the pieces' opening moves
+  // and corners are taken for samples, and can match the count by coincidence
+  // (#1079); read one by one, each is a line without a gap.
+  const runs: number[] = [];
+  const gaps: { after: number; count: number }[] = [];
+  let missing = 0;
+  let drawn = 0;
+  for (const sample of samples) {
+    if (sample === -1) {
+      missing++;
+      continue;
+    }
+    if (drawn === 0 || missing > 0) {
+      if (drawn > 0)
+        gaps.push({ after: drawn - 1, count: missing });
+      runs.push(0);
+    }
+    missing = 0;
+    runs[runs.length - 1]++;
+    drawn++;
+  }
+
+  const pieces = d.split(/(?=M)/i).filter(piece => piece.trim() !== '');
+  if (runs.length !== pieces.length)
+    return null;
+  const parsed: ParsedPath[] = [];
+  for (const [index, piece] of pieces.entries()) {
+    const run = parseRun(piece, runs[index], isArea);
+    if (run === null)
+      return null;
+    parsed.push(run);
+  }
+  if (parsed.length === 0)
+    return null;
+  // A run of one sample has no corner to say which way it steps.
+  const stepDirection = parsed.find(run => run.stepDirection !== undefined)?.stepDirection;
+  if (stepDirection !== undefined
+    && parsed.some((run, index) => run.stepDirection !== stepDirection && runs[index] > 1)) {
+    return null;
+  }
+  return {
+    vertices: parsed.flatMap(run => run.vertices),
+    ...(isArea ? { lower: parsed.flatMap(run => run.lower ?? []) } : {}),
+    pixelError: Math.max(...parsed.map(run => run.pixelError)),
+    ...(stepDirection === undefined ? {} : { stepDirection }),
+    gaps,
+  };
+}
+
+/**
+ * Parses one unbroken stretch of a line or area.
+ *
+ * @param d        - The path data of the stretch.
+ * @param expected - How many samples it was drawn from, when Plot says.
+ * @param isArea   - Whether the path closes back along a baseline.
+ * @returns The vertices, or `null` when they are not the data points.
+ */
+function parseRun(d: string, expected: number | null, isArea: boolean): ParsedPath | null {
+  const drawn = readPathData(d);
   if (drawn === null)
     return null;
   const { vertices, pixelError, subpaths } = drawn;
-  const data = (element as Element & { __data__?: unknown }).__data__;
-  const expected = Array.isArray(data) ? data.length : null;
-
-  // A gap breaks the mark into subpaths, and the count below cannot see it:
-  // it asks how many vertices there are, not whether they are the samples, and
-  // a break moves both numbers at once. Measured on `@observablehq/plot@0.6.17`,
-  // a `step-after` or `step-before` line whose `y` goes null, and a
-  // `step-after` area whose `x` does, land back on their own sample count — so
-  // the reading is accepted and the pieces are paired off with the samples
-  // they are not. What comes out is a subpath's opening move announced as a
-  // datum, a corner announced as another, and the gap itself gone (#1079).
-  //
-  // Reading the pieces properly is possible and is what `LinePoint` is for,
-  // but it needs the surviving samples matched to the subpaths that hold them.
-  // Until that exists this refuses rather than guesses, which costs nothing:
-  // every line and area Plot draws without a gap is a single subpath.
+  // Several pieces with nothing to say which samples each holds.
   if (subpaths > 1)
     return null;
 
@@ -3760,7 +3993,7 @@ function parsePathVertices(
     // two edges is the only place this series' own value appears.
     const lower = usable.slice(usable.length / 2).reverse();
     if (expected === null || half.length === expected)
-      return { vertices: half, lower, pixelError };
+      return { vertices: half, lower, pixelError, gaps: [] };
 
     // A stepped band draws its baseline as a staircase too, so the two halves
     // stay the same length and the same sample indices cut both.
@@ -3772,16 +4005,17 @@ function parsePathVertices(
           lower: stair.indices.map(index => lower[index]),
           pixelError,
           stepDirection: stair.direction,
+          gaps: [],
         };
   }
 
   if (expected === null || vertices.length === expected)
-    return { vertices, pixelError };
+    return { vertices, pixelError, gaps: [] };
 
   const stair = readStaircase(vertices, expected, pixelError);
   return stair === null
     ? null
-    : { vertices: stair.vertices, pixelError, stepDirection: stair.direction };
+    : { vertices: stair.vertices, pixelError, stepDirection: stair.direction, gaps: [] };
 }
 
 /**
@@ -3929,6 +4163,8 @@ interface ParsedPath {
   lower?: { x: number; y: number }[];
   /** Half the pixel quantum the coordinates were rounded to. */
   pixelError: number;
+  /** Where samples are missing: after which vertex, and how many. */
+  gaps: { after: number; count: number }[];
 }
 
 /**
@@ -3945,8 +4181,12 @@ function pathValue(
   pixelError: number,
 ): string | number | null {
   const value = valueAtPixel(scale, pixel);
-  if (typeof value !== 'number' || isTemporal(scale))
+  if (typeof value !== 'number')
     return value;
+  // Four quanta rather than one: a centred step's samples are worked out from
+  // the midpoints between them, and carry up to that much.
+  if (isTemporal(scale))
+    return snapTime(value, dataError(scale, pixelError * 4), scale?.type === 'utc').time;
   return cleanToGeometry(value, scale, pixelError);
 }
 

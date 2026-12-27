@@ -254,15 +254,14 @@ export function cleanToGeometry(
   pixelError: number,
 ): number {
   const span = scaleSpan(scale);
-  const pixels = rangePixels(scale);
-  if (!Number.isFinite(value) || span <= 0 || pixels <= 0 || pixelError <= 0)
+  const error = dataError(scale, pixelError);
+  if (!Number.isFinite(value) || error <= 0)
     return cleanNumber(value, span);
 
-  const dataError = pixelError * span / pixels;
   // `floor(-log10 e)`, not `-floor(log10 e)`: the second is `ceil(-log10 e)`,
   // which keeps one digit finer than the uncertainty it is meant to cap and so
   // leaves a digit of pure pixel noise on the end of every value.
-  const decimals = Math.min(15, Math.max(0, Math.floor(-Math.log10(dataError))));
+  const decimals = Math.min(15, Math.max(0, Math.floor(-Math.log10(error))));
   const rounded = Number(value.toFixed(decimals));
   return Object.is(rounded, -0) ? 0 : rounded;
 }
@@ -282,6 +281,157 @@ function rangePixels(scale: PlotScale | undefined): number {
   if (lo === null || hi === null)
     return 0;
   return Math.abs(hi - lo);
+}
+
+/**
+ * How far off, in data units, a coordinate written to a given precision may be.
+ *
+ * @param scale      - The scale that positioned the coordinate.
+ * @param pixelError - The most the coordinate can have been moved, in pixels.
+ * @returns The error in data units, or zero when the scale has no extent.
+ */
+export function dataError(scale: PlotScale | undefined, pixelError: number): number {
+  const pixels = rangePixels(scale);
+  return pixels > 0 ? pixelError * scaleSpan(scale) / pixels : 0;
+}
+
+/** Calendar units, coarsest first, as how many of a date's fields each keeps. */
+const CALENDAR_UNITS = [1, 2, 3, 4, 5, 6] as const;
+
+/**
+ * An instant's neighbouring calendar boundaries at one unit.
+ *
+ * @param time   - The instant, in epoch milliseconds.
+ * @param fields - How many fields to keep: 1 for a year, 3 for a day, 6 for a second.
+ * @param utc    - Whether the calendar is UTC's rather than the reader's own.
+ * @returns The boundary at or before the instant, and the one after it.
+ */
+function calendarBoundaries(time: number, fields: number, utc: boolean): [number, number] {
+  const date = new Date(time);
+  const parts = utc
+    ? [date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), date.getUTCHours(), date.getUTCMinutes(), date.getUTCSeconds()]
+    : [date.getFullYear(), date.getMonth(), date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds()];
+  const at = (shift: number): number => {
+    const [year, month = 0, day = 1, hour = 0, minute = 0, second = 0]
+      = parts.slice(0, fields).map((part, index) => index === fields - 1 ? part + shift : part);
+    // `setFullYear` rather than the constructor, which reads a year below 100
+    // as one in the twentieth century.
+    const boundary = new Date(0);
+    if (utc) {
+      boundary.setUTCFullYear(year, month, day);
+      boundary.setUTCHours(hour, minute, second, 0);
+    } else {
+      boundary.setFullYear(year, month, day);
+      boundary.setHours(hour, minute, second, 0);
+    }
+    return boundary.getTime();
+  };
+  return [at(0), at(1)];
+}
+
+/**
+ * The instant a rounded coordinate was drawn for: the coarsest calendar
+ * boundary within the coordinate's own error, or the instant itself.
+ *
+ * A path's coordinates are written to three decimals, which on a year of days
+ * is worth a dozen seconds either way. A point drawn for February 1 then
+ * inverted to 23:59:49 the evening before and was announced as January 31. The
+ * error is known, so a boundary inside it is as good a reading of the pixel as
+ * the raw instant is, and it is the one people put in data.
+ *
+ * @param time      - The inverted instant, in epoch milliseconds.
+ * @param tolerance - How far off it may be, in milliseconds.
+ * @param utc       - Whether the scale is a UTC one.
+ * @returns The instant to announce, and the unit it falls on: `1` for the
+ *          start of a year to `6` for a whole second, `7` for none of them.
+ */
+export function snapTime(time: number, tolerance: number, utc: boolean): { time: number; unit: number } {
+  for (const unit of CALENDAR_UNITS) {
+    const [before, after] = calendarBoundaries(time, unit, utc);
+    const nearest = time - before <= after - time ? before : after;
+    if (Math.abs(nearest - time) <= tolerance)
+      return { time: nearest, unit };
+  }
+  return { time: Math.round(time), unit: CALENDAR_UNITS.length + 1 };
+}
+
+/**
+ * A value measured to full precision, as the roundest number or date it could
+ * be, with how round that is.
+ *
+ * @param scale - The scale the value was inverted through.
+ * @param value - The inverted value.
+ * @returns The value to announce, and a score that is lower the rounder it is.
+ */
+function roundestValue(scale: PlotScale, value: number): { value: number; score: number } {
+  // Far below anything a pixel shows, and far above float noise.
+  const tolerance = scaleSpan(scale) * 1e-8;
+  if (isTemporal(scale)) {
+    const { time, unit } = snapTime(value, Math.max(tolerance, 1), scale.type === 'utc');
+    return { value: time, score: unit };
+  }
+  const coarsest = -decade(scaleSpan(scale) || 1);
+  for (let digits = 0; digits < 8; digits++) {
+    const step = 10 ** (coarsest + digits);
+    const rounded = Math.round(value * step) / step;
+    if (Math.abs(rounded - value) <= tolerance)
+      return { value: cleanNumber(rounded, scaleSpan(scale)), score: digits };
+  }
+  return { value: cleanNumber(value, scaleSpan(scale)), score: 8 };
+}
+
+/** The most pixels Plot's own insets, or an author's, are looked for in. */
+const WIDEST_INSET = 3;
+
+/**
+ * The intervals a mark's rects were drawn for, with Plot's inset undone.
+ *
+ * Plot insets a binned rect so that neighbours are visibly separate: by a
+ * pixel on its leading edge unless the author chose otherwise. Read as drawn,
+ * a bin over `[0, 10]` starts at 0.1 and a month starts at 7:31 in the
+ * morning. The gap between two neighbours says how much was taken off, and
+ * which edges it was taken off is settled by which answer puts the edges on
+ * round numbers -- the ones thresholds are made of. Where no answer does, as
+ * for thresholds nobody rounded, Plot's own default is taken.
+ *
+ * @param scale     - The scale of the binned axis.
+ * @param intervals - Each rect's extent along it in pixels, start first.
+ * @returns Each rect's bounds in data units, low first, or `null` when the
+ *          scale cannot invert them.
+ */
+export function insetFreeIntervals(
+  scale: PlotScale | undefined,
+  intervals: readonly (readonly [number, number])[],
+): [number, number][] | null {
+  if (!scale || !isContinuous(scale) || intervals.length === 0)
+    return null;
+  const starts = [...new Set(intervals.map(([start]) => start))].sort((a, b) => a - b);
+  const gaps = intervals.flatMap(([, end]) => {
+    const next = starts.find(start => start > end - 1e-6);
+    return next !== undefined && next - end <= WIDEST_INSET ? [Math.max(0, next - end)] : [];
+  });
+  const gap = gaps.length > 0 ? Math.min(...gaps) : undefined;
+  const candidates: [number, number][] = gap === undefined
+    ? [[1, 0], [0.5, 0.5], [0, 1], [0, 0]]
+    : [[gap, 0], [gap / 2, gap / 2], [0, gap]];
+
+  let best: { edges: [number, number][]; score: number } | null = null;
+  for (const [leading, trailing] of candidates) {
+    let score = 0;
+    const edges: [number, number][] = [];
+    for (const [start, end] of intervals) {
+      const near = toNumber(scale.invert?.(start - leading));
+      const far = toNumber(scale.invert?.(end + trailing));
+      if (near === null || far === null)
+        return null;
+      const [a, b] = [roundestValue(scale, near), roundestValue(scale, far)];
+      score += a.score + b.score;
+      edges.push(a.value <= b.value ? [a.value, b.value] : [b.value, a.value]);
+    }
+    if (best === null || score < best.score)
+      best = { edges, score };
+  }
+  return best?.edges ?? null;
 }
 
 /** One category's span in pixels, as {@link bandIntervals} reports it. */
@@ -650,8 +800,10 @@ export function toNumber(value: unknown): number | null {
  * same way on the other side of the `maidr-data` attribute.
  */
 export function asKey(value: unknown): string | number {
+  // A date at midnight UTC is a day, and is written as Plot's own ticks and
+  // tips write one. The clock time is noise in every category otherwise.
   if (value instanceof Date)
-    return value.toISOString();
+    return value.toISOString().replace(/T00:00:00\.000Z$/, '');
   if (typeof value === 'number')
     return value;
   return String(value);
