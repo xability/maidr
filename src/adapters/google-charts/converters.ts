@@ -1324,6 +1324,28 @@ function buildLineLayer(
 // ---------------------------------------------------------------------------
 
 /**
+ * The axis a scatter's column is drawn on: named by the column, and read in
+ * dates where the column holds them. The points carry a date as epoch
+ * milliseconds, which without the format are announced as the bare number.
+ *
+ * @param dt     - The DataTable the chart was drawn from
+ * @param column - The column on the axis
+ * @returns The axis
+ */
+function columnAxis(dt: GoogleDataTable, column: number): AxisConfig {
+  return {
+    label: dt.getColumnLabel(column) || undefined,
+    ...(holdsDates(dt, column) ? { format: { type: 'date' as const } } : {}),
+  };
+}
+
+/** Whether a column is declared to hold dates, with or without a time of day. */
+function holdsDates(dt: GoogleDataTable, column: number): boolean {
+  const type = dt.getColumnType(column);
+  return type === 'date' || type === 'datetime';
+}
+
+/**
  * Builds a scatter layer from a Google Charts `ScatterChart`.
  *
  * Column 0 is x and every data column after it is a series, named by its
@@ -1386,21 +1408,13 @@ function buildScatterLayer(
   // Use chart API to find and mark the correct SVG circle elements
   const selector = markScatterElements(chart, container, data);
 
-  function axis(column: number): AxisConfig {
-    const type = dt.getColumnType(column);
-    return {
-      label: dt.getColumnLabel(column) || undefined,
-      ...(type === 'date' || type === 'datetime' ? { format: { type: 'date' as const } } : {}),
-    };
-  }
-
   return {
     id: nextId('layer'),
     type: TraceType.SCATTER,
     ...(selector ? { selectors: selector } : {}),
     axes: {
-      x: axis(0),
-      y: axis(1),
+      x: columnAxis(dt, 0),
+      y: columnAxis(dt, 1),
     },
     data,
   };
@@ -1451,8 +1465,10 @@ function buildGroupedScatterLayer(
     type: TraceType.SCATTER,
     ...(selector ? { selectors: selector } : {}),
     axes: {
-      x: { label: dt.getColumnLabel(0) || undefined },
-      y: { label: undefined },
+      x: columnAxis(dt, 0),
+      // In dates only when every series holds them: a chart with a second
+      // value axis can draw dates on one and numbers on the other.
+      y: { label: undefined, ...(seriesColumns.every(c => holdsDates(dt, c)) ? { format: { type: 'date' as const } } : {}) },
     },
     // The legend lists the series in column order and has no title.
     scatterGroups: { levels: seriesColumns.map(c => dt.getColumnLabel(c)) },
