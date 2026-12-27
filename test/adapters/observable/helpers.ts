@@ -119,6 +119,20 @@ function buildScale(spec: FixtureScaleSpec): Record<string, unknown> {
     return scale;
   }
 
+  if (spec.type === 'projection') {
+    const [x, y, x1, y1] = spec.range as number[];
+    return {
+      apply: ([lon, lat]: number[]) => [x + lon * (x1 - x), y + lat * (y1 - y)],
+      invert: ([px, py]: number[]) => [(px - x) / (x1 - x), (py - y) / (y1 - y)],
+    };
+  }
+
+  if (spec.type === 'threshold') {
+    const steps = spec.domain as number[];
+    scale.apply = (value: unknown) => spec.colors?.[steps.filter(step => Number(value) >= step).length];
+    return scale;
+  }
+
   if (spec.colors) {
     const colors = new Map(spec.domain.map((value, index) => [value, spec.colors?.[index]]));
     scale.apply = (value: unknown) => colors.get(value as string | number);

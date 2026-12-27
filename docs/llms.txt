@@ -26,7 +26,7 @@ MAIDR converts data visualizations into interactive, multimodal formats navigabl
 - [Vega-Lite](https://maidr.ai/vegalite.html): Bar, stacked, dodged, normalized, histogram, line, scatter, heatmap, box plot and arc specs
 - [Chart.js](https://maidr.ai/chartjs.html): Bar, line, scatter, stacked, dodged, box plot, candlestick, heatmap (matrix) and pie or doughnut charts
 - [amCharts 5](https://maidr.ai/amcharts.html): Bar, dodged, stacked, normalized, line, histogram, heatmap and pie charts
-- [Observable Plot & Quarto](https://maidr.ai/observable.html): Bar, histogram, scatter, line, area and faceted plots, including Quarto OJS cells
+- [Observable Plot & Quarto](https://maidr.ai/observable.html): Bar, histogram, scatter, line, box, heatmap, candlestick, area, error bar, map, contour and faceted plots, including Quarto OJS cells
 - [Apache ECharts](https://maidr.ai/echarts.html): Bar, stacked bar, dodged bar, line, area, step and scatter series, including the charts Apache Superset and Metabase draw with it
 - [Frappe Charts](https://maidr.ai/frappe.html): Bar, line, multi-line, scatter, mixed axis, pie and donut charts
 - [uPlot](https://maidr.ai/uplot.html): Line, multi-line, bar and scatter series from uPlot (the engine behind Grafana's time-series panels), with time axes and live streaming via setData

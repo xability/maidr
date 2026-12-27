@@ -496,6 +496,18 @@ describe('contour highlight mapping', () => {
     }
   });
 
+  test('a curve that says where it is drawn is marked there and not along its path', () => {
+    // The path runs on past the curve, along the edge of a filled band, so the
+    // extent of the one does not lie on the extent of the other.
+    renderContour([['M 10 100 L 60 100 L 60 300 L 10 300 Z']]);
+    void new ContourTrace(createLayer(['g#level-0 path'], [[
+      { x: 0, y: 0, level: 0.1, svg_x: 10, svg_y: 100 },
+      { x: 5, y: 0, level: 0.1, svg_x: 60, svg_y: 100 },
+    ]]));
+
+    expect(circles()).toEqual([{ x: 10, y: 100 }, { x: 60, y: 100 }]);
+  });
+
   test('a level whose selector finds nothing highlights nothing', () => {
     renderContour([[DRAWN.first]]);
     const trace = new ContourTrace(

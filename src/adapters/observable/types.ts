@@ -53,6 +53,16 @@ export interface PlotScale {
   invert?: (value: unknown) => unknown;
 }
 
+/**
+ * A plot's projection, which takes the place of its x and y scales on a map.
+ *
+ * Plot exposes one from 0.6.17 on, and `invert` where the projection can be
+ * undone.
+ */
+export interface PlotProjection {
+  invert?: (point: [number, number]) => [number, number] | null | undefined;
+}
+
 /** The scales of one plot, keyed by Plot's scale names. */
 export interface PlotScales {
   x?: PlotScale;
@@ -63,6 +73,7 @@ export interface PlotScales {
   r?: PlotScale;
   /** Sizes a `spike` or `vector`'s drawn length from its magnitude channel. */
   length?: PlotScale;
+  projection?: PlotProjection;
 }
 
 /**

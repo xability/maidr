@@ -21,7 +21,7 @@
  * @packageDocumentation
  */
 
-import type { ObservablePlotElement, PlotScale, PlotScales } from './types';
+import type { ObservablePlotElement, PlotProjection, PlotScale, PlotScales } from './types';
 import { parseTranslate } from './introspect';
 
 /** Scale names the adapter reads off a plot. */
@@ -115,6 +115,13 @@ export function readScales(element: Element): PlotScales {
       // Absent scale. Plot's own behaviour here has varied across versions;
       // treating a throw as "not present" is correct under all of them.
     }
+  }
+  try {
+    const projection = source.scale('projection') as unknown as PlotProjection | undefined;
+    if (projection)
+      scales.projection = projection;
+  } catch {
+    // Before 0.6.17 Plot knows no scale of this name.
   }
   return scales;
 }
@@ -809,7 +816,12 @@ export function asKey(value: unknown): string | number {
   return String(value);
 }
 
-/** Normalises a CSS colour for comparison, collapsing case and whitespace. */
-function normalizeColor(color: string): string {
-  return color.trim().toLowerCase().replace(/\s+/g, '');
+/** A colour, spelled one way whether it was written as hex or as `rgb()`. */
+export function normalizeColor(color: string): string {
+  const written = color.trim().toLowerCase();
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(written)?.[1];
+  if (hex === undefined)
+    return written.replace(/\s+/g, '');
+  const pairs = hex.length === 3 ? [...hex].map(digit => digit + digit) : hex.match(/../g) ?? [];
+  return `rgb(${pairs.map(pair => Number.parseInt(pair, 16)).join(',')})`;
 }

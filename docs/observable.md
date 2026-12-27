@@ -244,15 +244,21 @@ A chart it binds is padded by 6px inside its own size (`padding: 6px; box-sizing
 | `rectY` / `rectX` with `binX` and a `fill` | Stacked bar | A stacked histogram, read over its bins |
 | `rectY` / `rectX` on a categorical axis | Bar | |
 | `dot` on two continuous axes | Scatter | A categorical `fill` or `stroke` gives each point its group, and an `r` channel its measurement; see below |
-| `line` | Line | One series per line. A line whose colour varies along the way is one series, and a gap is announced as a missing value; see below |
+| `line` | Line | One series per line, named by its colour or by the text at its end. A line whose colour varies along the way is one series, a gap is announced as a missing value, and an `area` band around a line is that line's interval; see below |
 | `line` under `curveStep` / `curveStepAfter` / `curveStepBefore` | Step | Which side the value is held on is announced; see below |
 | `linearRegressionY` / `linearRegressionX` | Smooth | The fitted line; see below |
 | `spike`, and `vector` with a `length` | Scatter carrying `z` | The magnitude is said and heard; a vector that points somewhere is refused — see below |
 | `waffleY` / `waffleX` | Bar | Counted from the cells rather than inverted from a colour; see below |
 | `waffleY` / `waffleX` with `fill` | Stacked bar | One path per segment in a band |
+| `cell`, and `rect` binned on both axes, with a numeric `fill` | Heatmap | The number is read back from the colour; see [Values drawn as colours](#values-drawn-as-colours) |
+| `cellX` / `cellY` | Heatmap | One row or one column |
+| `ruleX` twice, a thin rule from low to high and a thick one from open to close | Candlestick | Plot's own candlestick recipe; see below |
+| `image` on two continuous axes | Scatter | One point at each picture |
+| `dot`, `image` and `text` under a `projection` | Scatter | Placed by longitude and latitude; needs Plot 0.6.17 or later |
+| `link` whose lines all run between the same two x | Line | A slope chart, one line of two points per link |
 | `text` on two continuous axes | Scatter carrying each point's name | A labelled scatter; see below |
 | `text` sitting on another mark | — | Read as that mark's names rather than as a series; see below |
-| `boxY` / `boxX` | Box | Four marks read as one distribution; see below |
+| `boxY` / `boxX` | Box | Four marks read as one distribution, with or without a category; see below |
 | any of the above with `fx` / `fy` | Subplots | One MAIDR panel per facet, named after it |
 
 ### Experimental chart types
@@ -263,9 +269,16 @@ These may change without a deprecation period; see [Trace type stability](SCHEMA
 |-----------|-------------|-------|
 | `dot` on a categorical axis | Dot plot [experimental] | Navigated as a bar chart. Dots coloured by a category are a layer per group, each named |
 | `tickX` / `tickY` on a categorical axis | Strip plot [experimental] | Read as a dot plot: one point per observation, so a category with several ticks keeps all of them |
-| `area` / `areaY` | Area [experimental] | |
+| `area` / `areaY` / `areaX` | Area [experimental] | |
 | `areaY` under `stackY({offset: 'normalize'})` | 100% stacked area [experimental] | Announced as percentages |
-| `dot` under `hexbin` | Hexbin [experimental] | Only when declared — see below |
+| `areaY` given `y1` and `y2`, on its own | Error bar [experimental] | The two edges at each sample |
+| `ruleX` / `ruleY` around a bar, a dot or a line's point | Error bar [experimental] | The value inside each interval is its estimate |
+| `barY` / `barX` given both ends | Gantt [experimental] | An interval in a lane, in days and hours on a date axis |
+| `barY` whose bars each start where the last one ended | Waterfall [experimental] | See below |
+| `tickX`, `ruleX`, `dotX`, or `dot` under `dodge`, with a single axis | Rug [experimental] | One value per mark: a barcode plot, a beeswarm |
+| `geo` with a numeric `fill` | Choropleth [experimental] | Needs a `title` naming each region; see below |
+| `contour`, and `density` with a `fill` or `stroke` of `'density'` | Contour [experimental] | See below |
+| `dot` under `hexbin` | Hexbin [experimental] | The count from the radius, or from the colour — see below |
 | `areaY` bands given `y1`/`y2` around a `lineY` median | Percentile band (fan chart) [experimental] | Only when named in `percentileBands` — see below |
 | `line` of `precision` against `recall` | Precision-recall curve [experimental] | From the axis labels, or declared; see below |
 | `link` / `arrow` whose ends share a coordinate | Gantt [experimental] | An interval in a lane; see below |
@@ -288,7 +301,7 @@ Plot.dot(penguins, {x: 'culmen_length_mm', y: 'culmen_depth_mm', stroke: 'specie
 
 An `r` channel is a measurement, and each point carries it as its z: the circle's radius run back through the `r` scale that sized it, the way a position is run back through its axis' scale. Pass `axes.z` to name it (`bindObservablePlot(chart, { axes: { z: 'Body mass (g)' } })`): the `r` scale has no axis for Plot to draw a label on, and its `label` is read only where the scale carries one. So the chart above reads the species as each point's group and the body mass as its z.
 
-Nothing is read from styling. A colour or radius set on the whole mark (`stroke: 'steelblue'`, `r: 5`) is written on the mark's group and has no scale, so it adds neither a group nor a z. A colour along a continuous scale is not read either, for the reason `cell` is not: a shade does not invert to the value it was drawn for. A colour scale that draws two categories alike, as the default scheme does from the eleventh category on, names no groups, because a dot's colour then has two answers. A symbol other than a circle is a path with no radius on it, and is read without a z. Dots of a single category are the whole cloud, and are read as a plain scatter.
+Nothing is read from styling. A colour or radius set on the whole mark (`stroke: 'steelblue'`, `r: 5`) is written on the mark's group and has no scale, so it adds neither a group nor a z. A colour along a continuous scale is a number, and is read as the point's z when no `r` channel is, as [Values drawn as colours](#values-drawn-as-colours) describes. A colour scale that draws two categories alike, as the default scheme does from the eleventh category on, names no groups, because a dot's colour then has two answers. A symbol other than a circle is a path with no radius on it, and has no z from its size. Dots of a single category are the whole cloud, and are read as a plain scatter.
 
 ### Gaps in a line
 
@@ -300,6 +313,39 @@ Plot ends a line or an area at a missing value and starts a new piece after it. 
 
 A gap none of those locates, such as one between two unevenly spaced samples, is read as the samples on either side of it and nothing between them, since a place for it would be a guess.
 
+### Lines named by text, and lines with a band
+
+Two lines drawn in one colour are told apart on the page by a word at the end of each. A `text` mark with one label on each line, such as `Plot.text(data, Plot.selectLast({x, y, z, text: 'name'}))`, therefore names the lines rather than being read as points of its own.
+
+An `areaY` given `y1` and `y2` around a line is that line's interval, and so is `Plot.bollingerY`'s band. Each point of the line announces its value and the two edges at its place. Several bands around one line are a fan, which a point has no room for: each stays a layer of its own unless [declared](#fan-charts-experimental).
+
+### Values drawn as colours
+
+`cell`, a `rect` binned on both axes, `geo`, `contour` and a `dot` with a numeric `fill` keep their number only in a colour. MAIDR walks the colour scale Plot hands out and looks up which numbers it draws in exactly the colour on the mark.
+
+That is a short range and not one number, because a scheme has a few hundred distinct colours. **What is announced is the roundest number in the range.** On a scale from 0 to 100 a range is a few tenths wide, so 37 comes back as 37 and 37.42 as 37.4. Three things to know:
+
+- **Write the value and it is exact.** A number in the mark's `title`, or in a `text` drawn on the cell, is announced instead whenever the colour agrees with it: `Plot.cell(data, {x, y, fill: 'v', title: 'v'})`.
+- **The ends of the scale are announced as its ends.** Unless you set `color.domain`, they are the least and the greatest value of the data. With a domain of your own, a value beyond it is drawn in the end's colour and announced as the end.
+- **A colour that says too little is not read.** That is one covering more than 3% of the scale, one a cyclical scheme draws twice, and every colour of a `threshold`, `quantize` or `quantile` scale, whose colours are classes. Such a mark is read only where it also writes its values, and is otherwise left alone, as are cells coloured by a category.
+
+A place the grid has no cell at is announced as missing. The colour legend's label names the value.
+
+### Candlesticks
+
+Plot has no candlestick mark. [Its own example](https://observablehq.com/@observablehq/plot-candlestick-chart) draws two rules at each date, one from the low to the high and one from the open to the close, and the pair is read as one candlestick chart:
+
+```js
+Plot.plot({
+  marks: [
+    Plot.ruleX(aapl, { x: 'Date', y1: 'Low', y2: 'High' }),
+    Plot.ruleX(aapl, { x: 'Date', y1: 'Open', y2: 'Close', stroke: (d) => Math.sign(d.Close - d.Open), strokeWidth: 4 }),
+  ],
+});
+```
+
+A line keeps the order its ends were given in, so whether a day rose or fell is read from the drawing and not from the colour. Give `y1` the open and `y2` the close; the other way round, every day reads reversed. Rules that all run the same way are a range within a range, not candlesticks, and are read as two sets of intervals.
+
 ### Regression lines
 
 `Plot.linearRegressionY` and `Plot.linearRegressionX` are read as smooth curves. This is the one mark Plot names after what it *means* rather than after what it draws — its group is `aria-label="linear-regression"`, which nothing else produces — so it needs neither a heuristic nor an option, unlike the box marks below.
@@ -308,7 +354,7 @@ The group holds two paths per series: the confidence band, drawn with `stroke="n
 
 The fitted line has exactly two vertices, its ends, and both are read along with the pixels they were drawn at. That is not a loss: a straight line is completely described by its ends, and what a reader gets is where the trend starts, where it finishes, and the slope between.
 
-**The confidence band is not read.** `SmoothPoint` carries `x`, `y`, `svg_x` and `svg_y` and no bounds, and the smooth trace announces none, so an interval has nowhere to go on a smooth layer. Giving it one would serve r-maidr's `geom_smooth(se = TRUE)` and py-maidr's plotly trendline as much as this mark, and is a decision about the grammar rather than about Plot.
+The confidence band is read at the same two places, so each end of the fit announces the interval it lies in. The band is narrower between them, which two ends cannot say.
 
 ### 100% stacked charts
 
@@ -469,8 +515,9 @@ one-to-one along the category axis. A chart with an extra tick, or a whisker
 with no box, is left unread rather than announced with a part borrowed from the
 wrong category.
 
-Two details worth knowing:
+Three details worth knowing:
 
+- **One distribution needs no category.** `Plot.boxX(values)` has a single axis, and its box is announced under the name “All”.
 - **The whiskers highlight as one.** Plot draws a whisker as a single `<line>`
   spanning both ends, so the minimum and the maximum resolve to the same
   element. The announcement still moves between them; the outline does not.
@@ -496,7 +543,7 @@ Either way every point has to be a number from 0 to 1 on both axes: rates writte
 
 ### Fan charts [experimental]
 
-A fan chart in Plot is a median `lineY` and an `areaY` per band, each band given its two edges as `y1` and `y2`. Undeclared, the bands are intervals and are not read (see [What it does not read](#what-it-does-not-read)), because nothing in the drawn chart says which quantiles their edges are: the same area draws a min-max envelope and a 90% interval. Name the marks with Plot's own `className` option and say what they are:
+A fan chart in Plot is a median `lineY` and an `areaY` per band, each band given its two edges as `y1` and `y2`. Undeclared, each band is read as a layer of intervals, because nothing in the drawn chart says which quantiles their edges are: the same area draws a min-max envelope and a 90% interval. Name the marks with Plot's own `className` option and say what they are:
 
 ```js
 const chart = Plot.plot({
@@ -523,20 +570,21 @@ Each band is outlined as its own path, outermost first, and the median as its li
 
 ### Hexbins [experimental]
 
-`Plot.dot(data, Plot.hexbin({ r: 'count' }, { x, y }))` is read as a lattice of bins — but **only when you say so**:
+`Plot.dot(data, Plot.hexbin({ r: 'count' }, { x, y }))` is read as a lattice of bins:
 
 ```js
-observablePlotToMaidr(chart, { markTypes: { dot: 'hexbin' } });
+const chart = Plot.dot(points, Plot.hexbin({ r: 'count' }, { x: 'x', y: 'y' })).plot();
+observablePlotToMaidr(chart);
 ```
 
-The declaration is not a convenience, it is the only thing that can distinguish the chart. A hexbin's cells arrive in a group labelled `dot`, exactly like a scatter's, and Plot's own `symbol: 'hexagon'` draws the identical path shape at a different radius — the two are the same markup. `markTypes` is the option that already exists for this, and since a hexbin is a single mark, one label maps to one type.
+A hexbin's cells arrive in a group labelled `dot`, exactly like a scatter's, and Plot's own `symbol: 'hexagon'` draws the same shape. What tells them apart is where they stand: every cell of a hexbin is on one hexagonal grid, and the points of a scatter are not. A lattice too small to be sure of can be declared with `markTypes: { dot: 'hexbin' }`, and one that is really a scatter with `markTypes: { dot: 'point' }`.
 
-What the declaration does *not* do is override the geometry. The cells still have to be hexagons: six vertices, at the positions a regular hexagon of that width puts them. A declaration pointing at diamonds, or at a bubble chart, is declined rather than read as a lattice of invented tallies.
+The declaration does not override the geometry. The cells still have to be hexagons: six vertices, at the positions a regular hexagon of that width puts them. A declaration pointing at diamonds, or at a bubble chart, is declined rather than read as a lattice of invented tallies.
 
-Both halves of a bin then invert exactly, and neither goes through a colour — which is what separates this from `cell`, `contour` and `density` below:
+Each half of a bin is read off the drawing:
 
 - the **centre** is the cell's `transform`, through the x and y scales;
-- the **tally** is the hexagon's radius through the `r` scale — a square root by default, so a bin holding five of nine points is drawn at `10·√(5/9) = 7.454`.
+- the **tally** is the hexagon's radius through the `r` scale — a square root by default, so a bin holding five of nine points is drawn at `10·√(5/9) = 7.454`. Under `fill: 'count'` every cell is one size, and the tally is read from its [colour](#values-drawn-as-colours).
 
 The tally is rounded to a whole number **when the drawing is unambiguous about it**. `HexbinPoint.count` is documented as "how many points fell in it", and the radius reaches the `d` attribute rounded to three decimals, so a bin of five inverts to 5.00059 — within the geometry's own error of an integer. A hexbin sized by something that is not a count, such as `r: 'mean'` over a weight, has a genuinely fractional tally and is left alone.
 
@@ -557,7 +605,7 @@ Both orientations work, and so does a `curve`: Plot joins a link's two endpoints
 
 A lane holding several intervals and a lane holding none are both kept: the intervals nest under their lane, and an empty lane stays as an empty row, named from the scale's domain. That is a real statement about a schedule and the one a flat list cannot make.
 
-What is **not** read is a link whose ends share nothing — an edge in a node-link diagram, which has no lane to sit in and no interval to announce. The question is asked of the whole mark rather than of each path: one `link` can hold spans and edges together, and reading three spans out of four paths would announce a gantt quietly missing a quarter of its chart.
+Links that all run between the same two x are a slope chart, and are read as lines of two points. What is **not** read is any other link whose ends share nothing — an edge in a node-link diagram, which has no lane to sit in and no interval to announce. The question is asked of the whole mark rather than of each path: one `link` can hold spans and edges together, and reading three spans out of four paths would announce a gantt quietly missing a quarter of its chart.
 
 ### Rule marks [experimental]
 
@@ -575,14 +623,42 @@ Both orientations work, and a lane holding several intervals keeps them nested u
 **A rule that agrees with itself is not a measurement.** Three other things wear the same label, and each gives itself away by ending where every other line ends:
 
 - a reference line, `Plot.ruleY([5])`, drawn from the x range's minimum to its maximum because Plot handed it the frame — and drawn *across* the lanes of the chart it annotates rather than along one, which is the shape that turns it away;
-- a positional rule, `Plot.ruleX(data, {x})`, drawn the full height of the frame at every position, with no value in it at all;
+- a positional rule, `Plot.ruleX(data, {x})`, drawn the full height of the frame at every position. Alone on a chart it is a [barcode plot](#observations-along-one-axis-experimental); beside other marks it is a line to measure against, and is left out;
 - a lollipop's stems, `Plot.ruleX(data, {x, y})`, which all start at the baseline — announced as intervals they would say “0 to 8” where the chart means “8”, and the `dot` at each tip is already read as the value.
 
 Both ends are asked the same question, because which one Plot writes a constant into is the caller's spelling: `y1: 'v', y2: 0` and `y1: 0, y2: 'v'` are the same lollipop.
 
-A candlestick's wicks are read this way too. `Plot.boxY`'s own whiskers are not, because a box plot is claimed as one composite and read as a box; but a chart that only *looks* like a box plot — a bullet chart, a candlestick with a marker in its body — is declined as a box and its marks go back to the readings they belong to. A bullet's rule stands on the baseline and is declined again here; a candlestick's wick floats at both ends, which is what a high and a low are, so it comes back as the range it draws.
+`Plot.boxY`'s own whiskers are not, because a box plot is claimed as one composite and read as a box; but a chart that only *looks* like a box plot — a bullet chart, a candlestick with a marker in its body — is declined as a box and its marks go back to the readings they belong to. A bullet's rule stands on the baseline and is declined again here; a candlestick's wick floats at both ends, which is what a high and a low are, so it comes back as the range it draws.
 
 The cost is a rule mark holding one line, and a gantt whose rows genuinely all begin — or all end — together. Those are drawn exactly as the cases above and the markup cannot separate them. The trade goes the other way from the constant floor above, because there refusing would cost a chart its only reading, while here what is being refused is either not data at all or already announced by the mark beside it.
+
+### Error bars [experimental]
+
+Plot draws an error bar as two marks, a `ruleX` from the lower end to the upper one and the bar or dot it belongs to, and nothing on the page ties them together but where they are. When every interval of a rule holds exactly one value of the mark beside it, the layer is read as error bars and each announces its estimate with its two ends. A rule at places along a continuous axis is read as intervals without an estimate when nothing is drawn inside it. The bar or the dot stays a layer of its own.
+
+### Gantt bars and waterfalls [experimental]
+
+A bar's length is its value only because one end is zero. A bar given both ends, `Plot.barX(tasks, {y: 'task', x1: 'start', x2: 'end'})`, is an interval, and is read as a gantt with both ends announced. On a date axis its length is announced as a span of time.
+
+Vertical bars that each start where the one before them ended, the first of them at zero, are a waterfall: each step announces how far it rose or fell and where that leaves the total, and a bar standing on zero that repeats the total is announced as the total. The order is the axis', so give `x` a `domain` in the order of the steps, which Plot otherwise sorts alphabetically. A chain that only rises is read as a gantt, because tasks that follow one another are drawn in exactly the same way.
+
+### Observations along one axis [experimental]
+
+`Plot.tickX(data, {x})`, `Plot.ruleX(data, {x})`, `Plot.dotX(data, {x})` and a beeswarm made with `Plot.dodgeY` each draw one mark per observation along the only axis there is. They are read as a rug: the arrow keys go through the values in order. Where a beeswarm has moved a dot sideways, that is room and not a value, and is not announced.
+
+### Maps [experimental]
+
+`Plot.geo` with a numeric `fill` is read as a choropleth, each region with its name, its [value](#values-drawn-as-colours) and the longitude and latitude of its middle. **Give the mark a `title`.** Plot writes a region's name nowhere else, and a value for a region nobody can name is not announced; the console says so when a map has none.
+
+```js
+Plot.geo(states, { fill: (d) => d.properties.rate, title: (d) => d.properties.name })
+```
+
+A tooltip's value after the name, as in `Ohio: 4.2`, is taken off it. Regions drawn in one colour, such as a base map, are left out. Before Plot 0.6.17 a projection cannot be undone, so the regions have no place and dots on the map are not read.
+
+### Contours [experimental]
+
+`Plot.contour` draws one shape per level, and the level is its [colour](#values-drawn-as-colours). Each curve is read as the points it passes through and the level it stands for. Where a shape runs along the edge of the plot, the picture ends and not the level, so that part is left out, and a curve is announced at points about eight pixels apart. `Plot.density` is read the same way when its `fill` or `stroke` is `'density'`. By default every line of it is one colour, which says nothing about its level.
 
 ### Trees [experimental]
 
@@ -608,12 +684,12 @@ No node carries a magnitude. A tree layout sizes nothing by value and every dot 
 
 ## What it does not read
 
-- **Marks whose value is a colour: `cell`, `contour` and `density`.** One exclusion rather than three — Plot puts the magnitude in a fill, and its colour scales are continuous (#1084). A `cell` keeps its magnitude in an 8-bit fill, so several distinct values render as the same colour and no inversion can tell them apart. `Plot.contour` draws one filled band per level and carries the level *only* in the fill; the scale it samples is linear rather than thresholded, so twenty bands come back as twenty samples of a scheme and not as twenty levels. Reading the levels off each band's index and the scale's domain instead would assume Plot spaced its thresholds evenly — an assumption about Plot's internals rather than something the drawing states, and a chart with author-set thresholds would be announced with levels it does not have. `Plot.density` is worse off again: its isolines are drawn `fill="none" stroke="currentColor"`, every one the same colour, so the level is not encoded at all. Announcing an approximation to a reader who cannot check it against the picture is worse than announcing nothing, so all three are skipped.
-- **A `tick` with no cross-channel.** `Plot.tickX(data, {x: 'v'})` draws every tick across the whole frame, which is a one-dimensional distribution with no category to announce — and a dot plot's point has a second field the chart has nothing to put in. A tick given a categorical `y` (or `x`) is read; one without is not.
+- **Colours that do not say a number.** Cells coloured by a category or in classes, a cyclical scheme, and a `density` in its default single colour; see [Values drawn as colours](#values-drawn-as-colours).
+- **Pictures of a field: `raster` and `voronoi`.** A `raster` is one image with no elements in it to announce or to outline.
+- **Arrows that point somewhere.** A `vector` with a `rotate` channel, since there is no field for a bearing, and the links of a network.
+- **A map without names.** See [Maps](#maps-experimental).
 - **Lines whose path does not pass through the data.** `curveBasis` and `curveBundle` draw through control points that are not data points. The adapter detects the mismatch — Plot binds the datum indices to the path, so the expected vertex count is known — and skips the mark rather than announcing the smoothing. `curveLinear` (the default), `curveCatmullRom`, `curveMonotoneX`, `curveNatural` and `curveCardinal` are read normally, and the step curves are read as **step charts** (below).
-- **A rect binned on both axes.** `Plot.rect` under `Plot.bin` is a heatmap whose count is a colour, so it is skipped for the reason `cell` is. It is not read as a bar chart of its rects' heights, which are all one bin high.
 - **A stack whose rows were not aggregated.** Two rows sharing a category and a series draw two segments that the stack transform left separate; there is one cell in a stacked layer for them and two marks on screen. The layer is read as a plain bar chart instead, which announces both.
-- **An area whose floor follows the data.** Given `y1` and `y2` off the data an area is an interval — a confidence band, a min/max range, `Plot.bollingerY`'s band — and the distance from its lower bound to its upper one is the interval's width, not a value. Read as a magnitude, a band drawn at 8/12, 11/15, 9/13 and 13/17 announced a flat 4, which its own y axis contradicts. What separates that from an ordinary area is whether the floor moves: a level floor is one the chart chose — the baseline, which Plot draws at the value zero whatever the y domain says, or a constant `y1` — and the height above it is a magnitude, which is why an area raised onto a fixed base is still read. A stack's floors move too, and there they really are data, which the stack test settles first. MAIDR has a shape for a value with an interval around it, `SmoothPoint`'s `yMin`/`yMax`, but a band on its own has no centre to carry one, so the mark is handed back rather than given a value it does not state. Bands drawn around a median line as a fan chart are read when named in `percentileBands`; see [Fan charts](#fan-charts-experimental). A `bollingerY` chart's moving average is an ordinary line beside the band and is still read.
 
 A chart whose marks are all unread is left alone; other charts on the page are unaffected.
 
@@ -622,6 +698,8 @@ A chart whose marks are all unread is left alone; other charts on the page are u
 A bar, a dot, and a rect are positioned by attributes the adapter reads directly, so inverting them recovers the datum exactly: a bar drawn for `3.14159` is announced as `3.14159`, not as `3.141589999999809`.
 
 A **line or area** is different. Its vertices come back out of the path's `d` attribute, where the serializer has already rounded each coordinate, so the value is only good to the quantum that rounding left. The adapter rounds to that precision and no finer — on an ordinary chart the quantum is worth far less than the last decimal of the data and the value comes back exact, but a line spanning tens of thousands of units will be announced to the nearest hundredth or so. Reporting the inverted figure in full would present a rounded pixel as an exact measurement.
+
+A **value drawn as a colour** is good to the width of one step of the scale's colours; see [Values drawn as colours](#values-drawn-as-colours).
 
 **Bin edges** are reconstructed rather than measured. Plot insets a binned rect so neighbouring bars are visually separated, which puts a measured edge up to a pixel inside the true one. The inset is a whole pixel or half of one and the same for every bar, so the adapter undoes the one that leaves the edges on the roundest numbers. That holds for bins of uneven width and for bins with an empty one between them, not only for a run of equal ones.
 

@@ -352,6 +352,11 @@ export class ContourTrace extends LineTrace {
   protected override mapToSvgElements(
     selectors?: string[],
   ): (SVGElement[] | SVGElement)[][] | null {
+    const placed = this.placedMarkers(selectors);
+    if (placed !== null) {
+      return placed;
+    }
+
     const perCurve = super.mapToSvgElements(selectors);
     // The parent answers null when the selectors are unusable at all -- there
     // are not one per series -- and that is a different answer from "one per
@@ -380,6 +385,34 @@ export class ContourTrace extends LineTrace {
       // `lineValues` rather than `curves`: this runs from the parent's
       // constructor, before this class's own fields are assigned.
       return this.lineValues[row].map(() => elements);
+    });
+  }
+
+  /**
+   * A marker at each point's own place, for curves that say where they are
+   * drawn; see {@link ContourPoint.svg_x}.
+   *
+   * @param selectors - One selector per curve
+   * @returns The markers, or null when any curve does not say
+   */
+  private placedMarkers(selectors?: string[]): SVGElement[][] | null {
+    // `layer.data` through `points`: this runs from the parent's constructor,
+    // before this class's own fields are assigned.
+    const curves = this.points as ContourPoint[][];
+    if (selectors?.length !== curves.length
+      || !curves.every(curve => curve.every(({ svg_x, svg_y }) => Number.isFinite(svg_x) && Number.isFinite(svg_y)))) {
+      return null;
+    }
+    return curves.map((curve, row) => {
+      const [path] = Svg.selectAllElements<SVGElement>(selectors[row], false);
+      if (path === undefined) {
+        return [];
+      }
+      // Several curves of one level lie on one path.
+      if (!this.lineElements.includes(path)) {
+        this.lineElements.push(path);
+      }
+      return Svg.createCircleElements(curve.map(point => ({ cx: point.svg_x!, cy: point.svg_y! })), path);
     });
   }
 

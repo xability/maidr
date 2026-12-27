@@ -328,7 +328,7 @@ const GUIDES: Record<string, Guide> = {
   'observable': {
     heading: '## What it reads',
     column: 1,
-    minRows: { stable: 17, experimental: 8 },
+    minRows: { stable: 22, experimental: 15 },
     examples: { after: '## What it reads', before: '## What it does not read', level: '##', min: 11 },
     labels: {
       '100% stacked bar': ['stacked_normalized_bar'],
@@ -354,6 +354,14 @@ const GUIDES: Record<string, Guide> = {
       'text marks': ['point'],
       'box plots': ['box'],
       'trees': ['tree'],
+      'rug': ['rug'],
+      'lines named by text, and lines with a band': ['line'],
+      'values drawn as colours': ['heat'],
+      'candlesticks': ['candlestick'],
+      'gantt bars and waterfalls': ['gantt', 'waterfall'],
+      'observations along one axis': ['rug'],
+      'maps': ['choropleth'],
+      'contours': ['contour'],
     },
   },
   'amcharts': {
