@@ -19,9 +19,10 @@ export interface ChartReading {
   readonly outlined: number;
   /**
    * The first visible highlight's box -- left, top, width and height -- as
-   * fractions of the chart's own plot, or null when nothing is outlined. A
+   * fractions of the chart's own drawing, or null when nothing is outlined. A
    * chart that shares a row with another is drawn smaller than one alone,
-   * so pixels would not compare.
+   * so pixels would not compare. The drawing, not the element around it, which
+   * is a few pixels taller however small the chart is drawn.
    */
   readonly box: number[] | null;
   /** The stroke of every panel MAIDR has outlined in the chart. */
@@ -129,10 +130,14 @@ export class MultiChartPage extends BasePage {
       if (!region || !plot) {
         throw new Error(`chart ${index} is not on the page`);
       }
+      const drawing = plot.matches('svg') ? plot : plot.querySelector('svg');
+      if (!drawing) {
+        throw new Error(`chart ${index} has no drawing to measure against`);
+      }
       const visible = Array.from(region.querySelectorAll('[data-maidr-owned]'))
         .filter(element => getComputedStyle(element).visibility !== 'hidden'
           && element.getAttribute('visibility') !== 'hidden');
-      const origin = plot.getBoundingClientRect();
+      const origin = drawing.getBoundingClientRect();
       const first = visible[0]?.getBoundingClientRect();
       return {
         text: region.querySelector('#maidr-text-container')?.textContent?.trim() ?? '',
