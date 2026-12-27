@@ -222,10 +222,10 @@ describe('declining a box plot that cannot be paired up', () => {
   it.each([
     { key: 'bulletChart' as const, types: [TraceType.BAR, TraceType.DOT] },
     { key: 'barRangeAndTarget' as const, types: [TraceType.BAR, TraceType.DOT] },
-    // The candlestick's bar floats free of the baseline, so the bar reading
-    // declines it on its own account — a ranged bar has two ends and a bar
-    // point has room for one. Its wicks and its marker are both still read.
-    { key: 'floatingRangeBar' as const, types: [TraceType.GANTT, TraceType.DOT] },
+    // The candlestick's bar floats free of the baseline, so it is read from one
+    // end to the other as an interval, and so are its wicks, each around the
+    // marker drawn inside it.
+    { key: 'floatingRangeBar' as const, types: [TraceType.ERROR_BAR, TraceType.GANTT, TraceType.DOT] },
   ])('hands $key back to be read rather than reading it as a box', ({ key, types }) => {
     // All three satisfy every geometric relation a box plot's parts have: the
     // tick lies inside the bar, the rule runs along it. Read as a box they

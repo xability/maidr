@@ -102,12 +102,34 @@ function readingOf(d: string): unknown {
 }
 
 describe('a hexbin nobody declared', () => {
-  it('is left as the dot plot the markup says it is', () => {
-    // Without the declaration there is nothing to distinguish it, and reading
-    // it as a scatter announces positions that are really lattice centres —
-    // which is wrong, but is the reading the markup supports and the one this
-    // adapter gave before. Only the author can say otherwise.
+  /** The crowded fixture, its two rows moved next to one another. */
+  function neighbours(): Element {
+    const { element, svg } = mountFixture('crowdedHexbin');
+    for (const cell of svg.querySelectorAll('g[aria-label="dot"] path')) {
+      const [x, y] = (cell.getAttribute('transform')?.match(/[\d.]+/g) ?? []).map(Number);
+      if (y < 100)
+        cell.setAttribute('transform', `translate(${x + 10},${y + 19 * 17.320508075688775})`);
+    }
+    return element;
+  }
+
+  it('is recognised where its cells stand on one lattice', () => {
+    const [layer] = observablePlotToMaidr(neighbours())?.subplots[0][0].layers ?? [];
+
+    expect(layer.type).toBe(TraceType.HEXBIN);
+    expect((layer.data as HexbinPoint[][]).map(row => row.map(bin => bin.count))).toEqual([[3, 7, 2], [5, 4]]);
+  });
+
+  it('is left as a scatter when its cells are too few to show a lattice', () => {
+    // Three cells far apart: nothing distinguishes them from three points of
+    // a scatter drawn with hexagons, and only the author can say otherwise.
     expect(layerOf('hexbin', false)?.type).toBe(TraceType.SCATTER);
+  });
+
+  it('is left as a scatter when the author says it is one', () => {
+    const maidr = observablePlotToMaidr(neighbours(), { markTypes: { dot: TraceType.SCATTER } });
+
+    expect(maidr?.subplots[0][0].layers.map(layer => layer.type)).toEqual([TraceType.SCATTER]);
   });
 
   it('declines a declaration pointing at marks of the wrong shape', () => {

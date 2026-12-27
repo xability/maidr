@@ -42,6 +42,17 @@ describe('a linear regression mark', () => {
     expect(fit[0].map(point => [point.x, point.y])).toEqual([[1, 2], [4, 8]]);
   });
 
+  it('carries the interval the band draws at each end', () => {
+    // Least squares over (1,2) (2,5) (3,4) (4,8) (5,7): y = 1.3x + 1.3, and the
+    // band is as wide at one end as at the other.
+    const [[start, end]] = layersOf('noisyRegression')[0].data as SmoothPoint[][];
+
+    expect([start.y, end.y]).toEqual([2.6, 7.8]);
+    expect(start.yMin).toBeLessThan(2.6);
+    expect((start.yMin! + start.yMax!) / 2).toBeCloseTo(2.6, 2);
+    expect(end.yMax! - end.yMin!).toBeCloseTo(start.yMax! - start.yMin!, 2);
+  });
+
   it('carries the pixels the fit was drawn at', () => {
     // `SmoothPoint` asks for SVG-space coordinates as well as data-space ones,
     // and for this adapter the pixels are what the values were inverted from.

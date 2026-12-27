@@ -13,7 +13,7 @@
  * numbers the chart was drawn from, every step in between was right.
  */
 
-import type { BarPoint, HistogramPoint, LinePoint, MaidrLayer, ScatterPoint, SegmentedPoint } from '@type/grammar';
+import type { BarPoint, GanttData, HistogramPoint, LinePoint, MaidrLayer, ScatterPoint, SegmentedPoint } from '@type/grammar';
 import { observablePlotToMaidr } from '@adapters/observable/converters';
 import { Orientation, TraceType } from '@type/grammar';
 import { FormatUtil } from '@util/format';
@@ -825,25 +825,19 @@ describe('an area mark that does not sit on the baseline', () => {
 });
 
 describe('bars that span an interval instead of standing on zero', () => {
-  it('leaves a ranged bar unread rather than announcing its height', () => {
-    // A bar's length is its value only because one end is zero. `y1`/`y2`
-    // breaks that: a waterfall step drawn from 140 down to 90 has length 50,
-    // and 50 is not what happened — the step is a fall of 50 and lands at 90.
-    // A bar point holds one number and there is nowhere to put the second.
-    const { element } = mountFixture('waterfall');
+  it.each(['waterfall', 'colouredWaterfall'])('reads the bars of %s from one end to the other, not as a height', (key) => {
+    // A bar's length is its value only because one end is zero. A step drawn
+    // from 140 down to 90 has length 50, and 50 is not what happened. The band
+    // axis here is in alphabetical order, so the steps do not follow on from
+    // one another along it and the chart does not say they are a waterfall.
+    const layer = onlyLayer(key);
 
-    expect(observablePlotToMaidr(element)).toBeNull();
-  });
-
-  it('refuses one drawn with a fill as well', () => {
-    // A waterfall is usually coloured by rise and fall, and the first attempt
-    // at this exempted any mark with a colour channel in order to spare genuine
-    // stacked segments — which let the common form of the very chart it was
-    // written to refuse straight through. What separates the two is that a
-    // stack has more rects than categories; a coloured waterfall has one each.
-    const { element } = mountFixture('colouredWaterfall');
-
-    expect(observablePlotToMaidr(element)).toBeNull();
+    expect(layer.type).toBe(TraceType.GANTT);
+    expect((layer.data as GanttData).points).toEqual([
+      [{ x: 'churn', start: 90, end: 140 }],
+      [{ x: 'growth', start: 100, end: 140 }],
+      [{ x: 'start', start: 0, end: 100 }],
+    ]);
   });
 });
 

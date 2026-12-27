@@ -16,18 +16,20 @@
  *
  * ### Marks it reads
  *
- * `barX` / `barY` (plain, stacked, and 100% stacked), `rectX` / `rectY`
- * including binned histograms, `dot` (a scatter, a Cleveland dot plot on a
- * categorical axis, or a hexbin lattice when the caller declares one), `tick`
- * given a categorical axis (a strip plot, read as a dot plot), `line` and
- * `area` (one series per drawn path, with the step curves read as steps),
+ * `barX` / `barY` (plain, stacked and 100% stacked; a gantt or a waterfall when
+ * both ends are given), `rectX` / `rectY` including binned histograms, `cell`
+ * and a `rect` binned on both axes (a heatmap), `dot` (a scatter, a Cleveland
+ * dot plot on a categorical axis, a hexbin, or a rug on a single axis), `tick`
+ * (a strip plot, or a rug), `image`, `line` and `area` (one series per drawn
+ * path, with the step curves read as steps and a band as intervals),
  * `linearRegressionX` / `linearRegressionY` (the fitted line, as a smooth),
  * `waffle` (counted from the cells rather than inverted from a colour),
- * `link` / `arrow`, `rule`, `vector` (which is also what `Plot.spike` draws),
- * `text` (a labelled scatter when it stands alone, and another mark's names
- * when it sits on one), and `boxX` / `boxY`, which Plot draws as four
- * separate marks that are recognised and read as one distribution. Any of them split into facets with
- * `fx` / `fy` become MAIDR subplots.
+ * `link` / `arrow`, `rule` (intervals, error bars, candlesticks), `vector`
+ * (which is also what `Plot.spike` draws), `geo` (a choropleth), `contour` and
+ * `density`, `text` (a labelled scatter when it stands alone, and another
+ * mark's names when it sits on one), and `boxX` / `boxY`, which Plot draws as
+ * four separate marks that are recognised and read as one distribution. Any of
+ * them split into facets with `fx` / `fy` become MAIDR subplots.
  *
  * A `link`, an `arrow` and a `rule` each draw a segment between two points,
  * which is a span in a lane when its ends share the other coordinate — read as
@@ -44,24 +46,14 @@
  *
  * ### Marks it does not
  *
- * `cell`, `contour` and `density` — one exclusion rather than three, because
- * Plot puts the magnitude in a colour and its colour scales are continuous. A
- * heatmap keeps its value in an 8-bit fill, so several distinct values render
- * as the same pixel; a contour band carries its level only in that fill,
- * sampled from a linear scale rather than a thresholded one; and a density's
- * isolines share a single stroke colour, encoding the level nowhere at all.
- * Announcing an approximation to a reader who cannot check it against the
- * picture is worse than announcing nothing, so those marks are skipped.
- *
- * A mark of a kind listed above is handed back when reading it would mean
- * announcing something the drawing does not state: a `vector` that points
- * somewhere, since the grammar has no field for a bearing; an `area` whose
- * floor follows the data, which is an interval rather than a magnitude; a
- * `rule` whose lines all share an end, which is a reference line or a
- * lollipop's stem rather than a measurement; a `tick` with no cross-channel,
- * which has no category to announce; a line drawn through control points that
- * are not data points; and a line or area broken by a gap. `docs/observable.md`
- * gives each case and the reasoning behind it.
+ * A mark is handed back when reading it would mean announcing something the
+ * drawing does not state: colours that stand for a category or a class rather
+ * than for a number; a `density` drawn in one colour; a map whose regions carry
+ * no names; a `vector` that points somewhere, since the grammar has no field for
+ * a bearing; a `rule` whose lines all share an end beside other marks, which is
+ * a reference line or a lollipop's stem; and a line drawn through control points
+ * that are not data points. `raster` and `voronoi` are not read.
+ * `docs/observable.md` gives each case and the reasoning behind it.
  *
  * @example
  * ```html

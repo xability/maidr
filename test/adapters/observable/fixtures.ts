@@ -31,7 +31,10 @@
 export interface FixtureScaleSpec {
   type: string;
   domain: (string | number)[];
-  /** Pixel endpoints, or — for an ordinal colour scale — the colours. */
+  /**
+   * Pixel endpoints, or — for an ordinal colour scale — the colours. For an
+   * equirectangular projection, where [0°, 0°] and then [1°, 1°] are drawn.
+   */
   range?: (string | number)[];
   bandwidth?: number;
   step?: number;
@@ -918,5 +921,123 @@ export const FIXTURES: Record<string, Fixture> = {
   dayBars: {
     html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200" aria-label="Orders by day"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ v</text></g><g aria-label="x-axis label" transform="translate(0.5,27.5)"><text transform="translate(160,170)">d</text></g><g aria-label="bar"><rect x="52" width="103" y="95" height="75"></rect><rect x="166" width="103" y="20" height="150"></rect></g><text x="300" y="20" dy="-1em" text-anchor="end" font-family="initial">⚠️<title>1 warning. Please check the console.</title></text></svg>',
     scales: { x: { type: 'band', domain: ['2024-01-01T00:00:00.000Z', '2024-02-01T00:00:00.000Z'], range: [40, 280], bandwidth: 103, step: 114, positions: [52, 166] }, y: { type: 'linear', domain: [0, 2], range: [170, 20] } },
+  },
+  // A `cell` heatmap on a ramp, with nothing drawn at Q3, B.
+  cellGrid: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" transform="translate(-36.5,0.5)"><text y="0.71em" transform="translate(40,95) rotate(-90)">s</text></g><g aria-label="x-axis label" transform="translate(0.5,27.5)"><text transform="translate(160,170)">q</text></g><g aria-label="cell"><rect x="48" width="69" y="28" height="64" fill="rgb(247, 251, 255)"></rect><rect x="125" width="69" y="28" height="64" fill="rgb(128, 150, 181)"></rect><rect x="202" width="69" y="28" height="64" fill="rgb(8, 48, 107)"></rect><rect x="48" width="69" y="99" height="64" fill="rgb(175, 190, 211)"></rect><rect x="125" width="69" y="99" height="64" fill="rgb(46, 80, 131)"></rect></g></svg>',
+    scales: { x: { type: 'band', domain: ['Q1', 'Q2', 'Q3'], range: [40, 280], bandwidth: 69, step: 77, positions: [48, 125, 202] }, y: { type: 'band', domain: ['A', 'B'], range: [20, 170], bandwidth: 64, step: 71, positions: [28, 99] }, color: { type: 'linear', domain: [10, 20], ramp: ['rgb(247, 251, 255)', 'rgb(8, 48, 107)'] } },
+  },
+  // `cellX`: one row of cells and no y axis.
+  cellRow: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="cell"><rect x="27" width="45" y="0" height="170" fill="rgb(247, 251, 255)"></rect><rect x="77" width="45" y="0" height="170" fill="rgb(232, 238, 246)"></rect><rect x="127" width="45" y="0" height="170" fill="rgb(187, 200, 218)"></rect><rect x="177" width="45" y="0" height="170" fill="rgb(113, 137, 172)"></rect><rect x="227" width="45" y="0" height="170" fill="rgb(8, 48, 107)"></rect></g></svg>',
+    scales: { x: { type: 'band', domain: [0, 1, 2, 3, 4], range: [20, 280], bandwidth: 45, step: 50, positions: [27, 77, 127, 177, 227] }, color: { type: 'linear', domain: [0, 16], ramp: ['rgb(247, 251, 255)', 'rgb(8, 48, 107)'] } },
+  },
+  // Cells coloured by a category, which no number can be read from.
+  cellCategories: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" transform="translate(-36.5,0.5)"><text y="0.71em" transform="translate(40,95) rotate(-90)">s</text></g><g aria-label="x-axis label" transform="translate(0.5,27.5)"><text transform="translate(160,170)">q</text></g><g aria-label="cell"><rect x="48" width="69" y="28" height="64" fill="#efb118"></rect><rect x="125" width="69" y="28" height="64" fill="#4269d0"></rect><rect x="202" width="69" y="28" height="64" fill="#4269d0"></rect><rect x="48" width="69" y="99" height="64" fill="#efb118"></rect><rect x="125" width="69" y="99" height="64" fill="#4269d0"></rect></g></svg>',
+    scales: { x: { type: 'band', domain: ['Q1', 'Q2', 'Q3'], range: [40, 280], bandwidth: 69, step: 77, positions: [48, 125, 202] }, y: { type: 'band', domain: ['A', 'B'], range: [20, 170], bandwidth: 64, step: 71, positions: [28, 99] }, color: { type: 'ordinal', domain: ['high', 'low'], colors: ['#4269d0', '#efb118'] } },
+  },
+  // Cells on a threshold scale: three colours for five values.
+  cellThresholds: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" transform="translate(-36.5,0.5)"><text y="0.71em" transform="translate(40,95) rotate(-90)">s</text></g><g aria-label="x-axis label" transform="translate(0.5,27.5)"><text transform="translate(160,170)">q</text></g><g aria-label="cell"><rect x="48" width="69" y="28" height="64" fill="#fc8d59"></rect><rect x="125" width="69" y="28" height="64" fill="#ffffbf"></rect><rect x="202" width="69" y="28" height="64" fill="#91bfdb"></rect><rect x="48" width="69" y="99" height="64" fill="#ffffbf"></rect><rect x="125" width="69" y="99" height="64" fill="#91bfdb"></rect></g></svg>',
+    scales: { x: { type: 'band', domain: ['Q1', 'Q2', 'Q3'], range: [40, 280], bandwidth: 69, step: 77, positions: [48, 125, 202] }, y: { type: 'band', domain: ['A', 'B'], range: [20, 170], bandwidth: 64, step: 71, positions: [28, 99] }, color: { type: 'threshold', domain: [12, 18], colors: ['#fc8d59', '#ffffbf', '#91bfdb'] } },
+  },
+  // The same, with each value in its title.
+  cellThresholdTitles: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" transform="translate(-36.5,0.5)"><text y="0.71em" transform="translate(40,95) rotate(-90)">s</text></g><g aria-label="x-axis label" transform="translate(0.5,27.5)"><text transform="translate(160,170)">q</text></g><g aria-label="cell"><rect x="48" width="69" y="28" height="64" fill="#fc8d59"><title>10</title></rect><rect x="125" width="69" y="28" height="64" fill="#ffffbf"><title>15</title></rect><rect x="202" width="69" y="28" height="64" fill="#91bfdb"><title>20</title></rect><rect x="48" width="69" y="99" height="64" fill="#ffffbf"><title>13</title></rect><rect x="125" width="69" y="99" height="64" fill="#91bfdb"><title>18.4</title></rect></g></svg>',
+    scales: { x: { type: 'band', domain: ['Q1', 'Q2', 'Q3'], range: [40, 280], bandwidth: 69, step: 77, positions: [48, 125, 202] }, y: { type: 'band', domain: ['A', 'B'], range: [20, 170], bandwidth: 64, step: 71, positions: [28, 99] }, color: { type: 'threshold', domain: [12, 18], colors: ['#fc8d59', '#ffffbf', '#91bfdb'] } },
+  },
+  // Cells with their values written on them.
+  cellNumbers: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" transform="translate(-36.5,0.5)"><text y="0.71em" transform="translate(40,95) rotate(-90)">s</text></g><g aria-label="x-axis label" transform="translate(0.5,27.5)"><text transform="translate(160,170)">q</text></g><g aria-label="cell"><rect x="48" width="69" y="28" height="64" fill="rgb(247, 251, 255)"></rect><rect x="125" width="69" y="28" height="64" fill="rgb(128, 150, 181)"></rect><rect x="202" width="69" y="28" height="64" fill="rgb(8, 48, 107)"></rect><rect x="48" width="69" y="99" height="64" fill="rgb(175, 190, 211)"></rect><rect x="125" width="69" y="99" height="64" fill="rgb(46, 80, 131)"></rect></g><g aria-label="text" font-variant="tabular-nums" transform="translate(35,32.5)"><text y="0.32em" transform="translate(48,28)">10</text><text y="0.32em" transform="translate(125,28)">15</text><text y="0.32em" transform="translate(202,28)">20</text><text y="0.32em" transform="translate(48,99)">13</text><text y="0.32em" transform="translate(125,99)">18.4</text></g></svg>',
+    scales: { x: { type: 'band', domain: ['Q1', 'Q2', 'Q3'], range: [40, 280], bandwidth: 69, step: 77, positions: [48, 125, 202] }, y: { type: 'band', domain: ['A', 'B'], range: [20, 170], bandwidth: 64, step: 71, positions: [28, 99] }, color: { type: 'linear', domain: [10, 20], ramp: ['rgb(247, 251, 255)', 'rgb(8, 48, 107)'] } },
+  },
+  // `rect` binned on both axes, coloured by the count.
+  binnedRects: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ y</text></g><g aria-label="x-axis label" text-anchor="end" transform="translate(17.5,27.5)"><text transform="translate(280,170)">x →</text></g><g aria-label="rect"><rect x="41" y="141" width="59" height="29" fill="rgb(8, 48, 107)"></rect><rect x="41" y="111" width="59" height="29" fill="rgb(247, 251, 255)"></rect><rect x="41" y="21" width="59" height="28.999999999999993" fill="rgb(247, 251, 255)"></rect><rect x="101" y="21" width="59" height="28.999999999999993" fill="rgb(247, 251, 255)"></rect><rect x="161" y="111" width="59" height="29" fill="rgb(8, 48, 107)"></rect><rect x="161" y="21" width="59" height="28.999999999999993" fill="rgb(247, 251, 255)"></rect><rect x="221" y="21" width="59" height="28.999999999999993" fill="rgb(247, 251, 255)"></rect></g></svg>',
+    scales: { x: { type: 'linear', domain: [0, 20], range: [40, 280] }, y: { type: 'linear', domain: [0, 10], range: [170, 20] }, color: { type: 'linear', domain: [1, 2], ramp: ['rgb(247, 251, 255)', 'rgb(8, 48, 107)'] } },
+  },
+  // A beeswarm: `dotX` moved apart by `dodgeY`.
+  dodgedDots: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="dot" fill="none" stroke="currentColor" stroke-width="1.5" transform="translate(0.5,0.5)"><circle cx="20" cy="166" r="3"></circle><circle cx="20" cy="159" r="3"></circle><circle cx="85" cy="166" r="3"></circle><circle cx="280" cy="166" r="3"></circle></g></svg>',
+    scales: { x: { type: 'linear', domain: [1, 5], range: [20, 280] } },
+  },
+  // `tickX` with no category.
+  loneTicks: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="tick" stroke="currentColor" transform="translate(0.5,0)"><line x1="20" x2="20" y1="0" y2="170"></line><line x1="85" x2="85" y1="0" y2="170"></line><line x1="85" x2="85" y1="0" y2="170"></line><line x1="280" x2="280" y1="0" y2="170"></line></g></svg>',
+    scales: { x: { type: 'linear', domain: [1, 5], range: [20, 280] } },
+  },
+  // `ruleX` alone, one line to an observation.
+  rulePositions: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="rule" stroke="currentColor" transform="translate(0.5,0)"><line x1="20" x2="20" y1="0" y2="170"></line><line x1="85" x2="85" y1="0" y2="170"></line><line x1="85" x2="85" y1="0" y2="170"></line><line x1="280" x2="280" y1="0" y2="170"></line></g></svg>',
+    scales: { x: { type: 'linear', domain: [1, 5], range: [20, 280] } },
+  },
+  // `areaX`: time runs up the page.
+  verticalArea: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="x-axis label" text-anchor="end" transform="translate(17.5,27.5)"><text transform="translate(280,170)">v →</text></g><g aria-label="area"><path d="M190,170L265,139.408L235,110.789L205,80.197L280,50.592L250,20L40,20L40,50.592L40,80.197L40,110.789L40,139.408L40,170Z"></path></g></svg>',
+    scales: { x: { type: 'linear', domain: [0, 16], range: [40, 280] }, y: { type: 'utc', domain: ['2024-01-01T00:00:00.000Z', '2024-06-01T00:00:00.000Z'], range: [170, 20] } },
+    indices: [[0, 1, 2, 3, 4, 5]],
+  },
+  // A band of y1 and y2 around the line it belongs to.
+  bandAndLine: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ v</text></g><g aria-label="area" fill-opacity="0.2"><path d="M40,101.818L88.947,33.636L134.737,60.909L183.684,88.182L231.053,20L280,47.273L280,115.455L231.053,88.182L183.684,156.364L134.737,129.091L88.947,101.818L40,170Z"></path></g><g aria-label="line" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="translate(0.5,0.5)"><path d="M40,142.727L88.947,74.545L134.737,101.818L183.684,129.091L231.053,60.909L280,88.182"></path></g></svg>',
+    scales: { x: { type: 'utc', domain: ['2024-01-01T00:00:00.000Z', '2024-06-01T00:00:00.000Z'], range: [40, 280] }, y: { type: 'linear', domain: [8, 19], range: [170, 20] } },
+    indices: [[0, 1, 2, 3, 4, 5], [0, 1, 2, 3, 4, 5]],
+  },
+  // `boxX` of one distribution, which has no category.
+  loneBox: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="rule" stroke="currentColor" transform="translate(0,0.5)"><line x1="20" x2="73.79310344827586" y1="85" y2="85"></line></g><g aria-label="bar" fill="light-dark(#ccc, #555)"><rect x="35.689655172413794" width="31.379310344827587" y="0" height="170"></rect></g><g aria-label="tick" stroke="currentColor" stroke-width="2" transform="translate(0.5,0)"><line x1="51.37931034482759" x2="51.37931034482759" y1="0" y2="170"></line></g><g aria-label="dot" fill="none" stroke="currentColor" stroke-width="1.5" transform="translate(0.5,0.5)"><circle cx="280" cy="85" r="3"></circle></g></svg>',
+    scales: { x: { type: 'linear', domain: [1, 30], range: [20, 280] } },
+  },
+  // Plot's own candlestick example: a thin rule and a thick one.
+  candles: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="x-axis label" text-anchor="end" transform="translate(17.5,27.5)"><text transform="translate(280,170)">d →</text></g><g aria-label="rule" stroke="currentColor" transform="translate(0.5,0)"><line x1="40" x2="40" y1="170" y2="52.142857142857146"></line><line x1="120" x2="120" y1="159.28571428571428" y2="41.42857142857144"></line><line x1="200" x2="200" y1="148.57142857142858" y2="30.714285714285708"></line><line x1="280" x2="280" y1="137.85714285714283" y2="20"></line></g><g aria-label="rule" stroke-width="4" transform="translate(0.5,0)"><line x1="40" x2="40" y1="127.14285714285714" y2="84.28571428571429" stroke="#efb118"></line><line x1="120" x2="120" y1="116.42857142857142" y2="127.14285714285714" stroke="#4269d0"></line><line x1="200" x2="200" y1="105.71428571428571" y2="62.857142857142854" stroke="#efb118"></line><line x1="280" x2="280" y1="95" y2="105.71428571428571" stroke="#4269d0"></line></g></svg>',
+    scales: { x: { type: 'utc', domain: ['2024-01-02T00:00:00.000Z', '2024-01-05T00:00:00.000Z'], range: [40, 280] }, y: { type: 'linear', domain: [6, 20], range: [170, 20] }, color: { type: 'ordinal', domain: ['down', 'up'], colors: ['#4269d0', '#efb118'] } },
+  },
+  // Bars from one date to another.
+  dateGantt: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" transform="translate(-36.5,0.5)"><text y="0.71em" transform="translate(40,95) rotate(-90)">t</text></g><g aria-label="bar"><rect x="40" width="81.75824175824175" y="28" height="64"></rect><rect x="121.75824175824175" width="158.24175824175825" y="99" height="64"></rect></g></svg>',
+    scales: { x: { type: 'utc', domain: ['2024-01-01T00:00:00.000Z', '2024-04-01T00:00:00.000Z'], range: [40, 280] }, y: { type: 'band', domain: ['A', 'B'], range: [20, 170], bandwidth: 64, step: 71, positions: [28, 99] } },
+  },
+  // A waterfall in axis order: up 4, up 4, down 3, and the total.
+  chainedBars: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="x-axis label" transform="translate(0.5,27.5)"><text transform="translate(160,170)">t</text></g><g aria-label="bar"><rect x="47" width="52" y="95" height="75"></rect><rect x="105" width="52" y="20" height="75"></rect><rect x="163" width="52" y="20" height="56.25"></rect><rect x="221" width="52" y="76.25" height="93.75"></rect></g></svg>',
+    scales: { x: { type: 'band', domain: ['A', 'B', 'C', 'Net'], range: [40, 280], bandwidth: 52, step: 58, positions: [47, 105, 163, 221] }, y: { type: 'linear', domain: [0, 8], range: [170, 20] } },
+  },
+  // Bars with a rule for each one's interval.
+  barErrors: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ v</text></g><g aria-label="x-axis label" transform="translate(0.5,27.5)"><text transform="translate(160,170)">day</text></g><g aria-label="bar"><rect x="48" width="69" y="101.81818181818181" height="68.18181818181819"></rect><rect x="125" width="69" y="33.63636363636364" height="136.36363636363637"></rect><rect x="202" width="69" y="67.72727272727273" height="102.27272727272727"></rect></g><g aria-label="rule" stroke="currentColor" transform="translate(35,0)"><line x1="48" x2="48" y1="108.63636363636363" y2="95"></line><line x1="125" x2="125" y1="47.272727272727266" y2="20"></line><line x1="202" x2="202" y1="77.95454545454547" y2="57.49999999999998"></line></g></svg>',
+    scales: { x: { type: 'band', domain: ['Mon', 'Tue', 'Wed'], range: [40, 280], bandwidth: 69, step: 77, positions: [48, 125, 202] }, y: { type: 'linear', domain: [0, 264], range: [170, 20] } },
+  },
+  // Links that all run from 0 to 1.
+  slopes: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="link" fill="none" stroke="currentColor" stroke-miterlimit="1" transform="translate(0.5,0.5)"><path d="M40,170L280,105.714"></path><path d="M40,127.143L280,20"></path></g></svg>',
+    scales: { x: { type: 'linear', domain: [0, 1], range: [40, 280] }, y: { type: 'linear', domain: [1, 8], range: [170, 20] } },
+  },
+  // Two lines in one colour, each named by text at its end.
+  lineEndLabels: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ v</text></g><g aria-label="x-axis label" text-anchor="end" transform="translate(17.5,27.5)"><text transform="translate(280,170)">x →</text></g><g aria-label="line" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="translate(0.5,0.5)"><path d="M40,170L160,148.571L280,127.143"></path><path d="M40,20L160,41.429L280,62.857"></path></g><g aria-label="text" transform="translate(12.5,0.5)"><text y="0.32em" transform="translate(280,127.14285714285714)">North</text><text y="0.32em" transform="translate(280,62.857142857142854)">South</text></g></svg>',
+    scales: { x: { type: 'linear', domain: [1, 3], range: [40, 280] }, y: { type: 'linear', domain: [1, 8], range: [170, 20] } },
+    indices: [[0, 2, 4], [1, 3, 5]],
+  },
+  // Filled contours of x + y, with a level at each 2.
+  filledContour: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="contour" transform="translate(0.5,0.5)"><path d="M280,29.375L280,48.125L280,66.875L280,85.625L280,104.375L280,123.125L280,141.875L280,160.625L270,170L250,170L230,170L210,170L190,170L170,170L150,170L130,170L110,170L110,160.625L90,141.875L90,141.875L70,123.125L70,123.125L50,104.375L40,104.375L40,85.625L40,66.875L40,48.125L40,29.375L50,20L70,20L90,20L110,20L130,20L150,20L170,20L190,20L210,20L230,20L250,20L270,20Z" fill="rgb(247, 251, 255)"></path><path d="M280,29.375L280,48.125L280,66.875L280,85.625L280,104.375L280,123.125L280,141.875L280,160.625L270,170L250,170L230,170L210,170L190,170L190,160.625L170,141.875L170,141.875L150,123.125L150,123.125L130,104.375L130,104.375L110,85.625L110,85.625L90,66.875L90,66.875L70,48.125L70,48.125L50,29.375L40,29.375L50,20L70,20L90,20L110,20L130,20L150,20L170,20L190,20L210,20L230,20L250,20L270,20Z" fill="rgb(167, 183, 206)"></path><path d="M280,29.375L280,48.125L280,66.875L280,85.625L280,104.375L280,123.125L280,141.875L280,160.625L270,170L270,160.625L250,141.875L250,141.875L230,123.125L230,123.125L210,104.375L210,104.375L190,85.625L190,85.625L170,66.875L170,66.875L150,48.125L150,48.125L130,29.375L130,29.375L130,20L150,20L170,20L190,20L210,20L230,20L250,20L270,20Z" fill="rgb(88, 116, 156)"></path><path d="M280,29.375L280,48.125L280,66.875L280,85.625L270,85.625L270,85.625L250,66.875L250,66.875L230,48.125L230,48.125L210,29.375L210,29.375L210,20L230,20L250,20L270,20Z" fill="rgb(8, 48, 107)"></path></g></svg>',
+    scales: { x: { type: 'linear', domain: [0, 6], range: [40, 280] }, y: { type: 'linear', domain: [0, 4], range: [170, 20] }, color: { type: 'linear', domain: [2, 8], ramp: ['rgb(247, 251, 255)', 'rgb(8, 48, 107)'] } },
+  },
+  // Three square regions shaded by a number and named by a title.
+  regions: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="geo" transform="translate(0.5,0.5)"><path d="M0,149.333L0,49.667L99.667,49.667L99.667,149.333Z" fill="rgb(247, 251, 255)"><title>aa</title></path><path d="M99.667,149.333L99.667,49.667L199.333,49.667L199.333,149.333Z" fill="rgb(128, 150, 181)"><title>bb</title></path><path d="M299,149.333L199.333,149.333L199.333,149.333L199.333,49.667L299,49.667L299,149.333Z" fill="rgb(8, 48, 107)"><title>cc</title></path></g></svg>',
+    scales: { color: { type: 'linear', domain: [1, 7], ramp: ['rgb(247, 251, 255)', 'rgb(8, 48, 107)'] }, projection: { type: 'projection', domain: [], range: [2.2737367544323206e-13, 149.33333333333326, 9.966666666666697, 139.3666666666668] } },
+  },
+  // Dots placed by a projection.
+  mappedDots: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="dot" fill="none" stroke="currentColor" stroke-width="1.5" transform="translate(0.5,0.5)"><circle cx="49.833333333333485" cy="129.4000000000001" r="3"></circle><circle cx="249.16666666666674" cy="69.59999999999991" r="3"></circle></g></svg>',
+    scales: { projection: { type: 'projection', domain: [], range: [2.2737367544323206e-13, 149.33333333333326, 9.966666666666697, 139.3666666666668] } },
+  },
+  // A fit through points off the line, with its confidence band.
+  noisyRegression: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ y</text></g><g aria-label="x-axis label" text-anchor="end" transform="translate(17.5,27.5)"><text transform="translate(280,170)">x →</text></g><g aria-label="linear-regression" fill-opacity="0.1" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="translate(0.5,0.5)"><path stroke="none" d="M40,68.574L44,68.317L48,68.038L52,67.733L56,67.403L60,67.044L64,66.656L68,66.235L72,65.78L76,65.288L80,64.755L84,64.18L88,63.56L92,62.89L96,62.167L100,61.388L104,60.548L108,59.644L112,58.672L116,57.626L120,56.503L124,55.297L128,54.005L132,52.622L136,51.145L140,49.568L144,47.89L148,46.106L152,44.214L156,42.213L160,40.102L164,37.88L168,35.548L172,33.106L176,30.556L180,27.902L184,25.145L188,22.289L192,19.338L196,16.297L200,13.169L204,9.959L208,6.672L212,3.311L216,-0.118L220,-3.612L224,-7.166L228,-10.777L232,-14.44L236,-18.153L240,-21.911L244,-25.712L248,-29.553L252,-33.431L256,-37.344L260,-41.289L264,-45.264L268,-49.267L272,-53.296L276,-57.349L280,-61.426L280,111.426L276,111.683L272,111.962L268,112.267L264,112.597L260,112.956L256,113.344L252,113.765L248,114.22L244,114.712L240,115.245L236,115.82L232,116.44L228,117.11L224,117.833L220,118.612L216,119.452L212,120.356L208,121.328L204,122.374L200,123.497L196,124.703L192,125.995L188,127.378L184,128.855L180,130.432L176,132.11L172,133.894L168,135.786L164,137.787L160,139.898L156,142.12L152,144.452L148,146.894L144,149.444L140,152.098L136,154.855L132,157.711L128,160.662L124,163.703L120,166.831L116,170.041L112,173.328L108,176.689L104,180.118L100,183.612L96,187.166L92,190.777L88,194.44L84,198.153L80,201.911L76,205.712L72,209.553L68,213.431L64,217.344L60,221.289L56,225.264L52,229.267L48,233.296L44,237.349L40,241.426Z"></path><path fill="none" d="M40,155L280,25"></path></g></svg>',
+    scales: { x: { type: 'linear', domain: [1, 5], range: [40, 280] }, y: { type: 'linear', domain: [2, 8], range: [170, 20] } },
   },
 };
