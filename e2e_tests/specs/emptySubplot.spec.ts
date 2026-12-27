@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import { EmptySubplotPage } from '../page-objects/plots/emptySubplot-page';
 import { recordedAnnouncements } from '../utils/announcements';
@@ -22,6 +23,9 @@ import { recordedAnnouncements } from '../utils/announcements';
  * the empty panel is what the user meets first.
  */
 const EMPTY_PANEL_ANNOUNCEMENT = 'Subplot 1 of 2 is empty, nothing to describe.';
+
+/** Where an element is on the page, in pixels. */
+type Box = NonNullable<Awaited<ReturnType<Locator['boundingBox']>>>;
 
 test.describe('Subplot with no layers', () => {
   test('attaches without an uncaught error', async ({ page }) => {
@@ -103,11 +107,18 @@ test.describe('Subplot with no layers', () => {
     await plotPage.moveToNextSubplot();
 
     await expect(page.locator('[data-maidr-orig-stroke]')).toHaveCount(0);
-    const box = await page.locator('div[data-maidr-owned]').boundingBox();
-    const panel = await page.locator('#axes_2').boundingBox();
-    if (box === null || panel === null) {
-      throw new Error(`no ${box === null ? 'box' : 'panel'} to measure`);
-    }
+    // MAIDR draws the box again when it starts watching the panel's size, so
+    // the box found first can be off the page by the time it is measured.
+    const measure = async (selector: string): Promise<Box> => {
+      const measured: { box: Box | null } = { box: null };
+      await expect.poll(async () => {
+        measured.box = await page.locator(selector).boundingBox();
+        return measured.box;
+      }, { message: `${selector} is on the page to measure` }).not.toBeNull();
+      return measured.box!;
+    };
+    const box = await measure('div[data-maidr-owned]');
+    const panel = await measure('#axes_2');
     // Round the panel, standing off it by the box's border and gap.
     expect(box.x).toBeLessThan(panel.x);
     expect(box.y).toBeLessThan(panel.y);

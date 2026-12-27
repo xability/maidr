@@ -21,6 +21,16 @@ const mermaidDist = path.join(repoRoot, 'node_modules/mermaid-13/dist');
 /** What the alias holds: 13, or a later one the weekly check installed. */
 const installed = (JSON.parse(fs.readFileSync(path.join(repoRoot, 'node_modules/mermaid-13/package.json'), 'utf8')) as { version: string }).version;
 
+/**
+ * Where the examples are served from: an origin every request to which is
+ * answered from the repository.
+ *
+ * Not the `file://` URLs the other specs use. Firefox opens a `file://` page
+ * without asking Playwright's route, so the page kept the integrity hash of
+ * the Mermaid it names and Firefox refused the Mermaid 13 served in its place.
+ */
+const ORIGIN = 'http://mermaid13.maidr.test';
+
 const TEXT = '#maidr-text-container';
 const FOCUS_TARGET = '[id^="maidr-figure-"] [tabindex="0"]';
 const HIGHLIGHT = '[id^="maidr-highlight"]';
@@ -85,13 +95,17 @@ async function openExample(page: Page, name: string): Promise<void> {
     contentType: 'text/javascript',
     headers: { 'access-control-allow-origin': '*' },
   }));
-  await page.route(`**/examples/mermaid/${name}.html`, route => route.fulfill({
+  await page.route(`${ORIGIN}/dist/*.js`, route => route.fulfill({
+    body: fs.readFileSync(path.join(repoRoot, 'dist', path.basename(new URL(route.request().url()).pathname))),
+    contentType: 'text/javascript',
+  }));
+  await page.route(`${ORIGIN}/examples/mermaid/${name}.html`, route => route.fulfill({
     body: fs.readFileSync(path.join(repoRoot, `examples/mermaid/${name}.html`), 'utf8')
       .replace(/\s(?:integrity|crossorigin)="[^"]*"/g, '')
       .replace('mermaid.registerExternalDiagrams([zenuml.default ?? zenuml])', 'Promise.resolve()'),
     contentType: 'text/html',
   }));
-  await page.goto(`examples/mermaid/${name}.html`);
+  await page.goto(`${ORIGIN}/examples/mermaid/${name}.html`);
   const target = page.locator(FOCUS_TARGET).first();
   await target.waitFor({ state: 'attached', timeout: 15000 });
   await target.focus();
