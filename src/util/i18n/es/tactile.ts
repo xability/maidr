@@ -37,14 +37,14 @@ export const tactile = {
   'tactile.deviceNoSdk': 'No se encontró el SDK de DotPad en esta página.',
   'tactile.deviceNoneSelected': 'No se seleccionó ningún DotPad.',
   'tactile.deviceConnectFailed': 'No se pudo conectar con el DotPad.',
-  'tactile.deviceNotPermitted': 'Esta página no tiene permiso para conectarse con un DotPad. Debe servirse por HTTPS, y un iframe necesita el atributo allow correspondiente.',
+  'tactile.deviceNotPermitted': 'El navegador no permitió que esta página se conectara con un DotPad. Intente conectarse de nuevo. Si el gráfico está en un iframe, el atributo allow del iframe debe permitir el dispositivo.',
 
   'tactile.monarchDisconnected': 'Monarch desconectado',
   'tactile.monarchNoHid': 'Esta página no puede conectarse con un Monarch. WebHID requiere un navegador Chromium de escritorio y una página, o un iframe, con permiso para usarlo.',
   'tactile.monarchNoneSelected': 'No se seleccionó ningún Monarch.',
   'tactile.monarchConnectFailed': 'No se pudo abrir el Monarch. Compruebe que Braille Terminal esté en ejecución en él y que ningún lector de pantalla lo esté usando como pantalla braille.',
   'tactile.monarchUnrecognised': 'Esa pantalla no está organizada como un Monarch. Elija el Monarch, con Braille Terminal en ejecución.',
-  'tactile.monarchNotPermitted': 'Esta página no tiene permiso para conectarse con un Monarch. Debe servirse por HTTPS, y un iframe necesita el atributo allow correspondiente.',
+  'tactile.monarchNotPermitted': 'El navegador no permitió que esta página se conectara con un Monarch. Intente conectarse de nuevo. Si el gráfico está en un iframe, el atributo allow del iframe debe permitir el dispositivo.',
 
   // Ctrl+D asks before it disconnects a connected display.
   'tactile.disconnectTitle': '¿Desconectar el dispositivo táctil?',

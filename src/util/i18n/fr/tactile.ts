@@ -28,14 +28,14 @@ export const tactile = {
   'tactile.deviceNoSdk': 'Le SDK DotPad est introuvable sur cette page.',
   'tactile.deviceNoneSelected': 'Aucun DotPad n\'a été sélectionné.',
   'tactile.deviceConnectFailed': 'Impossible de se connecter au DotPad.',
-  'tactile.deviceNotPermitted': 'Cette page n\'est pas autorisée à joindre un DotPad. Elle doit être servie en HTTPS, et un iframe a besoin de l\'attribut allow correspondant.',
+  'tactile.deviceNotPermitted': 'Le navigateur n\'a pas autorisé cette page à joindre un DotPad. Réessayez de vous connecter. Si le graphique est dans un iframe, l\'attribut allow de l\'iframe doit autoriser l\'appareil.',
 
   'tactile.monarchDisconnected': 'Monarch déconnecté',
   'tactile.monarchNoHid': 'Cette page ne peut pas joindre un Monarch. WebHID nécessite un navigateur Chromium sur ordinateur et une page, ou un iframe, autorisée à l\'utiliser.',
   'tactile.monarchNoneSelected': 'Aucun Monarch n\'a été sélectionné.',
   'tactile.monarchConnectFailed': 'Impossible d\'ouvrir le Monarch. Vérifiez que Braille Terminal y est lancé et qu\'aucun lecteur d\'écran ne l\'utilise comme afficheur braille.',
   'tactile.monarchUnrecognised': 'Cet afficheur n\'est pas organisé comme un Monarch. Choisissez le Monarch, avec Braille Terminal lancé.',
-  'tactile.monarchNotPermitted': 'Cette page n\'est pas autorisée à joindre un Monarch. Elle doit être servie en HTTPS, et un iframe a besoin de l\'attribut allow correspondant.',
+  'tactile.monarchNotPermitted': 'Le navigateur n\'a pas autorisé cette page à joindre un Monarch. Réessayez de vous connecter. Si le graphique est dans un iframe, l\'attribut allow de l\'iframe doit autoriser l\'appareil.',
 
   // Ctrl+D asks before it disconnects a connected display.
   'tactile.disconnectTitle': 'Déconnecter l\'afficheur tactile ?',

@@ -942,8 +942,11 @@ class DotPadSession implements TactileDisplayDriver {
       this.setState({
         status: denied ? 'unavailable' : 'failed',
         transport: null,
-        // A SecurityError here is the page being refused the device, not the
-        // device refusing the page, and "try again" is the wrong advice for it.
+        // A SecurityError here is the browser refusing the page, not the device
+        // failing. Either the click had expired by the time the picker was
+        // asked for, which a slow first SDK load does and a second try fixes,
+        // or a frame's Permissions Policy denies the API. It is never plain
+        // HTTP: that removes the API, which `supports` has already answered.
         message: denied
           ? t('tactile.deviceNotPermitted')
           : error instanceof Error ? error.message : t('tactile.deviceConnectFailed'),

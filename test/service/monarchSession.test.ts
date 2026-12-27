@@ -537,7 +537,8 @@ describe('monarchSession', () => {
       const state = await session.connect('hid');
 
       expect(state.status).toBe('unavailable');
-      expect(state.message).toContain('not permitted');
+      expect(state.message).toContain('did not let this page reach a Monarch');
+      expect(state.message).not.toContain('HTTPS');
     });
 
     it('should not open a second picker while one is open', async () => {

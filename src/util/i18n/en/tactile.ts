@@ -34,7 +34,7 @@ export const tactile = {
   'tactile.deviceNoSdk': 'The DotPad SDK was not found on this page.',
   'tactile.deviceNoneSelected': 'No DotPad was selected.',
   'tactile.deviceConnectFailed': 'Could not connect to the DotPad.',
-  'tactile.deviceNotPermitted': 'This page is not permitted to reach a DotPad. It needs to be served over HTTPS, and an iframe needs the matching allow attribute.',
+  'tactile.deviceNotPermitted': 'The browser did not let this page reach a DotPad. Try connecting again. If the chart is in an iframe, the iframe\'s allow attribute must permit the device.',
 
   // Monarch connection.
   'tactile.monarchDisconnected': 'Monarch disconnected',
@@ -42,7 +42,7 @@ export const tactile = {
   'tactile.monarchNoneSelected': 'No Monarch was selected.',
   'tactile.monarchConnectFailed': 'Could not open the Monarch. Check that Braille Terminal is running on it and that no screen reader is using it as a braille display.',
   'tactile.monarchUnrecognised': 'That display is not laid out like a Monarch. Choose the Monarch, with Braille Terminal running on it.',
-  'tactile.monarchNotPermitted': 'This page is not permitted to reach a Monarch. It needs to be served over HTTPS, and an iframe needs the matching allow attribute.',
+  'tactile.monarchNotPermitted': 'The browser did not let this page reach a Monarch. Try connecting again. If the chart is in an iframe, the iframe\'s allow attribute must permit the device.',
 
   // Ctrl+D asks before it disconnects a connected display.
   'tactile.disconnectTitle': 'Disconnect the tactile display?',
