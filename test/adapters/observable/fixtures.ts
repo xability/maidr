@@ -45,6 +45,10 @@ export interface FixtureScaleSpec {
   positions?: number[];
   /** Colour of each domain value, for ordinal colour scales. */
   colors?: string[];
+  /** The two end colours of a continuous colour scale interpolated in RGB. */
+  ramp?: string[];
+  /** Whether the axis was drawn with `percent: true`. */
+  percent?: boolean;
 }
 
 /** One captured chart. */
@@ -57,6 +61,12 @@ export interface Fixture {
    * Plot binds there.
    */
   samples?: number;
+  /**
+   * The datum indices Plot bound to each mark path, in document order, for a
+   * chart whose paths do not all carry the same: `-1` stands for a sample the
+   * path skips. Takes the place of {@link samples}.
+   */
+  indices?: number[][];
 }
 
 export const FIXTURES: Record<string, Fixture> = {
@@ -302,7 +312,7 @@ export const FIXTURES: Record<string, Fixture> = {
     // come to four, exactly the number of samples bound to the element.
     html: '<svg class="plot-d6a7b5" fill="currentColor" font-family="system-ui, sans-serif" font-size="10" text-anchor="middle" width="640" height="400" viewBox="0 0 640 400"><g aria-label="y-axis tick label" text-anchor="end" font-variant="tabular-nums" transform="translate(-8.5,0.5)"><text y="0.32em" transform="translate(40,370)">1.0</text><text y="0.32em" transform="translate(40,335)">1.2</text><text y="0.32em" transform="translate(40,300)">1.4</text><text y="0.32em" transform="translate(40,265)">1.6</text><text y="0.32em" transform="translate(40,230)">1.8</text><text y="0.32em" transform="translate(40,195)">2.0</text><text y="0.32em" transform="translate(40,159.99999999999997)">2.2</text><text y="0.32em" transform="translate(40,125.00000000000001)">2.4</text><text y="0.32em" transform="translate(40,89.99999999999999)">2.6</text><text y="0.32em" transform="translate(40,55.000000000000036)">2.8</text><text y="0.32em" transform="translate(40,20)">3.0</text></g><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ y</text></g><g aria-label="x-axis tick label" font-variant="tabular-nums" transform="translate(0.5,9.5)"><text y="0.71em" transform="translate(40,370)">0.0</text><text y="0.71em" transform="translate(136.66666666666666,370)">0.5</text><text y="0.71em" transform="translate(233.33333333333331,370)">1.0</text><text y="0.71em" transform="translate(330,370)">1.5</text><text y="0.71em" transform="translate(426.66666666666663,370)">2.0</text><text y="0.71em" transform="translate(523.3333333333334,370)">2.5</text><text y="0.71em" transform="translate(620,370)">3.0</text></g><g aria-label="x-axis label" text-anchor="end" transform="translate(17.5,27.5)"><text transform="translate(620,370)">t →</text></g><g aria-label="line" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="translate(0.5,0.5)"><path d="M40,370ZM426.667,20L620,20L620,195"></path></g></svg>',
     scales: { x: { type: 'linear', domain: [0, 3], range: [40, 620] }, y: { type: 'linear', domain: [1, 3], range: [370, 20] } },
-    samples: 4,
+    indices: [[0, -1, 2, 3]],
   },
   gappyStepArea: {
     // The same break on the OTHER axis: `Plot.areaY` over 1, 4, 3, 2 whose
@@ -312,7 +322,7 @@ export const FIXTURES: Record<string, Fixture> = {
     // samples.
     html: '<svg class="plot-d6a7b5" fill="currentColor" font-family="system-ui, sans-serif" font-size="10" text-anchor="middle" width="640" height="400" viewBox="0 0 640 400"><g aria-label="y-axis tick label" text-anchor="end" font-variant="tabular-nums" transform="translate(-8.5,0.5)"><text y="0.32em" transform="translate(40,370)">0.0</text><text y="0.32em" transform="translate(40,326.25)">0.5</text><text y="0.32em" transform="translate(40,282.5)">1.0</text><text y="0.32em" transform="translate(40,238.75)">1.5</text><text y="0.32em" transform="translate(40,195)">2.0</text><text y="0.32em" transform="translate(40,151.25)">2.5</text><text y="0.32em" transform="translate(40,107.5)">3.0</text><text y="0.32em" transform="translate(40,63.75)">3.5</text><text y="0.32em" transform="translate(40,20)">4.0</text></g><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ y</text></g><g aria-label="x-axis tick label" font-variant="tabular-nums" transform="translate(0.5,9.5)"><text y="0.71em" transform="translate(40,370)">0.0</text><text y="0.71em" transform="translate(136.66666666666666,370)">0.5</text><text y="0.71em" transform="translate(233.33333333333331,370)">1.0</text><text y="0.71em" transform="translate(330,370)">1.5</text><text y="0.71em" transform="translate(426.66666666666663,370)">2.0</text><text y="0.71em" transform="translate(523.3333333333334,370)">2.5</text><text y="0.71em" transform="translate(620,370)">3.0</text></g><g aria-label="x-axis label" text-anchor="end" transform="translate(17.5,27.5)"><text transform="translate(620,370)">t →</text></g><g aria-label="area"><path d="M40,282.5L40,370ZM426.667,107.5L620,107.5L620,195L620,370L620,370L426.667,370Z"></path></g></svg>',
     scales: { x: { type: 'linear', domain: [0, 3], range: [40, 620] }, y: { type: 'linear', domain: [0, 4], range: [370, 20] } },
-    samples: 4,
+    indices: [[0, -1, 2, 3]],
   },
   gappyLineWithDots: {
     // The gappy step line again, this time beside a `Plot.dot` over the same
@@ -321,7 +331,7 @@ export const FIXTURES: Record<string, Fixture> = {
     // away has to leave alone.
     html: '<svg class="plot-d6a7b5" fill="currentColor" font-family="system-ui, sans-serif" font-size="10" text-anchor="middle" width="640" height="400" viewBox="0 0 640 400"><g aria-label="y-axis tick label" text-anchor="end" font-variant="tabular-nums" transform="translate(-8.5,0.5)"><text y="0.32em" transform="translate(40,370)">1.0</text><text y="0.32em" transform="translate(40,335)">1.2</text><text y="0.32em" transform="translate(40,300)">1.4</text><text y="0.32em" transform="translate(40,265)">1.6</text><text y="0.32em" transform="translate(40,230)">1.8</text><text y="0.32em" transform="translate(40,195)">2.0</text><text y="0.32em" transform="translate(40,159.99999999999997)">2.2</text><text y="0.32em" transform="translate(40,125.00000000000001)">2.4</text><text y="0.32em" transform="translate(40,89.99999999999999)">2.6</text><text y="0.32em" transform="translate(40,55.000000000000036)">2.8</text><text y="0.32em" transform="translate(40,20)">3.0</text></g><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ y</text></g><g aria-label="x-axis tick label" font-variant="tabular-nums" transform="translate(0.5,9.5)"><text y="0.71em" transform="translate(40,370)">0.0</text><text y="0.71em" transform="translate(136.66666666666666,370)">0.5</text><text y="0.71em" transform="translate(233.33333333333331,370)">1.0</text><text y="0.71em" transform="translate(330,370)">1.5</text><text y="0.71em" transform="translate(426.66666666666663,370)">2.0</text><text y="0.71em" transform="translate(523.3333333333334,370)">2.5</text><text y="0.71em" transform="translate(620,370)">3.0</text></g><g aria-label="x-axis label" text-anchor="end" transform="translate(17.5,27.5)"><text transform="translate(620,370)">t →</text></g><g aria-label="line" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="translate(0.5,0.5)"><path d="M40,370ZM426.667,20L620,20L620,195"></path></g><g aria-label="dot" fill="none" stroke="currentColor" stroke-width="1.5" transform="translate(0.5,0.5)"><circle cx="40" cy="370" r="3"></circle><circle cx="426.66666666666663" cy="20" r="3"></circle><circle cx="620" cy="195" r="3"></circle></g></svg>',
     scales: { x: { type: 'linear', domain: [0, 3], range: [40, 620] }, y: { type: 'linear', domain: [1, 3], range: [370, 20] } },
-    samples: 4,
+    indices: [[0, -1, 2, 3]],
   },
   confidenceBand: {
     // `Plot.areaY(rows, {y1: 'lo', y2: 'hi'})` over 10, 13, 11, 15 with a
@@ -825,5 +835,88 @@ export const FIXTURES: Record<string, Fixture> = {
     html: '<svg class="plot-d6a7b5" fill="currentColor" font-family="system-ui, sans-serif" font-size="10" text-anchor="middle" width="640" height="400" viewBox="0 0 640 400"><g aria-label="y-axis tick label" text-anchor="end" font-variant="tabular-nums" transform="translate(-8.5,0.5)"><text y="0.32em" transform="translate(40,370)">−2.0</text><text y="0.32em" transform="translate(40,340.8333333333333)">−1.5</text><text y="0.32em" transform="translate(40,311.6666666666667)">−1.0</text><text y="0.32em" transform="translate(40,282.5)">−0.5</text><text y="0.32em" transform="translate(40,253.33333333333334)">0.0</text><text y="0.32em" transform="translate(40,224.16666666666666)">0.5</text><text y="0.32em" transform="translate(40,195)">1.0</text><text y="0.32em" transform="translate(40,165.83333333333331)">1.5</text><text y="0.32em" transform="translate(40,136.66666666666669)">2.0</text><text y="0.32em" transform="translate(40,107.5)">2.5</text><text y="0.32em" transform="translate(40,78.33333333333331)">3.0</text><text y="0.32em" transform="translate(40,49.16666666666668)">3.5</text><text y="0.32em" transform="translate(40,20)">4.0</text></g><g aria-label="x-axis tick label" font-variant="tabular-nums" transform="translate(0.5,9.5)"><text y="0.71em" transform="translate(40,370)">0.0</text><text y="0.71em" transform="translate(98,370)">0.2</text><text y="0.71em" transform="translate(156,370)">0.4</text><text y="0.71em" transform="translate(214,370)">0.6</text><text y="0.71em" transform="translate(272,370)">0.8</text><text y="0.71em" transform="translate(330,370)">1.0</text><text y="0.71em" transform="translate(388,370)">1.2</text><text y="0.71em" transform="translate(446,370)">1.4</text><text y="0.71em" transform="translate(504,370)">1.6</text><text y="0.71em" transform="translate(562,370)">1.8</text><text y="0.71em" transform="translate(620,370)">2.0</text></g><g aria-label="x-axis label" text-anchor="end" transform="translate(17.5,27.5)"><text transform="translate(620,370)">step →</text></g><g aria-label="area" class="band-90" fill-opacity="0.2"><path d="M40,136.667L330,78.333L620,20L620,253.333L330,311.667L40,370Z"></path></g><g aria-label="area" class="band-50" fill-opacity="0.4"><path d="M40,195L330,136.667L620,78.333L620,195L330,253.333L40,311.667Z"></path></g><g aria-label="line" class="median" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="translate(0.5,0.5)"><path d="M40,253.333L330,195L620,136.667"></path></g></svg>',
     scales: { x: { type: 'linear', domain: [0, 2], range: [40, 620] }, y: { type: 'linear', domain: [-2, 4], range: [370, 20] } },
     samples: 3,
+  },
+  // The charts below were captured from Plot 0.6.19, at 300 by 200 pixels and
+  // without their tick labels.
+  // Six months, drawn on a utc scale: a path coordinate is worth 27 seconds here.
+  monthlyLine: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ v</text></g><g aria-label="line" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="translate(0.5,0.5)"><path d="M40,170L88.947,45L134.737,95L183.684,145L231.053,20L280,70"></path></g></svg>',
+    scales: { x: { type: 'utc', domain: ['2024-01-01T00:00:00.000Z', '2024-06-01T00:00:00.000Z'], range: [40, 280] }, y: { type: 'linear', domain: [10, 16], range: [170, 20] } },
+    indices: [[0, 1, 2, 3, 4, 5]],
+  },
+  // The same months with no reading for March.
+  monthlyLineGap: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ v</text></g><g aria-label="line" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="translate(0.5,0.5)"><path d="M40,170L88.947,45M183.684,145L231.053,20L280,70"></path></g></svg>',
+    scales: { x: { type: 'utc', domain: ['2024-01-01T00:00:00.000Z', '2024-06-01T00:00:00.000Z'], range: [40, 280] }, y: { type: 'linear', domain: [10, 16], range: [170, 20] } },
+    indices: [[0, 1, -1, 3, 4, 5]],
+  },
+  // A gap nothing says the place of: samples at 0, 1, 7, (missing) and 30.
+  unevenLineGap: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ v</text></g><g aria-label="x-axis label" text-anchor="end" transform="translate(17.5,27.5)"><text transform="translate(280,170)">t →</text></g><g aria-label="line" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="translate(0.5,0.5)"><path d="M40,170L48,120L96,20M280,70Z"></path></g></svg>',
+    scales: { x: { type: 'linear', domain: [0, 30], range: [40, 280] }, y: { type: 'linear', domain: [1, 4], range: [170, 20] } },
+    indices: [[0, 1, 2, -1, 4]],
+  },
+  // Two lines over uneven samples, one missing its reading at 7.
+  sharedLineGap: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ v</text></g><g aria-label="x-axis label" text-anchor="end" transform="translate(17.5,27.5)"><text transform="translate(280,170)">t →</text></g><g aria-label="line" fill="none" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="translate(0.5,0.5)"><path stroke="#4269d0" d="M40,170L48,148.571M280,127.143Z"></path><path stroke="#efb118" d="M40,84.286L48,62.857L96,20L280,41.429"></path></g></svg>',
+    scales: { x: { type: 'linear', domain: [0, 30], range: [40, 280] }, y: { type: 'linear', domain: [1, 8], range: [170, 20] }, color: { type: 'ordinal', domain: ['a', 'b'], colors: ['#4269d0', '#efb118'] } },
+    indices: [[0, 2, -1, 6], [1, 3, 5, 7]],
+  },
+  // A line over categories with none for Wed.
+  categoryLineGap: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ v</text></g><g aria-label="x-axis label" transform="translate(0.5,27.5)"><text transform="translate(160,170)">d</text></g><g aria-label="line" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="translate(0.5,0.5)"><path d="M70,170L130,20M250,120Z"></path></g></svg>',
+    scales: { x: { type: 'point', domain: ['Mon', 'Tue', 'Wed', 'Thu'], range: [40, 280], bandwidth: 0, step: 60, positions: [70, 130, 190, 250] }, y: { type: 'linear', domain: [1, 4], range: [170, 20] } },
+    indices: [[0, 1, -1, 3]],
+  },
+  // One line whose stroke follows its value, drawn as a path per sample.
+  varyingColourLine: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="line" fill="none" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="translate(0.5,0.5)"><path stroke="rgb(255, 255, 255)" d="M40,170L120,95"></path><path stroke="rgb(132, 152, 181)" d="M120,95L200,132.5"></path><path stroke="rgb(193, 203, 218)" d="M200,132.5L280,20"></path><path stroke="rgb(8, 48, 107)" d="M280,20Z"></path></g></svg>',
+    scales: { x: { type: 'linear', domain: [0, 3], range: [40, 280] }, y: { type: 'linear', domain: [1, 5], range: [170, 20] }, color: { type: 'linear', domain: [1, 5], ramp: ['rgb(255, 255, 255)', 'rgb(8, 48, 107)'] } },
+    indices: [[0, 1], [1, 2], [2, 3], [3]],
+  },
+  // binX over the thresholds 0, 5, 10, 30, 60.
+  unevenBins: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ Frequency</text></g><g aria-label="x-axis label" text-anchor="end" transform="translate(17.5,27.5)"><text transform="translate(280,170)">v →</text></g><g aria-label="rect"><rect x="41" y="80" width="19" height="90"></rect><rect x="81" y="49.99999999999999" width="79" height="120"></rect><rect x="161" y="20" width="119" height="150"></rect></g></svg>',
+    scales: { x: { type: 'linear', domain: [0, 60], range: [40, 280] }, y: { type: 'linear', domain: [0, 5], range: [170, 20] } },
+  },
+  // Bins of ten with none from 20 to 30.
+  emptyBin: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ Frequency</text></g><g aria-label="x-axis label" text-anchor="end" transform="translate(17.5,27.5)"><text transform="translate(280,170)">v →</text></g><g aria-label="rect"><rect x="41" y="57.5" width="47" height="112.5"></rect><rect x="89" y="20" width="47" height="150"></rect><rect x="185" y="95" width="47" height="75"></rect><rect x="233" y="57.5" width="47" height="112.5"></rect></g></svg>',
+    scales: { x: { type: 'linear', domain: [0, 50], range: [40, 280] }, y: { type: 'linear', domain: [0, 4], range: [170, 20] } },
+  },
+  // `rectY` with `interval: 'month'`.
+  monthlyRects: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ v</text></g><g aria-label="rect"><rect x="41" y="95" width="60.487603305785115" height="75"></rect><rect x="102.48760330578511" y="70" width="56.52066115702482" height="100"></rect><rect x="160.00826446280993" y="45" width="60.48760330578514" height="125"></rect><rect x="221.49586776859508" y="20" width="58.504132231404924" height="150"></rect></g></svg>',
+    scales: { x: { type: 'utc', domain: ['2024-01-01T00:00:00.000Z', '2024-05-01T00:00:00.000Z'], range: [40, 280] }, y: { type: 'linear', domain: [0, 6], range: [170, 20] } },
+  },
+  // Two histograms drawn over one another with `y2`, not stacked.
+  overlaidHistograms: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ Frequency</text></g><g aria-label="x-axis label" text-anchor="end" transform="translate(17.5,27.5)"><text transform="translate(280,170)">v →</text></g><g aria-label="rect" fill-opacity="0.5"><rect x="41" y="20" width="79" height="150" fill="#4269d0"></rect><rect x="121" y="132.5" width="79" height="37.5" fill="#4269d0"></rect><rect x="201" y="132.5" width="79" height="37.5" fill="#4269d0"></rect><rect x="41" y="57.5" width="79" height="112.5" fill="#efb118"></rect><rect x="121" y="132.5" width="79" height="37.5" fill="#efb118"></rect><rect x="201" y="95" width="79" height="75" fill="#efb118"></rect></g></svg>',
+    scales: { x: { type: 'linear', domain: [0, 60], range: [40, 280] }, y: { type: 'linear', domain: [0, 4], range: [170, 20] }, color: { type: 'ordinal', domain: ['a', 'b'], colors: ['#4269d0', '#efb118'] } },
+  },
+  // Bars with an `href` channel, each in an `<a>`, drawn out of axis order.
+  linkedBars: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ v</text></g><g aria-label="x-axis label" transform="translate(0.5,27.5)"><text transform="translate(160,170)">k</text></g><g aria-label="bar"><a fill="inherit" xlink:href="#c"><rect x="202" width="69" y="20" height="150"></rect></a><a fill="inherit" xlink:href="#a"><rect x="48" width="69" y="120.00000000000001" height="49.999999999999986"></rect></a><a fill="inherit" xlink:href="#b"><rect x="125" width="69" y="70" height="100"></rect></a></g></svg>',
+    scales: { x: { type: 'band', domain: ['a', 'b', 'c'], range: [40, 280], bandwidth: 69, step: 77, positions: [48, 125, 202] }, y: { type: 'linear', domain: [0, 3], range: [170, 20] } },
+  },
+  // A normalized stack on a `percent: true` axis.
+  percentStack: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ v (%)</text></g><g aria-label="x-axis label" transform="translate(0.5,27.5)"><text transform="translate(160,170)">q</text></g><g aria-label="bar"><rect x="52" width="103" y="132.5" height="37.5" fill="#4269d0"></rect><rect x="52" width="103" y="20" height="112.5" fill="#efb118"></rect><rect x="166" width="103" y="95" height="75" fill="#4269d0"></rect><rect x="166" width="103" y="20" height="75" fill="#efb118"></rect></g></svg>',
+    scales: { x: { type: 'band', domain: ['Q1', 'Q2'], range: [40, 280], bandwidth: 103, step: 114, positions: [52, 166] }, y: { type: 'linear', domain: [0, 100], range: [170, 20], percent: true }, color: { type: 'ordinal', domain: ['A', 'B'], colors: ['#4269d0', '#efb118'] } },
+  },
+  // A population pyramid whose sides happen to add up to one.
+  pyramid: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" transform="translate(-36.5,0.5)"><text y="0.71em" transform="translate(40,95) rotate(-90)">a</text></g><g aria-label="x-axis label" text-anchor="end" transform="translate(17.5,27.5)"><text transform="translate(280,170)">v →</text></g><g aria-label="bar"><rect x="72" width="80" y="28" height="64" fill="#efb118"></rect><rect x="152" width="96.00000000000003" y="28" height="64" fill="#4269d0"></rect><rect x="40" width="112" y="99" height="64" fill="#efb118"></rect><rect x="152" width="128" y="99" height="64" fill="#4269d0"></rect></g></svg>',
+    scales: { x: { type: 'linear', domain: [-7, 8], range: [40, 280] }, y: { type: 'band', domain: ['0-9', '10-19'], range: [20, 170], bandwidth: 64, step: 71, positions: [28, 99] }, color: { type: 'ordinal', domain: ['F', 'M'], colors: ['#4269d0', '#efb118'] } },
+  },
+  // A Cleveland dot plot of two groups per category.
+  groupedDots: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200"><g aria-label="y-axis label" transform="translate(-36.5,0.5)"><text y="0.71em" transform="translate(40,95) rotate(-90)">q</text></g><g aria-label="x-axis label" text-anchor="end" transform="translate(17.5,27.5)"><text transform="translate(280,170)">v →</text></g><g aria-label="dot" transform="translate(0.5,0.5)"><circle cx="40" cy="58" r="3" fill="#4269d0"></circle><circle cx="200" cy="58" r="3" fill="#efb118"></circle><circle cx="120" cy="133" r="3" fill="#4269d0"></circle><circle cx="280" cy="133" r="3" fill="#efb118"></circle></g></svg>',
+    scales: { x: { type: 'linear', domain: [1, 4], range: [40, 280] }, y: { type: 'point', domain: ['Q1', 'Q2'], range: [20, 170], bandwidth: 0, step: 75, positions: [58, 133] }, color: { type: 'ordinal', domain: ['A', 'B'], colors: ['#4269d0', '#efb118'] } },
+  },
+  // Dates on a band axis.
+  dayBars: {
+    html: '<svg class="plot-d6a7b5" width="300" height="200" viewBox="0 0 300 200" aria-label="Orders by day"><g aria-label="y-axis label" text-anchor="start" transform="translate(-36.5,-16.5)"><text y="0.71em" transform="translate(40,20)">↑ v</text></g><g aria-label="x-axis label" transform="translate(0.5,27.5)"><text transform="translate(160,170)">d</text></g><g aria-label="bar"><rect x="52" width="103" y="95" height="75"></rect><rect x="166" width="103" y="20" height="150"></rect></g><text x="300" y="20" dy="-1em" text-anchor="end" font-family="initial">⚠️<title>1 warning. Please check the console.</title></text></svg>',
+    scales: { x: { type: 'band', domain: ['2024-01-01T00:00:00.000Z', '2024-02-01T00:00:00.000Z'], range: [40, 280], bandwidth: 103, step: 114, positions: [52, 166] }, y: { type: 'linear', domain: [0, 2], range: [170, 20] } },
   },
 };

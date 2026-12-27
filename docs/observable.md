@@ -240,11 +240,11 @@ A chart it binds is padded by 6px inside its own size (`padding: 6px; box-sizing
 | `barY` / `barX` | Bar | Orientation comes from which axis is categorical |
 | `barY` / `barX` with `fill` | Stacked bar | One series per fill colour, with a legend |
 | the same under `stackY({offset: 'normalize'})` | 100% stacked bar | Announced as percentages |
-| `rectY` / `rectX` with `binX` / `binY` | Histogram | Bin edges are reconstructed exactly |
+| `rectY` / `rectX` with `binX` / `binY` | Histogram | Bin edges are reconstructed; see [Precision](#precision). Histograms drawn over one another with `y2` are a layer each, named after their group |
 | `rectY` / `rectX` with `binX` and a `fill` | Stacked bar | A stacked histogram, read over its bins |
 | `rectY` / `rectX` on a categorical axis | Bar | |
 | `dot` on two continuous axes | Scatter | A categorical `fill` or `stroke` gives each point its group, and an `r` channel its measurement; see below |
-| `line` | Line | One series per drawn path |
+| `line` | Line | One series per line. A line whose colour varies along the way is one series, and a gap is announced as a missing value; see below |
 | `line` under `curveStep` / `curveStepAfter` / `curveStepBefore` | Step | Which side the value is held on is announced; see below |
 | `linearRegressionY` / `linearRegressionX` | Smooth | The fitted line; see below |
 | `spike`, and `vector` with a `length` | Scatter carrying `z` | The magnitude is said and heard; a vector that points somewhere is refused — see below |
@@ -261,7 +261,7 @@ These may change without a deprecation period; see [Trace type stability](SCHEMA
 
 | Plot mark | MAIDR trace | Notes |
 |-----------|-------------|-------|
-| `dot` on a categorical axis | Dot plot [experimental] | Navigated as a bar chart |
+| `dot` on a categorical axis | Dot plot [experimental] | Navigated as a bar chart. Dots coloured by a category are a layer per group, each named |
 | `tickX` / `tickY` on a categorical axis | Strip plot [experimental] | Read as a dot plot: one point per observation, so a category with several ticks keeps all of them |
 | `area` / `areaY` | Area [experimental] | |
 | `areaY` under `stackY({offset: 'normalize'})` | 100% stacked area [experimental] | Announced as percentages |
@@ -289,6 +289,16 @@ Plot.dot(penguins, {x: 'culmen_length_mm', y: 'culmen_depth_mm', stroke: 'specie
 An `r` channel is a measurement, and each point carries it as its z: the circle's radius run back through the `r` scale that sized it, the way a position is run back through its axis' scale. Pass `axes.z` to name it (`bindObservablePlot(chart, { axes: { z: 'Body mass (g)' } })`): the `r` scale has no axis for Plot to draw a label on, and its `label` is read only where the scale carries one. So the chart above reads the species as each point's group and the body mass as its z.
 
 Nothing is read from styling. A colour or radius set on the whole mark (`stroke: 'steelblue'`, `r: 5`) is written on the mark's group and has no scale, so it adds neither a group nor a z. A colour along a continuous scale is not read either, for the reason `cell` is not: a shade does not invert to the value it was drawn for. A colour scale that draws two categories alike, as the default scheme does from the eleventh category on, names no groups, because a dot's colour then has two answers. A symbol other than a circle is a path with no radius on it, and is read without a z. Dots of a single category are the whole cloud, and are read as a plain scatter.
+
+### Gaps in a line
+
+Plot ends a line or an area at a missing value and starts a new piece after it. The path still says which samples it skipped, because Plot binds the datum indices to it with a `-1` for each one missing, so every piece is read against its own samples and no corner is taken for a value. The missing sample is announced as missing, at its own place, where the chart says what that place is:
+
+- a category of the axis' domain that no sample stands on;
+- an x another line of the mark has a sample at;
+- the even step the line's other samples keep, such as every day or every month.
+
+A gap none of those locates, such as one between two unevenly spaced samples, is read as the samples on either side of it and nothing between them, since a place for it would be a guess.
 
 ### Regression lines
 
@@ -601,9 +611,9 @@ No node carries a magnitude. A tree layout sizes nothing by value and every dot 
 - **Marks whose value is a colour: `cell`, `contour` and `density`.** One exclusion rather than three — Plot puts the magnitude in a fill, and its colour scales are continuous (#1084). A `cell` keeps its magnitude in an 8-bit fill, so several distinct values render as the same colour and no inversion can tell them apart. `Plot.contour` draws one filled band per level and carries the level *only* in the fill; the scale it samples is linear rather than thresholded, so twenty bands come back as twenty samples of a scheme and not as twenty levels. Reading the levels off each band's index and the scale's domain instead would assume Plot spaced its thresholds evenly — an assumption about Plot's internals rather than something the drawing states, and a chart with author-set thresholds would be announced with levels it does not have. `Plot.density` is worse off again: its isolines are drawn `fill="none" stroke="currentColor"`, every one the same colour, so the level is not encoded at all. Announcing an approximation to a reader who cannot check it against the picture is worse than announcing nothing, so all three are skipped.
 - **A `tick` with no cross-channel.** `Plot.tickX(data, {x: 'v'})` draws every tick across the whole frame, which is a one-dimensional distribution with no category to announce — and a dot plot's point has a second field the chart has nothing to put in. A tick given a categorical `y` (or `x`) is read; one without is not.
 - **Lines whose path does not pass through the data.** `curveBasis` and `curveBundle` draw through control points that are not data points. The adapter detects the mismatch — Plot binds the datum indices to the path, so the expected vertex count is known — and skips the mark rather than announcing the smoothing. `curveLinear` (the default), `curveCatmullRom`, `curveMonotoneX`, `curveNatural` and `curveCardinal` are read normally, and the step curves are read as **step charts** (below).
+- **A rect binned on both axes.** `Plot.rect` under `Plot.bin` is a heatmap whose count is a colour, so it is skipped for the reason `cell` is. It is not read as a bar chart of its rects' heights, which are all one bin high.
 - **A stack whose rows were not aggregated.** Two rows sharing a category and a series draw two segments that the stack transform left separate; there is one cell in a stacked layer for them and two marks on screen. The layer is read as a plain bar chart instead, which announces both.
 - **An area whose floor follows the data.** Given `y1` and `y2` off the data an area is an interval — a confidence band, a min/max range, `Plot.bollingerY`'s band — and the distance from its lower bound to its upper one is the interval's width, not a value. Read as a magnitude, a band drawn at 8/12, 11/15, 9/13 and 13/17 announced a flat 4, which its own y axis contradicts. What separates that from an ordinary area is whether the floor moves: a level floor is one the chart chose — the baseline, which Plot draws at the value zero whatever the y domain says, or a constant `y1` — and the height above it is a magnitude, which is why an area raised onto a fixed base is still read. A stack's floors move too, and there they really are data, which the stack test settles first. MAIDR has a shape for a value with an interval around it, `SmoothPoint`'s `yMin`/`yMax`, but a band on its own has no centre to carry one, so the mark is handed back rather than given a value it does not state. Bands drawn around a median line as a fan chart are read when named in `percentileBands`; see [Fan charts](#fan-charts-experimental). A `bollingerY` chart's moving average is an ordinary line beside the band and is still read.
-- **A line or area with a gap in it.** Plot ends the series at a missing value and starts a new subpath after it, so one `d` holds several. The vertices are then a subpath's opening move, the corners, and whichever samples fall in between — and pairing them off with the samples announces a corner as data and drops the gap. The count that catches the smoothed curves above cannot catch this one, because a break moves the vertex count and leaves it matching by coincidence: measured on 0.6.17, a `step-after` or `step-before` line whose `y` goes null lands back on its own sample count, and so does a `step-after` area whose `x` does. What the drawing says instead is in the `M` commands, and a mark drawn in more than one piece is turned away. Nothing drawn without a gap is affected — every whole line and area Plot draws is a single subpath — and a gap in one mark does not stop the others on the chart being read.
 
 A chart whose marks are all unread is left alone; other charts on the page are unaffected.
 
@@ -613,7 +623,9 @@ A bar, a dot, and a rect are positioned by attributes the adapter reads directly
 
 A **line or area** is different. Its vertices come back out of the path's `d` attribute, where the serializer has already rounded each coordinate, so the value is only good to the quantum that rounding left. The adapter rounds to that precision and no finer — on an ordinary chart the quantum is worth far less than the last decimal of the data and the value comes back exact, but a line spanning tens of thousands of units will be announced to the nearest hundredth or so. Reporting the inverted figure in full would present a rounded pixel as an exact measurement.
 
-**Bin edges** are reconstructed rather than measured. Plot insets a binned rect so neighbouring bars are visually separated, which puts every measured edge a pixel inside the true one, and the spacing between bars gives the bin width back exactly. A chart whose bins are not evenly spaced — author-set thresholds — cannot be reconstructed that way and keeps its measured edges, which are inset by that pixel.
+**Bin edges** are reconstructed rather than measured. Plot insets a binned rect so neighbouring bars are visually separated, which puts a measured edge up to a pixel inside the true one. The inset is a whole pixel or half of one and the same for every bar, so the adapter undoes the one that leaves the edges on the roundest numbers. That holds for bins of uneven width and for bins with an empty one between them, not only for a run of equal ones.
+
+**Dates** on a line or an area are read to the calendar unit the drawing supports. A thousandth of a pixel on an axis of a few months is most of a minute, so a sample within that distance of a midnight, or of a round hour or minute, is announced as it. Read as measured, February 1 came back as a few seconds before it and was announced as January 31. A date that names a category, on a band axis, is announced as the date alone when it falls on midnight UTC.
 
 Three more things worth knowing:
 
