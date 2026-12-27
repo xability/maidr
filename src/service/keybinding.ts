@@ -1104,7 +1104,7 @@ export class Mousebindingservice implements Observer<Settings>, Disposable {
   private clickListener!: (event: MouseEvent) => void;
   private pointerLeaveListener!: () => void;
   private readonly pointerGuidanceCommand: PointerGuidanceCommand;
-  /** Where the pointer was at its last event over the chart, in the window. */
+  /** Where in the window the pointer was last seen since it came over the chart. */
   private pointerPosition: { x: number; y: number } | null = null;
 
   private readonly commandContext: CommandContext;
@@ -1161,6 +1161,9 @@ export class Mousebindingservice implements Observer<Settings>, Disposable {
 
     if (!this.pointerLeaveListener) {
       this.pointerLeaveListener = () => {
+        // Where it goes from here is not seen, so there is nothing to compare
+        // with when the chart is under it again.
+        this.pointerPosition = null;
         this.pointerGuidanceCommand.reset();
       };
     }
@@ -1219,6 +1222,7 @@ export class Mousebindingservice implements Observer<Settings>, Disposable {
     if (this.pointerLeaveListener) {
       this.plot.removeEventListener('pointerleave', this.pointerLeaveListener);
     }
+    this.pointerPosition = null;
     this.pointerGuidanceCommand.reset();
   }
 

@@ -49,6 +49,13 @@ describe('hover navigation with a pointer at rest', () => {
     expect(moveToPoint).toHaveBeenCalledTimes(1);
   });
 
+  it('stays put when the chart scrolls under a pointer that left it and rests elsewhere', () => {
+    pointerMove(100, 100, 5);
+    plot.dispatchEvent(new Event('pointerleave'));
+    pointerMove(300, 300);
+    expect(moveToPoint).toHaveBeenCalledTimes(1);
+  });
+
   it('follows the first move that reports its movement', () => {
     pointerMove(100, 100, 5);
     expect(moveToPoint).toHaveBeenCalledWith(100, 100);
