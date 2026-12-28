@@ -301,6 +301,7 @@ export const model = {
   'model.quadrantLowerLeft': '左下',
   'model.quadrantLowerRight': '右下',
   'model.asideName': '名前',
+  'model.asideDirection': '向き',
   'model.scatterAll': 'すべてのグループ',
   'model.scatterAllGroups': '{label}のすべてのグループ',
   'model.scatterCategory': '{label}：{category}',

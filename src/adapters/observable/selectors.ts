@@ -23,11 +23,18 @@ import { cssEscape } from '@adapters/shared/selectorUtil';
 export const MARK_ATTRIBUTE = 'data-maidr-observable';
 
 /**
+ * Attribute for the marks a graph's nodes are drawn with, which may at the
+ * same time be a layer of their own.
+ */
+export const NODE_ATTRIBUTE = 'data-maidr-observable-node';
+
+/**
  * Stamps a layer's elements and returns the selector that matches them.
  *
  * @param elements    - The layer's drawn elements, in data order.
  * @param containerId - Id of the plot's `<svg>`, which scopes the selector.
  * @param token       - Value identifying this layer within the plot.
+ * @param attribute   - The attribute to stamp.
  * @returns A selector matching exactly those elements.
  *
  * @example
@@ -38,13 +45,14 @@ export function stampLayer(
   elements: readonly Element[],
   containerId: string,
   token: string,
+  attribute = MARK_ATTRIBUTE,
 ): string {
   for (const element of elements)
-    element.setAttribute(MARK_ATTRIBUTE, token);
+    element.setAttribute(attribute, token);
   // Escaped: the id is usually one this adapter generated, but
   // `ensureContainerId` keeps an id the page already put there, and a `.` or a
   // `:` in that one would end the selector early and match nothing.
-  return `#${cssEscape(containerId)} [${MARK_ATTRIBUTE}="${token}"]`;
+  return `#${cssEscape(containerId)} [${attribute}="${token}"]`;
 }
 
 /**

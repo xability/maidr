@@ -298,6 +298,7 @@ export const model = {
   'model.quadrantLowerLeft': '左下',
   'model.quadrantLowerRight': '右下',
   'model.asideName': '名称',
+  'model.asideDirection': '方向',
   'model.scatterAll': '所有组',
   'model.scatterAllGroups': '{label} 的所有组',
   'model.scatterCategory': '{label}：{category}',

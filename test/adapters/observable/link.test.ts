@@ -14,7 +14,7 @@
  * would mean inferring a composite the way #1088 showed to be unsafe.
  */
 
-import type { GanttData } from '@type/grammar';
+import type { GanttData, LinePoint } from '@type/grammar';
 import { observablePlotToMaidr } from '@adapters/observable/converters';
 import { describe, expect, it } from '@jest/globals';
 import { TraceType } from '@type/grammar';
@@ -75,42 +75,31 @@ describe('a link mark whose ends share a coordinate', () => {
   });
 });
 
-describe('a link mark whose ends share nothing', () => {
-  it('turns away an edge in a node-link diagram', () => {
-    // Both coordinates differ at both ends, so there is no lane to announce
-    // and no interval either — only a connection between two places.
-    expect(layersOf('edgeLinks')).toHaveLength(0);
+describe('a link mark that runs between places', () => {
+  it('reads an edge of a node-link diagram as a line from one end to the other', () => {
+    // Both coordinates differ at both ends and no end is shared, so there is
+    // no lane and no graph: each link is a change from one point to another.
+    const [layer] = layersOf('edgeLinks');
+
+    expect(layer.type).toBe(TraceType.LINE);
+    expect((layer.data as LinePoint[][]).every(line => line.length === 2)).toBe(true);
   });
 
-  it('turns away links that cross between lanes', () => {
-    // The same shape on a categorical axis, where a lane could be named. Each
-    // path still fails on its own account: a link from A to C is at neither.
-    expect(layersOf('laneCrossingLinks')).toHaveLength(0);
+  it.each(['laneCrossingLinks', 'mixedLaneLinks'] as const)('reads %s as links between places', (key) => {
+    // A link from lane A to lane C is an interval in neither, and a mark that
+    // holds one is not a gantt with a quarter of its bars missing.
+    const [layer] = layersOf(key);
+
+    expect(layer.type).toBe(TraceType.NETWORK);
+    expect(JSON.stringify(layer.data)).toMatch(/"source":"\([^"]+, [^"]+\)"/);
   });
 
-  it('turns away a mark holding spans and a lane-crossing link together', () => {
-    // Asked per path this would read three spans and drop the fourth, so the
-    // announcement would be a gantt missing a quarter of its chart without
-    // saying so. Asked of the mark, the whole thing is handed back.
-    expect(layersOf('mixedLaneLinks')).toHaveLength(0);
-  });
-
-  it('turns away a path carrying more than two ends', () => {
-    // Hand-edited: Plot joins a link's two endpoints with one command whatever
-    // the curve, so this cannot be asked for. Read anyway, the middle vertex
-    // would have to be guessed past to find the ends.
+  it('takes the ends of a link that bends as its two places', () => {
+    // As a link along a great circle of a map does.
     const { element, svg } = mountFixture('rangeLinks');
     svg.querySelector('g[aria-label="link"] path')
-      ?.setAttribute('d', 'M88.333,32L200,32L378.333,32');
+      ?.setAttribute('d', 'M88.333,32L200,50L378.333,32');
 
-    // That path is dropped, and the whole-mark rule then declines the rest.
-    expect(observablePlotToMaidr(element)?.subplots[0][0].layers ?? []).toHaveLength(0);
-  });
-
-  it('still turns away the linear-scaled diagonals', () => {
-    // `mixedLinks` and `edgeLinks` have no categorical axis at all, so they are
-    // refused before the span test is reached — which is why they cannot stand
-    // in for the two cases above.
-    expect(layersOf('mixedLinks')).toHaveLength(0);
+    expect(observablePlotToMaidr(element)?.subplots[0][0].layers[0].type).toBe(TraceType.NETWORK);
   });
 });

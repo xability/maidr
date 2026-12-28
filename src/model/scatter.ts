@@ -273,11 +273,18 @@ interface FlatPoint {
   yLabel?: string;
   /** See {@link ScatterPoint.label}; undefined on an unnamed point. */
   label?: string;
+  /** See {@link ScatterPoint.direction}; undefined on a mark that points nowhere. */
+  direction?: number;
   svg: SVGElement | null;
   /** Index of this point's x among the sorted unique x values (`xPoints`). */
   xIndex: number;
   /** Index of this point's y within `xPoints[xIndex].y` (ascending). */
   yIndexInColumn: number;
+}
+
+/** A direction as it is announced, or nothing for a mark without one. */
+function directionText(direction: number | undefined): string {
+  return direction === undefined ? '' : `${Number(direction.toFixed(1))}°`;
 }
 
 /** What a scatter's object list holds; see {@link ScatterTrace.listing}. */
@@ -701,6 +708,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
         xLabel: nameOf(p.xLabel),
         yLabel: nameOf(p.yLabel),
         label: nameOf(p.label),
+        ...(Number.isFinite(p.direction) ? { direction: p.direction } : {}),
         svg: hasSvg ? allSvgClones[i] : null,
         xIndex,
         yIndexInColumn: slotOfYInColumn[xIndex]?.get(p.y) ?? 0,
@@ -1294,6 +1302,21 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
   }
 
   /**
+   * Which way the marks under the cursor point, when they point anywhere.
+   *
+   * @returns One aside, or none for a chart without directions and for a stack
+   *   too long to read out
+   */
+  private directionAside(): TextAside[] {
+    const indices = this.localPointIndices;
+    const directions = indices.flatMap(index => this.flatPoints[index]?.direction ?? []);
+    if (directions.length === 0 || directions.length !== indices.length || indices.length > SCATTER_INLINE_POINTS) {
+      return [];
+    }
+    return [{ label: t('model.asideDirection'), value: directions.map(directionText).join(listSeparator()) }];
+  }
+
+  /**
    * `state` with the point's name attached, where it has one.
    *
    * @param state - The announcement so far
@@ -1304,14 +1327,10 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     state: TextState,
     names: readonly (string | undefined)[],
   ): TextState {
-    const asides = this.nameAside(names);
-    if (!this.categories) {
-      return asides ? { ...state, asides } : state;
-    }
-    const details = asides ?? [];
+    const details = [...this.nameAside(names) ?? [], ...this.directionAside()];
     // In a short stack use the same order as the coordinates. A long stack
     // gives details on Enter, without a second list of dozens of names.
-    if (names.length > 0 && names.length <= SCATTER_INLINE_POINTS) {
+    if (this.categories && names.length > 0 && names.length <= SCATTER_INLINE_POINTS) {
       const categories = this.categories;
       const values = this.localPointIndices.map(i => categories[i]);
       if (values.length && (values.length > 1 || values[0] !== names[0])) {
@@ -1533,12 +1552,14 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
     }
 
     const hasNames = this.xPoints.some(xp => xp.names.some(Boolean));
+    const hasDirections = this.flatPoints.some(point => point.direction !== undefined);
     const headers = [
       this.xAxis,
       this.yAxis,
       ...(this.hasZ ? [this.z] : []),
       ...(this.categories ? [this.view?.label ?? t('model.nounGroup')] : []),
       ...(hasNames ? [t('model.asideName')] : []),
+      ...(hasDirections ? [t('model.asideDirection')] : []),
     ];
     // Named the same way the announcements are, so the table a reader exports
     // or reads cell by cell agrees with what navigation told them. A table
@@ -1551,6 +1572,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
         ...(this.hasZ ? [Number.isFinite(xp.z[index]) ? xp.z[index] : ''] : []),
         ...(this.categories ? [this.categories[this.xPointIndices[column][index]]] : []),
         ...(hasNames ? [xp.names[index] ?? ''] : []),
+        ...(hasDirections ? [directionText(this.flatPoints[this.xPointIndices[column][index]].direction)] : []),
       ]),
     );
     const rows = allRows.slice(0, MAX_DESCRIPTION_TABLE_ROWS);
@@ -1574,6 +1596,7 @@ export class ScatterTrace extends AbstractTrace implements GridNavigable, PointN
       ...(this.hasZ ? ['z' as AxisType] : []),
       ...(this.categories ? [undefined] : []),
       ...(hasNames ? [undefined] : []),
+      ...(hasDirections ? [undefined] : []),
     ];
 
     return {

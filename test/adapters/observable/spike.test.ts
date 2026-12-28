@@ -7,10 +7,8 @@
  * speaks alongside the position and scales into an audio intensity — so the
  * magnitude is both said and heard.
  *
- * A vector that points somewhere is refused. A flow field's direction is
- * usually what it was drawn for, and the grammar has no field for a bearing,
- * so reading only the magnitude would announce half a chart without saying
- * which half.
+ * A vector that points somewhere carries its direction as well, in degrees
+ * clockwise from straight up, as Plot writes it into the `transform`.
  */
 
 import type { ScatterPoint } from '@type/grammar';
@@ -75,28 +73,28 @@ describe('a spike with no magnitude at all', () => {
 });
 
 describe('a vector with no magnitude channel', () => {
-  it('is handed back rather than measured in pixels', () => {
+  it('is read as its positions and not measured in pixels', () => {
     // Every arrow is the same default height and there is no length scale, so
-    // the only number available is the mark's own drawn size. Announced, it
-    // would be the same value at every point — a reading about the styling.
-    expect(layersOf('lengthlessVector')).toHaveLength(0);
+    // the mark's own drawn size would be a reading about the styling.
+    const points = layersOf('lengthlessVector')[0].data as ScatterPoint[];
+
+    expect(points).toEqual([{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 1 }]);
   });
 });
 
 describe('a vector that points somewhere', () => {
-  it('is handed back rather than read as a spike', () => {
-    // 0, 45 and 90 degrees. Read as spikes, the magnitudes would be right and
-    // the chart would still be misdescribed: a flow field is about where each
-    // arrow points.
-    expect(layersOf('rotatedVector')).toHaveLength(0);
+  const directions = (key: Parameters<typeof mountFixture>[0]): unknown[] =>
+    (layersOf(key)[0].data as ScatterPoint[]).map(({ z, direction }) => [z, direction]);
+
+  it('carries its direction beside its magnitude', () => {
+    expect(directions('rotatedVector')).toEqual([[5, 0], [12, 45], [8, 90]]);
   });
 
-  it('is handed back even when every rotation is zero', () => {
-    // Plot writes `rotate(0)` on every mark here, so the transform says a
-    // direction channel was declared whatever its values came to. That a
-    // constant direction is still a direction is a judgement the drawing
-    // supports — unlike a constant floor, which the drawing cannot tell from
-    // a chosen base.
-    expect(layersOf('unrotatedVector')).toHaveLength(0);
+  it('carries a direction of zero, which Plot writes when one was given', () => {
+    expect(directions('unrotatedVector')).toEqual([[5, 0], [12, 0], [8, 0]]);
+  });
+
+  it('counts a turn to the left from the right', () => {
+    expect(directions('windVectors')).toEqual([[5, 350], [8, 45], [2, 270]]);
   });
 });

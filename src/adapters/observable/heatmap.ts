@@ -8,8 +8,8 @@ import type { ConversionContext, ConvertedMark } from './context';
 import type { MarkFacet } from './introspect';
 import type { PlotScale } from './types';
 import { TraceType } from '@type/grammar';
-import { colorReader } from './color';
-import { axisConfig, LONE_CATEGORY } from './context';
+import { readShades } from './color';
+import { LONE_CATEGORY, shadeAxes } from './context';
 import { attributeNumber, markName, strokeOrFill } from './geometry';
 import { asKey, bandIntervals, insetFreeIntervals, isContinuous, isDiscrete, isTemporal } from './scales';
 import { stampLayer } from './selectors';
@@ -36,22 +36,20 @@ interface GridAxis {
  * Reads a grid of coloured rects as a heatmap.
  *
  * The rows and columns come from the axes and the value from the colour, which
- * {@link colorReader} turns back into a number. A cell the chart drew nothing
+ * {@link readShades} turns back into a number, a category or a class. A cell the chart drew nothing
  * at is `null`, which is announced as missing rather than as zero.
  *
  * @param facet   - The mark's rects within one facet.
  * @param context - The conversion context.
- * @returns The layer, or `null` when the colours are not numbers or the rects
+ * @returns The layer, or `null` when the colours say nothing or the rects
  *          are not a grid.
  */
 export function convertHeatmap(facet: MarkFacet, context: ConversionContext): ConvertedMark | null {
   const { scales, unread } = context;
-  const read = colorReader(scales.color);
-  if (!read || unread.x || unread.y)
+  if (unread.x || unread.y)
     return null;
 
   const cells: DrawnCell[] = [];
-  const values: (number | null)[] = [];
   for (const element of facet.elements) {
     const x = attributeNumber(element, 'x');
     const y = attributeNumber(element, 'y');
@@ -60,10 +58,13 @@ export function convertHeatmap(facet: MarkFacet, context: ConversionContext): Co
     if (x === null || y === null || width === null || height === null)
       return null;
     cells.push({ element, x, y, width, height });
-    values.push(read(strokeOrFill(element), context.pointNames.get(element) ?? markName(element)));
   }
   // A colour nothing can be read from is a gap only where the rest are read.
-  if (values.every(value => value === null))
+  const shades = readShades(scales.color, cells.map(({ element }) => ({
+    color: strokeOrFill(element),
+    written: context.pointNames.get(element) ?? markName(element),
+  })));
+  if (!shades)
     return null;
 
   const columns = gridAxis(scales.x, cells.map(cell => [cell.x, cell.x + cell.width]));
@@ -78,7 +79,7 @@ export function convertHeatmap(facet: MarkFacet, context: ConversionContext): Co
     // Two cells in one place are layers of colour, and only the top one shows.
     if (drawn[row][column] !== null)
       return null;
-    points[row][column] = values[index];
+    points[row][column] = shades.values[index];
     drawn[row][column] = cell.element;
   }
 
@@ -95,7 +96,7 @@ export function convertHeatmap(facet: MarkFacet, context: ConversionContext): Co
     layer: {
       id: token,
       type: TraceType.HEATMAP,
-      axes: axisConfig(context, context.colorLabel),
+      axes: shadeAxes(context, shades),
       // Bottom row first, the reverse of `points`.
       selectors: drawn.map((row, r) => row.map((element, c) =>
         element === null ? null : stampLayer([element], context.containerId, `${token}-${r}-${c}`))).reverse(),

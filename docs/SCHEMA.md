@@ -1216,6 +1216,10 @@ The data property is defined as a list of objects where each object is a record 
 
 ### Scatter depth and category views (`point`)
 
+A mark that points somewhere, such as an arrow of a wind map, gives its
+`direction` in degrees clockwise from straight up. It is announced with the
+point and listed in the description, and has no sound.
+
 Send a numeric `z` for a measured quantity. Its finite minimum and maximum
 in the whole layer define the near and far ends of the sound. Missing
 measurements contribute no reflections. A string `z` is a category, even

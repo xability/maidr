@@ -61,6 +61,8 @@ export interface PlotScale {
  */
 export interface PlotProjection {
   invert?: (point: [number, number]) => [number, number] | null | undefined;
+  /** The size of the plot, in which a place is told where `invert` cannot. */
+  size?: { width: number; height: number };
 }
 
 /** The scales of one plot, keyed by Plot's scale names. */
