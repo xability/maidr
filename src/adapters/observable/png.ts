@@ -36,7 +36,11 @@ export function readPng(url: string | null): Pixels | null {
   if (!encoded)
     return null;
   try {
-    return decode(Uint8Array.from(atob(encoded), char => char.charCodeAt(0)));
+    const text = atob(encoded);
+    const file = new Uint8Array(text.length);
+    for (let at = 0; at < text.length; at++)
+      file[at] = text.charCodeAt(at);
+    return decode(file);
   } catch {
     // Not base64, or cut short.
     return null;
@@ -99,7 +103,8 @@ function unfilter(rows: Uint8Array, width: number, height: number, channels: num
         : filter === 2 ? up : filter === 3 ? (left + up) >> 1 : filter === 4 ? paeth(left, up, corner) : 0;
     }
     for (let x = 0; x < width; x++) {
-      const [from, to] = [x * channels, (y * width + x) * 4];
+      const from = x * channels;
+      const to = (y * width + x) * 4;
       rgba[to] = row[from];
       rgba[to + 1] = row[from + 1];
       rgba[to + 2] = row[from + 2];
@@ -113,28 +118,38 @@ function unfilter(rows: Uint8Array, width: number, height: number, channels: num
 /** The neighbour nearest to what the three together predict. */
 function paeth(left: number, up: number, corner: number): number {
   const guess = left + up - corner;
-  const [a, b, c] = [Math.abs(guess - left), Math.abs(guess - up), Math.abs(guess - corner)];
+  const a = Math.abs(guess - left);
+  const b = Math.abs(guess - up);
+  const c = Math.abs(guess - corner);
   return a <= b && a <= c ? left : b <= c ? up : corner;
 }
 
-/** A Huffman code: how many codes each length has, and their symbols in order. */
+/** A Huffman code, as a table of what every run of `longest` bits starts with. */
 interface Huffman {
-  counts: number[];
-  symbols: number[];
+  longest: number;
+  /** The symbol, times 16, plus the length of its code; 0 where there is none. */
+  table: Uint16Array;
 }
 
 /** Builds the code a list of code lengths describes. */
 function huffman(lengths: readonly number[]): Huffman {
-  const counts = Array.from<number>({ length: 16 }).fill(0);
-  for (const length of lengths)
-    counts[length]++;
-  counts[0] = 0;
-  const symbols = lengths
-    .map((length, symbol) => ({ length, symbol }))
-    .filter(({ length }) => length > 0)
-    .sort((a, b) => a.length - b.length || a.symbol - b.symbol)
-    .map(({ symbol }) => symbol);
-  return { counts, symbols };
+  const longest = Math.max(1, ...lengths);
+  const table = new Uint16Array(1 << longest);
+  let code = 0;
+  for (let length = 1; length <= longest; length++, code <<= 1) {
+    for (const [symbol, own] of lengths.entries()) {
+      if (own !== length)
+        continue;
+      // A code is written from its highest bit, everything else from its lowest.
+      let start = 0;
+      for (let bit = 0; bit < length; bit++)
+        start |= ((code >> bit) & 1) << (length - 1 - bit);
+      for (let place = start; place < table.length; place += 1 << length)
+        table[place] = symbol << 4 | length;
+      code++;
+    }
+  }
+  return { longest, table };
 }
 
 /**
@@ -146,43 +161,47 @@ function huffman(lengths: readonly number[]): Huffman {
  */
 function inflate(packed: Uint8Array, size: number): Uint8Array | null {
   const out = new Uint8Array(size);
-  let [at, byte, bit] = [0, 0, 0];
+  // `held` keeps the next `count` bits of the stream, lowest first.
+  let [at, byte, held, count] = [0, 0, 0, 0];
 
-  const take = (count: number): number => {
-    let value = 0;
-    for (let index = 0; index < count; index++) {
-      if (byte >= packed.length)
-        throw new RangeError('The stream is cut short.');
-      value |= ((packed[byte] >> bit) & 1) << index;
-      bit = (bit + 1) & 7;
-      if (bit === 0)
-        byte++;
-    }
+  /** Reads ahead. Past the end come zeros, which `drop` refuses to use. */
+  const fill = (bits: number): void => {
+    for (; count < bits; count += 8)
+      held |= (packed[byte++] ?? 0) << count;
+  };
+  const drop = (bits: number): void => {
+    held >>>= bits;
+    count -= bits;
+    if (byte - (count >> 3) > packed.length)
+      throw new RangeError('The stream is cut short.');
+  };
+  const take = (bits: number): number => {
+    fill(bits);
+    const value = held & ((1 << bits) - 1);
+    drop(bits);
     return value;
   };
-  const symbol = ({ counts, symbols }: Huffman): number => {
-    let [code, first, index] = [0, 0, 0];
-    for (let length = 1; length < 16; length++) {
-      code |= take(1);
-      if (code - counts[length] < first)
-        return symbols[index + code - first];
-      index += counts[length];
-      first = (first + counts[length]) << 1;
-      code <<= 1;
-    }
-    throw new RangeError('No such code.');
+  const symbol = ({ longest, table }: Huffman): number => {
+    fill(longest);
+    const entry = table[held & ((1 << longest) - 1)];
+    if (entry === 0)
+      throw new RangeError('No such code.');
+    drop(entry & 15);
+    return entry >> 4;
   };
 
   for (let last = false; !last;) {
     last = take(1) === 1;
     const kind = take(2);
     if (kind === 0) {
-      if (bit !== 0) {
-        bit = 0;
-        byte++;
-      }
+      // It starts at a whole byte, some of which may have been read ahead.
+      byte -= count >> 3;
+      [held, count] = [0, 0];
       const length = packed[byte] | (packed[byte + 1] << 8);
-      out.set(packed.subarray(byte + 4, byte + 4 + length), at);
+      const stored = packed.subarray(byte + 4, byte + 4 + length);
+      if (stored.length !== length)
+        throw new RangeError('The stream is cut short.');
+      out.set(stored, at);
       byte += 4 + length;
       at += length;
       continue;
@@ -205,7 +224,7 @@ function inflate(packed: Uint8Array, size: number): Uint8Array | null {
         const [repeated, times] = next < 16
           ? [next, 1]
           : next === 16
-            ? [lengths[lengths.length - 1], 3 + take(2)]
+            ? [lengths[lengths.length - 1] ?? 0, 3 + take(2)]
             : [0, next === 17 ? 3 + take(3) : 11 + take(7)];
         for (let time = 0; time < times; time++)
           lengths.push(repeated);
@@ -215,6 +234,8 @@ function inflate(packed: Uint8Array, size: number): Uint8Array | null {
     }
 
     for (let next = symbol(literals); next !== 256; next = symbol(literals)) {
+      if (at >= size)
+        throw new RangeError('The stream holds more than the image.');
       if (next < 256) {
         out[at++] = next;
         continue;
@@ -222,6 +243,8 @@ function inflate(packed: Uint8Array, size: number): Uint8Array | null {
       const length = LENGTH_BASE[next - 257] + take(LENGTH_BITS[next - 257]);
       const far = symbol(distances);
       const distance = DISTANCE_BASE[far] + take(DISTANCE_BITS[far]);
+      if (distance > at)
+        throw new RangeError('A copy from before the start.');
       // Byte by byte, since a copy may run into what it is writing.
       for (let copied = 0; copied < length; copied++, at++)
         out[at] = out[at - distance];
