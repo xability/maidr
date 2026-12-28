@@ -362,6 +362,8 @@ const GUIDES: Record<string, Guide> = {
       'observations along one axis': ['rug'],
       'maps': ['choropleth'],
       'contours': ['contour'],
+      'rasters': ['heat'],
+      'neighbours: voronoi, delaunay and hull': ['point', 'line'],
     },
   },
   'amcharts': {

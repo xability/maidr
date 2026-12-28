@@ -14,8 +14,9 @@
  * value.
  */
 
+import type { AxisFormat } from '@type/grammar';
 import type { PlotScale } from './types';
-import { cleanNumber, isTemporal, normalizeColor, scaleSpan, toNumber } from './scales';
+import { asKey, cleanNumber, isContinuous, isTemporal, normalizeColor, scaleSpan, toNumber } from './scales';
 
 /** The colour scales that draw a continuous range of values. */
 const CONTINUOUS_COLOR = /^(?:linear|pow|sqrt|log|symlog|diverging(?:-.+)?)$/;
@@ -61,6 +62,94 @@ export function colorReader(scale: PlotScale | undefined): ColorReader | null {
     }
     return ranges?.(target) ?? null;
   };
+}
+
+/** The values of a mark's colours, one per element. */
+export interface Shades {
+  values: (number | null)[];
+  /** How a value is named, where the colours stand for classes. */
+  format?: AxisFormat;
+}
+
+/** One coloured element: its colour, and whatever text it carries. */
+export interface Shaded {
+  color: string | null;
+  written?: string | null;
+}
+
+/**
+ * Reads the colours of a mark as numbers, or else as classes.
+ *
+ * A category's value is its place in the legend, and a class of a threshold
+ * scale's is its place among the classes, lowest first; the format says which
+ * one the place stands for, so that is what is announced.
+ *
+ * @param scale - The plot's colour scale.
+ * @param marks - The mark's elements.
+ * @returns The values, or `null` when no colour stands for anything.
+ */
+export function readShades(scale: PlotScale | undefined, marks: readonly Shaded[]): Shades | null {
+  const read = colorReader(scale);
+  const values = marks.map(({ color, written }) => read?.(color, written) ?? null);
+  const classes = colorClasses(scale);
+  if (classes && values.includes(null)) {
+    const places = marks.map(({ color }) => classes.read(color));
+    if (places.some(place => place !== null))
+      return { values: places, format: classes.format };
+  }
+  return values.some(value => value !== null) ? { values } : null;
+}
+
+/** What each colour of a scale of classes stands for. */
+export interface ColorClasses {
+  read: ColorReader;
+  names: string[];
+  format: AxisFormat;
+}
+
+/**
+ * Lists what the colours of a categorical or threshold scale stand for.
+ *
+ * @param scale - The plot's colour scale.
+ * @returns The classes, or `null` when the scale has none or draws two of them
+ *          in one colour, as a scheme of ten does from the eleventh category.
+ */
+export function colorClasses(scale: PlotScale | undefined): ColorClasses | null {
+  const apply = scale?.apply;
+  if (!scale || typeof apply !== 'function')
+    return null;
+  const classes = scale.type === 'threshold'
+    ? thresholdClasses(scale)
+    : isContinuous(scale) || CONTINUOUS_COLOR.test(scale.type)
+      ? null
+      : scale.domain.map(value => ({ value, name: String(asKey(value)) }));
+  if (!classes || classes.length === 0)
+    return null;
+  const colors = classes.map(({ value }) => normalizeColor(String(apply(value))));
+  if (new Set(colors).size !== colors.length)
+    return null;
+  const names = classes.map(({ name }) => name);
+  return {
+    read: (color) => {
+      const place = color ? colors.indexOf(normalizeColor(color)) : -1;
+      return place === -1 ? null : place;
+    },
+    names,
+    format: { function: `return ${JSON.stringify(names)}[Math.round(value)] ?? String(value);` },
+  };
+}
+
+/** The classes between a scale's thresholds, each with a value inside it. */
+function thresholdClasses(scale: PlotScale): { value: number; name: string }[] | null {
+  const cuts = scale.domain.map(toNumber).filter((cut): cut is number => cut !== null).sort((a, b) => a - b);
+  if (cuts.length === 0 || cuts.length !== scale.domain.length || scale.domain.some(cut => cut instanceof Date))
+    return null;
+  const last = cuts[cuts.length - 1];
+  return [
+    { value: cuts[0] - 1, name: `below ${cuts[0]}` },
+    ...cuts.slice(1).map((cut, index) => ({ value: cuts[index], name: `${cuts[index]} to ${cut}` })),
+    { value: last, name: `${last} or more` },
+  ];
 }
 
 /**
@@ -121,6 +210,31 @@ function colorRanges(
       seen.set(color, [[index, index]]);
   }
 
+  /** The channels of each sample's colour, for finding one between samples. */
+  let channels: (number[] | null)[] | null = null;
+  /**
+   * Where a colour too short-lived to have been sampled is, as a share of the
+   * way from one sample to the next. A ramp of many hues changes faster than
+   * the samples are apart.
+   */
+  const between = (target: string): number | null => {
+    const wanted = channelsOf(target);
+    if (!wanted)
+      return null;
+    channels ??= Array.from({ length: SAMPLES + 1 }, (_, index) => channelsOf(colorOf(at(index))));
+    const near = (sample: number[] | null): boolean =>
+      sample !== null && sample.every((channel, index) => Math.abs(channel - wanted[index]) <= 2);
+    for (let index = 0; index < SAMPLES; index++) {
+      if (!near(channels[index]) || !near(channels[index + 1]))
+        continue;
+      for (let part = 1; part < 32; part++) {
+        if (colorOf(at(index) + (at(index + 1) - at(index)) * part / 32) === target)
+          return index + part / 32;
+      }
+    }
+    return null;
+  };
+
   /** Narrows the place a colour changes down between two samples. */
   const edge = (inside: number, outside: number, color: string): number => {
     let [near, far] = [inside, outside];
@@ -154,9 +268,22 @@ function colorRanges(
         value = first === 0 ? low : last === SAMPLES ? high : roundestBetween(from, to, scaleSpan(scale));
       }
     }
+    const place = runs ? null : between(color);
+    if (place !== null) {
+      const [before, after] = [at(Math.floor(place)), at(Math.ceil(place))];
+      const inside = before + (after - before) * (place - Math.floor(place));
+      value = roundestBetween(edge(inside, before, color), edge(inside, after, color), scaleSpan(scale));
+    }
     read.set(color, value);
     return value;
   };
+}
+
+/** The red, green and blue of a normalized colour. */
+function channelsOf(color: string): number[] | null {
+  const channels = /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(color)?.slice(1).map(Number)
+    ?? /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(color)?.slice(1).map(channel => Number.parseInt(channel, 16));
+  return channels ?? null;
 }
 
 /**
@@ -167,7 +294,7 @@ function colorRanges(
  * @param span - The extent of the scale's domain, for sizing the digits.
  * @returns The number.
  */
-function roundestBetween(from: number, to: number, span: number): number {
+export function roundestBetween(from: number, to: number, span: number): number {
   const middle = (from + to) / 2;
   const coarsest = Math.floor(Math.log10(span || Math.abs(middle) || 1)) + 1;
   for (let digits = 0; digits < 12; digits++) {

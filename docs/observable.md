@@ -247,15 +247,19 @@ A chart it binds is padded by 6px inside its own size (`padding: 6px; box-sizing
 | `line` | Line | One series per line, named by its colour or by the text at its end. A line whose colour varies along the way is one series, a gap is announced as a missing value, and an `area` band around a line is that line's interval; see below |
 | `line` under `curveStep` / `curveStepAfter` / `curveStepBefore` | Step | Which side the value is held on is announced; see below |
 | `linearRegressionY` / `linearRegressionX` | Smooth | The fitted line; see below |
-| `spike`, and `vector` with a `length` | Scatter carrying `z` | The magnitude is said and heard; a vector that points somewhere is refused — see below |
+| `spike` and `vector` | Scatter carrying `z` | The magnitude is said and heard, and a vector's direction is announced in degrees; see below |
 | `waffleY` / `waffleX` | Bar | Counted from the cells rather than inverted from a colour; see below |
 | `waffleY` / `waffleX` with `fill` | Stacked bar | One path per segment in a band |
-| `cell`, and `rect` binned on both axes, with a numeric `fill` | Heatmap | The number is read back from the colour; see [Values drawn as colours](#values-drawn-as-colours) |
+| `cell`, and `rect` binned on both axes, with a `fill` | Heatmap | The number, class or category is read back from the colour; see [Values drawn as colours](#values-drawn-as-colours) |
+| `raster` | Heatmap | Read off the pixels of its image; see [Rasters](#rasters) |
+| `voronoi` | Scatter | The points its cells were drawn around; see [Neighbours](#neighbours-voronoi-delaunay-and-hull) |
+| `hull` | Line | The outline, from one outermost point to the next |
 | `cellX` / `cellY` | Heatmap | One row or one column |
 | `ruleX` twice, a thin rule from low to high and a thick one from open to close | Candlestick | Plot's own candlestick recipe; see below |
 | `image` on two continuous axes | Scatter | One point at each picture |
-| `dot`, `image` and `text` under a `projection` | Scatter | Placed by longitude and latitude; needs Plot 0.6.17 or later |
+| `dot`, `image` and `text` under a `projection` | Scatter | Placed by longitude and latitude, or by how far across and up the map before Plot 0.6.17 |
 | `link` whose lines all run between the same two x | Line | A slope chart, one line of two points per link |
+| `link` / `arrow` that share no ends | Line | One line of two points per link |
 | `text` on two continuous axes | Scatter carrying each point's name | A labelled scatter; see below |
 | `text` sitting on another mark | — | Read as that mark's names rather than as a series; see below |
 | `boxY` / `boxX` | Box | Four marks read as one distribution, with or without a category; see below |
@@ -276,12 +280,14 @@ These may change without a deprecation period; see [Trace type stability](SCHEMA
 | `barY` / `barX` given both ends | Gantt [experimental] | An interval in a lane, in days and hours on a date axis |
 | `barY` whose bars each start where the last one ended | Waterfall [experimental] | See below |
 | `tickX`, `ruleX`, `dotX`, or `dot` under `dodge`, with a single axis | Rug [experimental] | One value per mark: a barcode plot, a beeswarm |
-| `geo` with a numeric `fill` | Choropleth [experimental] | Needs a `title` naming each region; see below |
-| `contour`, and `density` with a `fill` or `stroke` of `'density'` | Contour [experimental] | See below |
+| `geo` with a `fill` | Choropleth [experimental] | Named by its `title`, or by where the region is; see below |
+| `contour` and `density` | Contour [experimental] | See below |
 | `dot` under `hexbin` | Hexbin [experimental] | The count from the radius, or from the colour — see below |
 | `areaY` bands given `y1`/`y2` around a `lineY` median | Percentile band (fan chart) [experimental] | Only when named in `percentileBands` — see below |
 | `line` of `precision` against `recall` | Precision-recall curve [experimental] | From the axis labels, or declared; see below |
 | `link` / `arrow` whose ends share a coordinate | Gantt [experimental] | An interval in a lane; see below |
+| `link` whose lines meet, `delaunayLink`, `delaunayMesh` | Network [experimental] | The nodes are named by what is drawn where the lines meet; see below |
+| `arrow` whose arrows meet | Directed graph [experimental] | See below |
 | `ruleX` / `ruleY` carrying an interval | Gantt [experimental] | The same reading off a `<line>`; a rule that agrees with itself is refused — see below |
 | `tree` / `cluster` | Tree [experimental] | Three marks read as one hierarchy, from the path in each node's `<title>`; see below |
 
@@ -321,13 +327,15 @@ An `areaY` given `y1` and `y2` around a line is that line's interval, and so is 
 
 ### Values drawn as colours
 
-`cell`, a `rect` binned on both axes, `geo`, `contour` and a `dot` with a numeric `fill` keep their number only in a colour. MAIDR walks the colour scale Plot hands out and looks up which numbers it draws in exactly the colour on the mark.
+`cell`, a `rect` binned on both axes, `raster`, `voronoi`, `geo`, `contour`, `vector` and a `dot` with a numeric `fill` keep their number only in a colour. MAIDR walks the colour scale Plot hands out and looks up which numbers it draws in exactly the colour on the mark.
 
 That is a short range and not one number, because a scheme has a few hundred distinct colours. **What is announced is the roundest number in the range.** On a scale from 0 to 100 a range is a few tenths wide, so 37 comes back as 37 and 37.42 as 37.4. Three things to know:
 
 - **Write the value and it is exact.** A number in the mark's `title`, or in a `text` drawn on the cell, is announced instead whenever the colour agrees with it: `Plot.cell(data, {x, y, fill: 'v', title: 'v'})`.
 - **The ends of the scale are announced as its ends.** Unless you set `color.domain`, they are the least and the greatest value of the data. With a domain of your own, a value beyond it is drawn in the end's colour and announced as the end.
-- **A colour that says too little is not read.** That is one covering more than 3% of the scale, one a cyclical scheme draws twice, and every colour of a `threshold`, `quantize` or `quantile` scale, whose colours are classes. Such a mark is read only where it also writes its values, and is otherwise left alone, as are cells coloured by a category.
+- **A colour that says too little is not read.** That is one covering more than 3% of the scale, and one a cyclical scheme draws twice. Such a mark is read only where it also writes its values, and is otherwise left alone.
+
+The colours of a `threshold`, `quantize` or `quantile` scale stand for classes, and are announced as them: “below 12”, “12 to 18”, “18 or more”. Cells, regions and pixels coloured by a category announce the category. Both are sounded by their place in the legend, lowest class or first category first.
 
 A place the grid has no cell at is announced as missing. The colour legend's label names the value.
 
@@ -399,9 +407,28 @@ The scale sizes a distance, so the direction of the reach carries the sign: a ma
 
 A magnitude of exactly zero is still a reading. Plot draws it as a triangle with no height, so the place is on the chart and the answer there is “none” — it is announced as `z: 0` rather than left out, which would put a silent hole in the middle of a map a reader is sweeping.
 
-`Plot.vector` draws the same magnitude with a shaft and an arrowhead, and is read the same way — **unless it points somewhere**. A flow field's direction is usually what it was drawn for, and there is no field in the grammar for a bearing, so a vector given a `rotate` channel is turned away rather than announced as a spike with its direction silently dropped. Plot writes `rotate()` into the transform exactly when that channel was given, even where every value is zero, so what the reading asks is whether a direction was *encoded* — not whether it happened to vary.
+`Plot.vector` draws the same magnitude with a shaft and an arrowhead, and is read the same way. Its `rotate` channel is a direction, and each arrow announces it in degrees clockwise from straight up, as Plot counts them: 0° points up, 90° to the right. For a wind that is where it blows *to*. The direction is said and stands in the description's table; it has no sound of its own, since a pitch that rises to 359° and falls back to 0° would make two neighbouring directions the furthest apart.
 
-A vector with no `length` channel is turned away too: every arrow is then drawn the same default height, and the only number available is the mark's own styling.
+```js
+Plot.vector(wind, { x: 'longitude', y: 'latitude', length: 'speed', rotate: 'direction' }).plot()
+```
+
+An arrow with no `length` channel is drawn at the mark's default height, which is styling and is not announced. Its colour is then its measurement, where it has one. A vector given both a `length` and a colour announces the length, and not the number in the colour.
+
+### Rasters
+
+`Plot.raster` is one `<image>`, with no element for any of its pixels. MAIDR decodes the image and puts each pixel's colour back through the scale, as for a [cell](#values-drawn-as-colours), so what is announced is what is drawn, `interpolate` included. A picture of thousands of pixels is no use to walk through one by one, so **a raster of more than 50 columns or 30 rows is averaged into a grid of that size**, or read as the commonest class of each block when its colours are classes. A blank pixel is a missing value. The highlight outlines the part of the image that is announced.
+
+A raster is left alone when its image is not one the page can decode (Plot writes a PNG into the page itself), or when its pixels do not match the colour scale.
+
+### Neighbours: voronoi, delaunay and hull
+
+These marks are computed from a set of points, and hold them only by what they draw.
+
+- **`Plot.voronoi`** is read as the points its cells were drawn around, with the colour or the `title` of each cell. A border is halfway between two points, and the borders together say where every point is. Two cells or fewer leave that open, and are not read. Cells drawn over dots that are read already add nothing and are not read twice.
+- **`Plot.delaunayLink`** and **`Plot.delaunayMesh`** are read as a [network](#link-and-arrow-marks-experimental) of points and their neighbours. A mesh is a single path, so the highlight outlines the node and not one link.
+- **`Plot.hull`** is read as the line around the outermost points.
+- **`Plot.voronoiMesh`** is a single path of borders, and is background to the dots it is drawn with. It is not read.
 
 ### Waffle charts
 
@@ -605,7 +632,23 @@ Both orientations work, and so does a `curve`: Plot joins a link's two endpoints
 
 A lane holding several intervals and a lane holding none are both kept: the intervals nest under their lane, and an empty lane stays as an empty row, named from the scale's domain. That is a real statement about a schedule and the one a flat list cannot make.
 
-Links that all run between the same two x are a slope chart, and are read as lines of two points. What is **not** read is any other link whose ends share nothing — an edge in a node-link diagram, which has no lane to sit in and no interval to announce. The question is asked of the whole mark rather than of each path: one `link` can hold spans and edges together, and reading three spans out of four paths would announce a gantt quietly missing a quarter of its chart.
+Links that all run between the same two x are a slope chart, and are read as lines of two points.
+
+**Links that meet are a network.** Where lines share their ends, or every end stands on a dot, they are the edges of a node-link diagram: a `link` is read as a network, and an `arrow`, which has a direction, as a directed graph.
+
+```js
+Plot.plot({
+  marks: [
+    Plot.link(ties, { x1: 'x1', y1: 'y1', x2: 'x2', y2: 'y2', strokeWidth: 'weight' }),
+    Plot.dot(people, { x: 'x', y: 'y' }),
+    Plot.text(people, { x: 'x', y: 'y', text: 'name', dy: -10 }),
+  ],
+})
+```
+
+Only the ends of a line are drawn, so a node's name comes from what stands there: a `text`, or the `title` of a `dot` or an `image`. An arrow drawn short of its dot with `inset` is still taken to end at it. A node with nothing on it is named by its position, as in “(4, 2)”, or by its longitude and latitude on a map. A dot no link reaches is a node with no links. The weight of a link is the number in its colour, or else its width in pixels, which is announced as “Line width” because Plot has no scale for it.
+
+Links that neither run along a lane nor meet are each read as a line of two points: a change from one place to another, or a path on a map. The question is asked of the whole mark rather than of each path: one `link` can hold spans and edges together, and reading three spans out of four paths would announce a gantt quietly missing a quarter of its chart.
 
 ### Rule marks [experimental]
 
@@ -648,17 +691,19 @@ Vertical bars that each start where the one before them ended, the first of them
 
 ### Maps [experimental]
 
-`Plot.geo` with a numeric `fill` is read as a choropleth, each region with its name, its [value](#values-drawn-as-colours) and the longitude and latitude of its middle. **Give the mark a `title`.** Plot writes a region's name nowhere else, and a value for a region nobody can name is not announced; the console says so when a map has none.
+`Plot.geo` with a `fill` is read as a choropleth, each region with its name, its [value](#values-drawn-as-colours) and the longitude and latitude of its middle. **Give the mark a `title`.** Plot writes a region's name nowhere else, and without one a region is announced by where it is, as in “Region at 40.4°N, 82.8°W”.
 
 ```js
 Plot.geo(states, { fill: (d) => d.properties.rate, title: (d) => d.properties.name })
 ```
 
-A tooltip's value after the name, as in `Ohio: 4.2`, is taken off it. Regions drawn in one colour, such as a base map, are left out. Before Plot 0.6.17 a projection cannot be undone, so the regions have no place and dots on the map are not read.
+A tooltip's value after the name, as in `Ohio: 4.2`, is taken off it. Regions drawn in one colour, such as a base map, are left out. Dots, pictures, labels, links, vectors, rasters and contours on a map are read at their longitude and latitude.
+
+Plot has offered a way back from a projection since 0.6.17. In an earlier version, such as the 0.6.11 that Quarto carries, places are announced as how far across and up the map they are, in percent, and a region without a title is “Region 1”, “Region 2” and so on.
 
 ### Contours [experimental]
 
-`Plot.contour` draws one shape per level, and the level is its [colour](#values-drawn-as-colours). Each curve is read as the points it passes through and the level it stands for. Where a shape runs along the edge of the plot, the picture ends and not the level, so that part is left out, and a curve is announced at points about eight pixels apart. `Plot.density` is read the same way when its `fill` or `stroke` is `'density'`. By default every line of it is one colour, which says nothing about its level.
+`Plot.contour` draws one shape per level, and the level is its [colour](#values-drawn-as-colours). Each curve is read as the points it passes through and the level it stands for. Where a shape runs along the edge of the plot, the picture ends and not the level, so that part is left out, and a curve is announced at points about eight pixels apart. `Plot.density` is read the same way when its `fill` or `stroke` is `'density'`. By default every line of it is one colour, which does not say what its density is, only that each line encloses more of it than the one before. The levels are then announced by number from the outermost, level 1, inward. Densities coloured by a category are a layer per category.
 
 ### Trees [experimental]
 
@@ -684,11 +729,8 @@ No node carries a magnitude. A tree layout sizes nothing by value and every dot 
 
 ## What it does not read
 
-- **Colours that do not say a number.** Cells coloured by a category or in classes, a cyclical scheme, and a `density` in its default single colour; see [Values drawn as colours](#values-drawn-as-colours).
-- **Pictures of a field: `raster` and `voronoi`.** A `raster` is one image with no elements in it to announce or to outline.
-- **Arrows that point somewhere.** A `vector` with a `rotate` channel, since there is no field for a bearing, and the links of a network.
-- **A map without names.** See [Maps](#maps-experimental).
-- **Lines whose path does not pass through the data.** `curveBasis` and `curveBundle` draw through control points that are not data points. The adapter detects the mismatch — Plot binds the datum indices to the path, so the expected vertex count is known — and skips the mark rather than announcing the smoothing. `curveLinear` (the default), `curveCatmullRom`, `curveMonotoneX`, `curveNatural` and `curveCardinal` are read normally, and the step curves are read as **step charts** (below).
+- **Colours that could be several numbers.** A cyclical scheme, or a scale with few colours; see [Values drawn as colours](#values-drawn-as-colours). The second measurement of a `vector` given both a `length` and a colour.
+- **Borders without their points.** A `voronoiMesh`, and a `voronoi` of one or two cells; see [Neighbours](#neighbours-voronoi-delaunay-and-hull).
 - **A stack whose rows were not aggregated.** Two rows sharing a category and a series draw two segments that the stack transform left separate; there is one cell in a stacked layer for them and two marks on screen. The layer is read as a plain bar chart instead, which announces both.
 
 A chart whose marks are all unread is left alone; other charts on the page are unaffected.
@@ -698,6 +740,13 @@ A chart whose marks are all unread is left alone; other charts on the page are u
 A bar, a dot, and a rect are positioned by attributes the adapter reads directly, so inverting them recovers the datum exactly: a bar drawn for `3.14159` is announced as `3.14159`, not as `3.141589999999809`.
 
 A **line or area** is different. Its vertices come back out of the path's `d` attribute, where the serializer has already rounded each coordinate, so the value is only good to the quantum that rounding left. The adapter rounds to that precision and no finer — on an ordinary chart the quantum is worth far less than the last decimal of the data and the value comes back exact, but a line spanning tens of thousands of units will be announced to the nearest hundredth or so. Reporting the inverted figure in full would present a rounded pixel as an exact measurement.
+
+A line drawn with a **smoothing curve** does not pass through its data, and the samples are worked back from the curve. `basis`, `basis-closed`, `cardinal-closed` and `catmull-rom-closed` come back as they were given, to the same rounding. Two cannot, because the drawing does not hold what is missing:
+
+- **`bundle`** straightens its samples before it draws them, and leaves the same path a `basis` curve through the straightened ones would. Those are what is announced. In our checks they were up to 15% of the axis away from the data at Plot's default tension. Use another curve where the values matter.
+- **`cardinal-open`** and **`catmull-rom-open`** do not draw their first and last sample, so those are not announced.
+
+A path that no curve explains is skipped rather than announced as data.
 
 A **value drawn as a colour** is good to the width of one step of the scale's colours; see [Values drawn as colours](#values-drawn-as-colours).
 
@@ -709,7 +758,7 @@ Three more things worth knowing:
 
 - **Navigation follows the axis, except where the marks overlap.** Plot draws in the order the data arrived, which `sort` makes something other than the visual order, so the adapter puts each layer in axis order and *moves the elements to match* — reordering siblings only changes paint order, and marks that tile do not paint over each other. Marks that do overlap keep draw order instead, because moving one there would change the picture; on such a chart the arrow keys will not sweep strictly left to right. The highlight always matches what was announced either way.
 - **A chart the adapter cannot read faithfully is left unbound.** When Plot's `scale` function is missing — a chart revived from saved HTML rather than drawn on the page — the scales are fitted from the rendered axis ticks. That fit describes a linear axis, so a log axis is refused rather than approximated, and a quantitative axis whose labels cannot be read back is refused too. No announcement beats a confident wrong one.
-- **Plot 0.6.3 or later.** The adapter reads the separate axis groups Plot has emitted since 0.6.3. Quarto currently bundles Plot 0.6.11.
+- **Plot 0.6.3 or later.** The adapter reads the separate axis groups Plot has emitted since 0.6.3. Quarto currently bundles Plot 0.6.11, which has no waffle marks; import a newer Plot in the document to draw them.
 
 ## Manual binding
 

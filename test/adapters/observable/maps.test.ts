@@ -39,12 +39,12 @@ describe('a geo mark shaded by a number', () => {
     expect((layersOf(element)[0].data as { x: string }[]).map(({ x }) => x)).toEqual(['Ohio', 'New York', 'cc']);
   });
 
-  it('is not read without names, and says what would name them', () => {
+  it('names a region without a title by where it is', () => {
     const { element } = mountFixture('regions');
     element.querySelectorAll('title').forEach(title => title.remove());
 
-    expect(layersOf(element)).toEqual([]);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('3 shaded regions of a geo mark have no name'));
+    expect((layersOf(element)[0].data as { x: string }[]).map(({ x }) => x))
+      .toEqual(['Region at 5.0°N, 5.0°E', 'Region at 5.0°N, 15.0°E', 'Region at 5.0°N, 25.0°E']);
   });
 });
 
@@ -78,5 +78,38 @@ describe('filled contours', () => {
 
     expect(selectors).toHaveLength(4);
     expect(document.querySelector(selectors[0])?.getAttribute('d')).toContain(`${first.svg_x},${first.svg_y}`);
+  });
+});
+
+describe('a map whose projection Plot does not give', () => {
+  // Before 0.6.17, the version Quarto carries.
+  it('places its dots by how far across and up the map they are', () => {
+    const { element } = mountFixture('mappedDots');
+    const scale = (element as Element & { scale: (name: string) => unknown }).scale;
+    Object.defineProperty(element, 'scale', {
+      value: (name: string) => name === 'projection' ? undefined : scale(name),
+    });
+    const [layer] = layersOf(element);
+
+    expect(layer.type).toBe(TraceType.SCATTER);
+    expect(layer.axes).toMatchObject({ x: { label: 'Across the map (%)' }, y: { label: 'Up the map (%)' } });
+    for (const { x, y } of layer.data as { x: number; y: number }[]) {
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThanOrEqual(100);
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y).toBeLessThanOrEqual(100);
+    }
+  });
+});
+
+describe('a density drawn in one colour', () => {
+  it('numbers its levels from the lowest', () => {
+    const [layer] = layersOf(mountFixture('densityLines').element);
+
+    expect(layer.type).toBe(TraceType.CONTOUR);
+    expect(layer.axes?.z).toEqual({ label: 'Level' });
+    const levels = [...new Set((layer.data as ContourPoint[][]).map(([point]) => point.level))];
+    expect(levels).toEqual(levels.map((_, index) => index + 1));
+    expect(levels.length).toBeGreaterThan(1);
   });
 });

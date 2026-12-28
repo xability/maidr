@@ -4,6 +4,7 @@
 
 import type { PercentileBandPlan } from '@adapters/shared/percentileBandOption';
 import type { AxisFormat, MaidrLayer } from '@type/grammar';
+import type { Shades } from './color';
 import type { PlotScale, PlotScales } from './types';
 
 /**
@@ -108,4 +109,17 @@ export function axisConfig(context: ConversionContext, depth?: string): MaidrLay
     ...(yAxis ? { y: yAxis } : {}),
     ...(z ? { z: { label: z } } : {}),
   };
+}
+
+/**
+ * The axes of a layer whose value is a colour: {@link axisConfig}, with the
+ * colours' own name and the format that names their classes.
+ *
+ * @param context - The conversion context.
+ * @param shades  - What was read from the colours.
+ * @returns The axes object, or `undefined` when nothing is known about them.
+ */
+export function shadeAxes(context: ConversionContext, shades: Pick<Shades, 'format'>): MaidrLayer['axes'] {
+  const axes = axisConfig(context, context.colorLabel);
+  return shades.format ? { ...axes, z: { ...axes?.z, format: shades.format } } : axes;
 }

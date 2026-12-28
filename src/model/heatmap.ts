@@ -742,8 +742,9 @@ export class Heatmap extends AbstractTrace {
   }
 
   /**
-   * Create transparent overlay <rect> elements on top of a Plotly heatmap
-   * <image> element so the highlight service can target individual cells.
+   * Create transparent overlay <rect> elements on top of a heatmap drawn as one
+   * <image> element, as Plotly's and Observable Plot's raster are, so the
+   * highlight service can target individual cells.
    */
   private createOverlayRects(
     imageEl: SVGImageElement,
@@ -768,17 +769,27 @@ export class Heatmap extends AbstractTrace {
 
     const svgNS = 'http://www.w3.org/2000/svg';
     const svgElements = new Array<Array<SVGElement>>();
+    // An image may be placed by its transform, which can also turn it over, as
+    // Observable Plot does with a raster whose y runs up. A cell drawn under
+    // the same transform is then counted from the other end.
+    const transform = imageEl.getAttribute('transform');
+    const scales = /\bscale\(\s*(-?[\d.]+)(?:[\s,]+(-?[\d.]+))?/.exec(transform ?? '');
+    const isMirrored = Number(scales?.[1] ?? 1) < 0;
+    const isUpsideDown = Number(scales?.[2] ?? scales?.[1] ?? 1) < 0;
 
     for (let r = 0; r < numRows; r++) {
       // Row 0 is the bottom of the visual grid, the same convention the rect
       // and path branches above flip the DOM index for. SVG `y` grows
       // downward, so the bottom row is the last band of the image and the
       // index has to be turned over to land on it (#971).
-      const band = numRows - 1 - r;
+      const band = isUpsideDown ? r : numRows - 1 - r;
       const row = new Array<SVGElement>();
       for (let c = 0; c < numCols; c++) {
         const rect = document.createElementNS(svgNS, 'rect') as SVGRectElement;
-        rect.setAttribute('x', String(imgX + c * cellW));
+        if (transform) {
+          rect.setAttribute('transform', transform);
+        }
+        rect.setAttribute('x', String(imgX + (isMirrored ? numCols - 1 - c : c) * cellW));
         rect.setAttribute('y', String(imgY + band * cellH));
         rect.setAttribute('width', String(cellW));
         rect.setAttribute('height', String(cellH));

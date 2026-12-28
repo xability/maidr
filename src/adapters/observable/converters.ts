@@ -17,14 +17,12 @@
  * - **Marks whose value lives in a colour.** A `cell`, a `contour` or a shaded
  *   region keeps its number only in an 8-bit fill, so what comes back is the
  *   roundest number that is drawn in exactly that colour: {@link colorReader}
- *   gives the detail. Where one colour covers too much of the scale to name a
- *   number, or the scale is made of steps, the mark is skipped unless its own
- *   text or title states the value.
- * - **Lines drawn with a non-interpolating curve.** `curveBasis` and
- *   `curveBundle` draw through control points that are not data points. The
- *   adapter detects the mismatch — Plot binds the datum indices to the path,
- *   so the expected count is known — and skips the mark instead of announcing
- *   the control polygon.
+ *   gives the detail. A scale made of steps names its class instead. Where one
+ *   colour covers too much of the scale to name a number, the mark is skipped
+ *   unless its own text or title states the value.
+ * - **Lines drawn with a non-interpolating curve.** `curveBasis` and its like
+ *   draw through control points that are not data points. `curves.ts` works the
+ *   samples back from them, which Plot's datum indices on the path check.
  * - **Every line and area, a little.** Their vertices are read back out of the
  *   path's `d` attribute, where the serializer already rounded each
  *   coordinate, so the value is rounded to the precision that quantum buys and
@@ -73,6 +71,9 @@ import {
   attributeNumber,
   datumIndices,
   dotCentre,
+  firstSubpathEnds,
+  imageCentre,
+  isPath,
   markName,
   parsePathVertices,
   pathValue,
@@ -105,11 +106,14 @@ import {
   TREE_PATH_SEPARATOR,
   treeComposite,
 } from './introspect';
-import { convertContour, convertGeo, placeAt } from './maps';
+import { convertContour, convertGeo, isMap, mapPlace, placeAxes } from './maps';
+import { convertNetwork, joinLinks, spotsOf } from './network';
+import { convertRaster } from './raster';
 import { convertLoneAxisDots, convertPositionLines } from './rug';
 import {
   asKey,
   bandIntervals,
+  cleanNumber,
   cleanToGeometry,
   deriveScale,
   insetFreeIntervals,
@@ -123,6 +127,7 @@ import {
   valueAtPixel,
 } from './scales';
 import { orderElements, stampLayer, stampSeries } from './selectors';
+import { convertHull, meshLinks, voronoiCentres } from './voronoi';
 
 /** Prefix for generated element ids and the log prefix for adapter warnings. */
 const PREFIX = 'maidr-observable';
@@ -209,7 +214,35 @@ function resolveScales(element: Element, svg: Element): PlotScales {
     scales.x = deriveScale(svg, 'x');
   if (!scales.y)
     scales.y = deriveScale(svg, 'y');
+  if (scales.projection || (!scales.x && !scales.y && drawsMap(svg))) {
+    const [width, height] = [attributeNumber(svg, 'width'), attributeNumber(svg, 'height')];
+    // Its own functions stay on the projection Plot gave.
+    scales.projection = {
+      invert: scales.projection?.invert?.bind(scales.projection),
+      ...(width && height ? { size: { width, height } } : {}),
+    };
+  }
   return scales;
+}
+
+/**
+ * Whether a plot without scales is drawn through a projection.
+ *
+ * Plot before 0.6.17 does not say so. It draws regions or a field, or a dot at a place of
+ * its own in both directions, without a scale only on a map.
+ *
+ * @param svg - The plot's `<svg>`.
+ * @returns True for a map.
+ */
+function drawsMap(svg: Element): boolean {
+  return findMarkGroups(svg).some(({ label, group }) => {
+    if (['geo', 'raster', 'contour', 'density'].includes(label))
+      return true;
+    const places = splitFacets(group).flatMap(({ elements }) => elements.flatMap(element => dotCentre(element) ?? []));
+    return ['dot', 'text', 'vector'].includes(label)
+      && new Set(places.map(({ x }) => x)).size > 1
+      && new Set(places.map(({ y }) => y)).size > 1;
+  });
 }
 
 /** One facet cell of the plot, with the layers drawn inside it. */
@@ -516,11 +549,11 @@ function convertMark(
     // with a head on it (#1094).
     case 'link':
     case 'arrow':
-      return convertLink(facet, context);
-    // `Plot.spike` and `Plot.vector` share this label. A magnitude standing at
-    // a position is readable; one that also points somewhere is not (#1098).
+      return convertLink(facet, context, label === 'arrow');
+    // `Plot.spike` and `Plot.vector` share this label: a magnitude, a direction
+    // or both, standing at a position (#1098).
     case 'vector':
-      return convertSpike(facet, context);
+      return convertVector(facet, context);
     // The same span a `link` draws, drawn as a `<line>` instead — which is how
     // Plot writes a high-low chart, a gantt and a range plot (#1100).
     case 'rule':
@@ -541,6 +574,16 @@ function convertMark(
     case 'contour':
     case 'density':
       return convertContour(facet, context);
+    case 'raster':
+      return convertRaster(facet, context);
+    case 'voronoi':
+      return convertVoronoi(facet, context);
+    case 'hull':
+      return convertHull(facet, context);
+    case 'delaunay link':
+      return convertNetwork(facet, context, false);
+    case 'delaunay mesh':
+      return joinLinks(meshLinks(facet), facet, context, false);
     default:
       return null;
   }
@@ -2006,6 +2049,35 @@ function convertDot(
 }
 
 /**
+ * Reads a `voronoi` mark as the points its cells were drawn around.
+ *
+ * A cell with a colour or a name of its own says something about its point.
+ * Without either, a dot drawn in every cell already says all there is.
+ *
+ * @param facet   - The mark's cells within one facet.
+ * @param context - The conversion context.
+ * @returns The layer, or `null` when the points are read elsewhere or cannot
+ *          be told from the cells.
+ */
+function convertVoronoi(facet: MarkFacet, context: ConversionContext): ConvertedMark | ConvertedMark[] | null {
+  const spots = spotsOf(facet, context);
+  const centres = voronoiCentres(facet, spots);
+  if (!centres)
+    return null;
+  const says = [...centres.keys()].some(cell =>
+    markName(cell) !== null || context.pointNames.has(cell) || cell.hasAttribute('fill') || cell.hasAttribute('stroke'));
+  const drawn = [...centres.values()].every(centre => spots.some(spot => spot === centre && spot.element));
+  if (!says && drawn)
+    return null;
+  for (const [cell, centre] of centres) {
+    const name = spots.find(spot => spot === centre)?.name;
+    if (name && markName(cell) === null)
+      context.pointNames.set(cell, name);
+  }
+  return convertDot(facet, context, cell => centres.get(cell) ?? null, true);
+}
+
+/**
  * Gives each point of a scatter the group its dot is coloured for, as
  * `zGroup`, and returns the legend the groups are listed in.
  *
@@ -2063,14 +2135,9 @@ function readDotGroups(
   };
 }
 
-/** Whether a plot is drawn through a projection and so has no x or y scale. */
-function isMap(scales: PlotScales): boolean {
-  return !scales.x && !scales.y && scales.projection !== undefined;
-}
-
 /**
  * The data a point was drawn for: its values on the two axes, or on a map its
- * longitude and latitude.
+ * longitude and latitude. See {@link mapPlace}.
  *
  * @param scales - The plot's scales.
  * @param pixel  - The point, in pixels.
@@ -2079,25 +2146,11 @@ function isMap(scales: PlotScales): boolean {
  * @returns The two values, or `null` when either cannot be read.
  */
 function pointAt(scales: PlotScales, pixel: { x: number; y: number }): { x: number; y: number } | null {
-  if (isMap(scales)) {
-    const place = placeAt(scales.projection, pixel.x, pixel.y);
-    return place && { x: place.lon, y: place.lat };
-  }
+  if (isMap(scales))
+    return mapPlace(scales.projection, pixel.x, pixel.y);
   const x = toNumber(valueAtPixel(scales.x, pixel.x));
   const y = toNumber(valueAtPixel(scales.y, pixel.y));
   return x === null || y === null ? null : { x, y };
-}
-
-/** The context with a map's two axes named, since Plot draws neither. */
-function placeAxes(context: ConversionContext): ConversionContext {
-  return isMap(context.scales)
-    ? { ...context, axes: { x: 'Longitude', y: 'Latitude', ...definedOnly(context.axes) } }
-    : context;
-}
-
-/** An object without its undefined entries, so that it overrides only with values. */
-function definedOnly<T extends object>(object: T): Partial<T> {
-  return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined)) as Partial<T>;
 }
 
 /**
@@ -2162,14 +2215,6 @@ function isHexLattice(elements: readonly Element[]): boolean {
   });
 }
 
-/** The middle of an `<image>`, which Plot places by its corner. */
-function imageCentre(element: Element): { x: number; y: number } | null {
-  const [x, y, width, height] = ['x', 'y', 'width', 'height'].map(name => attributeNumber(element, name));
-  return x === null || y === null || width === null || height === null
-    ? null
-    : { x: x + width / 2, y: y + height / 2 };
-}
-
 /**
  * Gives each point of a bubble chart the measurement its dot is sized for,
  * as a numeric `z`.
@@ -2206,7 +2251,8 @@ function readDotSizes(
 }
 
 /**
- * Reads a `spike` mark as positions carrying a magnitude.
+ * Reads a `spike` or `vector` mark as positions carrying a magnitude, a
+ * direction or both.
  *
  * A spike map stands a magnitude at a place, and both halves are written down:
  * the place is the mark's `translate`, and the magnitude is how far the spike
@@ -2219,63 +2265,66 @@ function readDotSizes(
  * an audio intensity across the layer's range, so the magnitude is both said
  * and heard.
  *
- * **A vector that points somewhere is refused.** `Plot.vector` draws the same
- * length with a `rotate`, and a flow field's direction is usually the thing it
- * was drawn for — there is no field in the grammar for a bearing, so reading
- * only the magnitude would announce half a chart without saying which half.
- * Plot writes `rotate()` into the transform exactly when a rotation channel was
- * given, even where its value is zero, so the mark says which it is: measured,
- * `vector(pts, {x, y, length})` produces `translate(40,253.333) translate(0,3.75)`
- * and `vector(pts, {…, rotate: 'r'})` produces
- * `translate(40,253.333) rotate(0) translate(0,3.75)`.
+ * `Plot.vector` draws the same with a `rotate`, which is written into the
+ * transform exactly as the data gave it, in degrees clockwise from straight
+ * up. It becomes the point's direction. A mark of either kind without a
+ * `length` has no magnitude, and is read as its positions, directions and
+ * colours.
  *
  * @param facet   - The mark's paths.
  * @param context - The conversion context.
- * @returns The layer, or `null` when the mark is not a set of plain spikes.
+ * @returns The layer, or `null` when no position can be read.
  */
-function convertSpike(facet: MarkFacet, context: ConversionContext): ConvertedMark | null {
-  const { scales } = context;
+function convertVector(facet: MarkFacet, context: ConversionContext): ConvertedMark | null {
+  const { scales, unread } = context;
+  if (!isMap(scales) && (unread.x || unread.y))
+    return null;
   const points: ScatterPoint[] = [];
   const elements: Element[] = [];
   for (const element of facet.elements) {
     if (!isPath(element))
       continue;
-    // Asked of the mark rather than of the path: one rotated vector among
-    // straight ones is still a chart about direction.
-    if (/\brotate\(/.test(element.getAttribute('transform') ?? ''))
-      return null;
-
     const at = translateOf(element);
     const rise = spikeRise(element);
-    if (at === null || rise === null)
+    const place = at && slotAt(scales, at);
+    if (!place || rise === null)
       continue;
+    const name = context.pointNames.get(element) ?? markName(element);
+    const point: ScatterPoint = { ...place, ...(name === null ? {} : { label: name }) };
 
-    const place = pointAt(scales, at);
     // The scale is sized from the magnitude's size, so it inverts a distance
     // and the direction of the rise carries the sign: measured, a magnitude of
     // -8 draws `M-3.5,0L0,12L3.5,0`, reaching *down* by the same 12 pixels a
     // magnitude of 8 reaches up. Read off the raw `y` instead, a spike map of
     // net migration would announce every loss as a gain.
     //
-    // A mark with no `length` channel has no such scale, and this is where it
-    // is turned away: `Plot.vector(pts, {x, y})` draws every arrow the same
-    // default height, so the only number to hand is the mark's own styling.
-    // No separate guard, because inverting through a scale that is not there
-    // already yields nothing and drops the point.
-    const size = toNumber(pathValue(scales.length, Math.abs(rise), PATH_QUANTUM / 2));
-    if (place === null || size === null)
-      continue;
-    // `rise > 0` rather than `rise < 0` so that a flat spike keeps a positive
-    // zero: `-size` on a size of `0` is `-0`, which is a magnitude of zero
-    // wearing a minus sign.
-    const z = rise > 0 ? -size : size;
-
-    points.push({ ...place, z });
+    // A mark with no `length` channel has no such scale: every arrow is drawn
+    // at the same default height, which is styling and is not read.
+    if (scales.length) {
+      const size = toNumber(pathValue(scales.length, Math.abs(rise), PATH_QUANTUM / 2));
+      if (size === null)
+        continue;
+      // `rise > 0` rather than `rise < 0` so that a flat spike keeps a positive
+      // zero: `-size` on a size of `0` is `-0`, which is a magnitude of zero
+      // wearing a minus sign.
+      point.z = rise > 0 ? -size : size;
+    }
+    const turn = /\brotate\(\s*(-?[\d.]+(?:e[+-]?\d+)?)/i.exec(element.getAttribute('transform') ?? '');
+    if (turn) {
+      const degrees = Number.parseFloat(turn[1]) % 360;
+      point.direction = cleanNumber(degrees < 0 ? degrees + 360 : degrees, 360);
+    }
+    points.push(point);
     elements.push(element);
   }
   if (points.length === 0)
     return null;
 
+  // A length and a colour are two measurements and a point has room for one, so
+  // the colour is read where the length says nothing.
+  const groups = readDotGroups(points, elements, scales.color);
+  const shaded = !scales.length && !groups && readDotShades(points, elements, scales.color);
+  const depth = scales.length ? scales.length.label : shaded ? context.colorLabel : undefined;
   const token = `L${context.layerCount++}`;
 
   return {
@@ -2284,9 +2333,51 @@ function convertSpike(facet: MarkFacet, context: ConversionContext): ConvertedMa
       id: token,
       type: TraceType.SCATTER,
       selectors: stampLayer(elements, context.containerId, token),
-      axes: withLogScale(axisConfig(placeAxes(context), scales.length?.label), { x: scales.x?.type === 'log', y: scales.y?.type === 'log' }),
+      axes: withLogScale(
+        axisConfig(placeAxes(context), depth || undefined),
+        { x: scales.x?.type === 'log', y: scales.y?.type === 'log' },
+      ),
+      ...(groups ? { scatterGroups: groups } : {}),
       data: points,
     },
+  };
+}
+
+/**
+ * Where a mark stands, naming its slot on an axis of categories.
+ *
+ * @param scales - The plot's scales.
+ * @param pixel  - The mark's position, in pixels.
+ * @param pixel.x - Its horizontal position.
+ * @param pixel.y - Its vertical position.
+ * @returns The two coordinates, or `null` when one cannot be read.
+ */
+function slotAt(
+  scales: PlotScales,
+  pixel: { x: number; y: number },
+): Pick<ScatterPoint, 'x' | 'y' | 'xLabel' | 'yLabel'> | null {
+  if (isMap(scales))
+    return pointAt(scales, pixel);
+  const on = (scale: PlotScale | undefined, at: number, upwards: boolean): { value: number; label?: string } | null => {
+    // A chart of one axis draws every mark at one height.
+    if (!scale)
+      return { value: 0, label: LONE_CATEGORY };
+    const value = valueAtPixel(scale, at);
+    if (!isDiscrete(scale)) {
+      const number = toNumber(value);
+      return number === null ? null : { value: number };
+    }
+    const lines = [...bandIntervals(scale)].sort((a, b) => upwards ? b.center - a.center : a.center - b.center);
+    const slot = lines.findIndex(line => line.value === value);
+    return slot === -1 ? null : { value: slot, label: String(value) };
+  };
+  const x = on(scales.x, pixel.x, false);
+  const y = on(scales.y, pixel.y, true);
+  return x && y && {
+    x: x.value,
+    y: y.value,
+    ...(x.label === undefined ? {} : { xLabel: x.label }),
+    ...(y.label === undefined ? {} : { yLabel: y.label }),
   };
 }
 
@@ -2350,16 +2441,18 @@ function spikeRise(element: Element): number | null {
  * @param context - The conversion context.
  * @returns The layer, or `null` when the mark is not a set of spans.
  */
-function convertLink(facet: MarkFacet, context: ConversionContext): ConvertedMark | null {
-  return convertSpans(facet, context, readSpan, isPath) ?? convertSlopes(facet, context);
+function convertLink(facet: MarkFacet, context: ConversionContext, directed: boolean): ConvertedMark | null {
+  return convertSpans(facet, context, readSpan, isPath)
+    ?? convertSlopes(facet, context)
+    ?? convertNetwork(facet, context, directed);
 }
 
 /**
  * Reads links that all run between the same two places on the x axis, as the
  * lines of a slope chart.
  *
- * Each is a line of two points. Links that share no pair of places join points
- * of a network or a map, and what they mean is not in the drawing.
+ * Each is a line of two points. Links whose ends stand anywhere are left to
+ * {@link convertNetwork}.
  *
  * @param facet   - The mark's paths.
  * @param context - The conversion context.
@@ -2579,11 +2672,6 @@ interface Span {
   pixelError: number;
 }
 
-/** Whether an element is a `<path>`. */
-function isPath(element: Element): boolean {
-  return element.tagName.toLowerCase() === 'path';
-}
-
 /** Whether an element is a `<line>`. */
 function isLine(element: Element): boolean {
   return element.tagName.toLowerCase() === 'line';
@@ -2626,49 +2714,6 @@ function readSpan(element: Element, alongX: boolean): Span | null {
     from: alongX ? from.x : from.y,
     to: alongX ? to.x : to.y,
     pixelError: ends.pixelError,
-  };
-}
-
-/**
- * The first and last vertex of a path's first subpath, and their precision.
- *
- * @param d - The `d` attribute.
- * @returns The two ends and their quantum, or `null` when there are not two.
- */
-function firstSubpathEnds(
-  d: string,
-): { from: { x: number; y: number }; to: { x: number; y: number }; pixelError: number } | null {
-  const vertices: { x: number; y: number }[] = [];
-  let decimals = 0;
-  const commands = d.match(/[MLC][^MLCZ]*/gi) ?? [];
-  for (const [index, command] of commands.entries()) {
-    // A second `M` opens the next subpath, which for an arrow is its head.
-    if (index > 0 && command[0].toUpperCase() === 'M')
-      break;
-    const written = command.slice(1).match(/-?\d*\.?\d+(?:e[+-]?\d+)?/gi) ?? [];
-    const numbers = written.map(Number.parseFloat);
-    if (numbers.length < 2)
-      continue;
-    for (const text of written)
-      decimals = Math.max(decimals, (text.split('.')[1] ?? '').length);
-    const x = numbers[numbers.length - 2];
-    const y = numbers[numbers.length - 1];
-    if (Number.isFinite(x) && Number.isFinite(y))
-      vertices.push({ x, y });
-  }
-  // Exactly two. A link has two endpoints and a `curve` joins them with a
-  // single command — `bump-x` writes one `C`, whose control points are not
-  // separate vertices — so a first subpath carrying more than two is not a
-  // link, and guessing which of them were the ends would be inventing a span.
-  if (vertices.length !== 2)
-    return null;
-
-  return {
-    from: vertices[0],
-    to: vertices[1],
-    // Half the smallest step the coordinates were written at, as
-    // {@link readPathGeometry} computes it for the same reason.
-    pixelError: 0.5 * 10 ** -decimals,
   };
 }
 
@@ -3945,7 +3990,7 @@ function labelledPlaces(element: Element): { x: number; y: number }[] {
     const middle = imageCentre(element);
     return middle ? [middle] : [];
   }
-  if (isPath(element) && element.closest('g[aria-label="line"], g[aria-label="link"]')) {
+  if (isPath(element) && element.closest('g[aria-label="line"], g[aria-label="link"], g[aria-label="arrow"]')) {
     const vertices = readPathData(element.getAttribute('d') ?? '')?.vertices ?? [];
     return vertices.length > 1 ? [vertices[vertices.length - 1], vertices[0]] : [];
   }

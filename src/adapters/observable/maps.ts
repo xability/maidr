@@ -4,14 +4,15 @@
  */
 
 import type { ChoroplethPoint, ContourPoint } from '@type/grammar';
+import type { Shades } from './color';
 import type { ConversionContext, ConvertedMark } from './context';
 import type { MarkFacet } from './introspect';
-import type { PlotProjection } from './types';
+import type { PlotProjection, PlotScales } from './types';
 import { TraceType } from '@type/grammar';
-import { colorReader, numbersIn } from './color';
+import { colorReader, numbersIn, readShades } from './color';
 import { axisConfig } from './context';
 import { markName, pathValue, readPathData, strokeOrFill } from './geometry';
-import { cleanNumber, isContinuous, toNumber } from './scales';
+import { cleanNumber, isContinuous, toNumber, valueAtColor } from './scales';
 import { stampSeries } from './selectors';
 
 /** The least distance, in pixels, between two points kept on a contour. */
@@ -21,6 +22,11 @@ const CONTOUR_STEP = 8;
 export interface LonLat {
   lon: number;
   lat: number;
+}
+
+/** Whether a plot is drawn through a projection and so has no x or y scale. */
+export function isMap(scales: PlotScales): boolean {
+  return !scales.x && !scales.y && scales.projection !== undefined;
 }
 
 /**
@@ -44,50 +50,89 @@ export function placeAt(projection: PlotProjection | undefined, x: number, y: nu
   return { lon: cleanNumber(Number(lon.toFixed(6)), 360), lat: cleanNumber(Number(lat.toFixed(6)), 360) };
 }
 
+/** Whether a projection's pixels can be turned back into places on the globe. */
+function hasPlaces(projection: PlotProjection | undefined): boolean {
+  const { width = 640, height = 400 } = projection?.size ?? {};
+  return placeAt(projection, width / 2, height / 2) !== null;
+}
+
+/**
+ * Where a pixel is on a map: its longitude and latitude, or how far across and
+ * up the map it is, in percent, where the projection cannot be undone.
+ *
+ * Plot before 0.6.17, the version Quarto carries, does not give its projection
+ * away, and one of a plan rather than of the globe has no longitudes.
+ *
+ * @param projection - The plot's projection.
+ * @param x          - Horizontal pixel.
+ * @param y          - Vertical pixel.
+ * @returns The two coordinates, or `null` for a pixel off the globe.
+ */
+export function mapPlace(projection: PlotProjection | undefined, x: number, y: number): { x: number; y: number } | null {
+  const place = placeAt(projection, x, y);
+  if (place)
+    return { x: place.lon, y: place.lat };
+  if (!projection?.size || hasPlaces(projection))
+    return null;
+  const { width, height } = projection.size;
+  return { x: Number((100 * x / width).toFixed(1)), y: Number((100 * (1 - y / height)).toFixed(1)) };
+}
+
+/** The context with a map's two axes named, since Plot draws neither. */
+export function placeAxes(context: ConversionContext): ConversionContext {
+  return isMap(context.scales)
+    ? {
+        ...context,
+        axes: {
+          ...(hasPlaces(context.scales.projection)
+            ? { x: 'Longitude', y: 'Latitude' }
+            : { x: 'Across the map (%)', y: 'Up the map (%)' }),
+          ...definedOnly(context.axes),
+        },
+      }
+    : context;
+}
+
+/** An object without its undefined entries, so that it overrides only with values. */
+export function definedOnly<T extends object>(object: T): Partial<T> {
+  return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined)) as Partial<T>;
+}
+
 /**
  * Reads shaded regions as a choropleth.
  *
  * A region's value is its colour and its name is its `<title>`, the only place
- * Plot writes one. A map without titles says nowhere which region is which, so
- * it is not read, and the console says what would let it be.
+ * Plot writes one. A region without one is named by where it is.
  *
  * @param facet   - The mark's regions within one facet.
  * @param context - The conversion context.
- * @returns The layer, or `null` when the regions carry no values or no names.
+ * @returns The layer, or `null` when the regions carry no values.
  */
 export function convertGeo(facet: MarkFacet, context: ConversionContext): ConvertedMark | null {
-  const read = colorReader(context.scales.color);
-  if (!read)
+  // Only a colour of its own: a base map's is on the group around it.
+  const shades = readShades(context.scales.color, facet.elements.map(region => ({
+    color: region.getAttribute('fill') ?? region.getAttribute('stroke'),
+    written: markName(region),
+  })));
+  if (!shades)
     return null;
 
   const points: ChoroplethPoint[] = [];
   const drawn: Element[][] = [];
-  let unnamed = 0;
-  for (const region of facet.elements) {
-    const title = markName(region);
-    // Only a colour of its own: a base map's is on the group around it.
-    const value = read(region.getAttribute('fill') ?? region.getAttribute('stroke'), title);
+  for (const [index, region] of facet.elements.entries()) {
+    const value = shades.values[index];
     if (value === null)
       continue;
-    if (title === null) {
-      unnamed++;
-      continue;
-    }
+    const title = context.pointNames.get(region) ?? markName(region);
     const middle = regionCentre(region);
     const place = middle && placeAt(context.scales.projection, middle.x, middle.y);
     points.push({
-      x: regionName(title, value),
+      x: title === null ? placeName(place, points.length + 1) : regionName(title, value),
       y: value,
       // A centroid of rounded pixels; the rest of its digits say nothing.
       ...(place ? { lon: Number(place.lon.toFixed(4)), lat: Number(place.lat.toFixed(4)) } : {}),
     });
     drawn.push([region]);
-  }
-  if (unnamed > 0) {
-    console.warn(
-      `[maidr] Observable Plot: ${unnamed} shaded region${unnamed === 1 ? '' : 's'} of a geo mark `
-      + `ha${unnamed === 1 ? 's' : 've'} no name and cannot be announced. Give the mark a \`title\` channel holding each region's name.`,
-    );
   }
   if (points.length === 0)
     return null;
@@ -99,17 +144,38 @@ export function convertGeo(facet: MarkFacet, context: ConversionContext): Conver
       id: token,
       type: TraceType.CHOROPLETH,
       selectors: stampSeries(drawn, context.containerId, token),
-      axes: regionAxes(context),
+      axes: regionAxes(context, shades),
       data: points,
     },
   };
 }
 
+/**
+ * What a region without a name is called: where its middle is, or its number
+ * where the projection cannot be undone.
+ *
+ * @param place  - The region's middle.
+ * @param number - Its number in drawing order.
+ * @returns The name, such as `Region at 39.5°N, 116.9°W`.
+ */
+function placeName(place: LonLat | null, number: number): string {
+  if (!place)
+    return `Region ${number}`;
+  const lat = `${Math.abs(place.lat).toFixed(1)}°${place.lat < 0 ? 'S' : 'N'}`;
+  const lon = `${Math.abs(place.lon).toFixed(1)}°${place.lon < 0 ? 'W' : 'E'}`;
+  return `Region at ${lat}, ${lon}`;
+}
+
 /** A choropleth's value is on its y axis, named by the colour legend. */
-function regionAxes(context: ConversionContext): ReturnType<typeof axisConfig> {
+function regionAxes(context: ConversionContext, shades: Shades): ReturnType<typeof axisConfig> {
   const { x, y, z } = context.axes;
   const value = y ?? z ?? context.colorLabel;
-  return { x: { label: x ?? 'Region' }, ...(value ? { y: { label: value } } : {}) };
+  return {
+    x: { label: x ?? 'Region' },
+    ...(value || shades.format
+      ? { y: { ...(value ? { label: value } : {}), ...(shades.format ? { format: shades.format } : {}) } }
+      : {}),
+  };
 }
 
 /**
@@ -157,28 +223,70 @@ function regionCentre(region: Element): { x: number; y: number } | null {
  * Reads the levels of a contour or density mark.
  *
  * Plot draws one path per level, holding a ring for each place the field
- * reaches it, and the level is the path's colour. Where a ring meets the edge
+ * reaches it, and the level is the path's colour, or its place among the paths
+ * where they all have one colour. Where a ring meets the edge
  * of the plot it follows the edge back, which is where the picture ends and
  * not where the field has that value, so only the part inside is read.
  *
  * @param facet   - The mark's paths within one facet.
  * @param context - The conversion context.
- * @returns The layer, or `null` when the levels are not in the colours, as for
- *          a density drawn in one stroke, or the axes cannot be inverted.
+ * @returns The layer, or `null` when the axes cannot be inverted or no level is
+ *          drawn inside the plot.
  */
-export function convertContour(facet: MarkFacet, context: ConversionContext): ConvertedMark | null {
+export function convertContour(facet: MarkFacet, context: ConversionContext): ConvertedMark | ConvertedMark[] | null {
   const { scales } = context;
-  const read = colorReader(scales.color);
-  if (!read || !isContinuous(scales.x) || !isContinuous(scales.y))
+  if (!isMap(scales) && (!isContinuous(scales.x) || !isContinuous(scales.y)))
     return null;
-  const frame = { x: scaleEnds(scales.x?.range), y: scaleEnds(scales.y?.range) };
+  const read = colorReader(scales.color);
+  // A level nothing reaches is a path without a shape.
+  const paths = facet.elements.filter(path => path.getAttribute('d'));
+  const levels = paths.map(path => read?.(strokeOrFill(path), markName(path)) ?? null);
+  if (!levels.includes(null))
+    return contourLayer(paths, levels, context, context.colorLabel);
 
+  // The levels are drawn in one colour, or in one for each group. They are
+  // drawn in order, from the lowest, so each is known by its place.
+  const groups = new Map<string | null, Element[]>();
+  for (const path of paths) {
+    const group = isContinuous(scales.color)
+      ? null
+      : valueAtColor(scales.color, path.getAttribute('stroke') ?? path.getAttribute('fill'));
+    const name = group === null ? null : String(group);
+    groups.set(name, [...groups.get(name) ?? [], path]);
+  }
+  return [...groups].flatMap(([name, own]) => {
+    const converted = contourLayer(own, null, context, 'Level');
+    if (!converted)
+      return [];
+    return [name === null ? converted : { ...converted, layer: { ...converted.layer, name } }];
+  });
+}
+
+/**
+ * Builds the layer of a set of levels.
+ *
+ * @param paths   - A path per level.
+ * @param levels  - The level of each, or `null` to number those drawn.
+ * @param context - The conversion context.
+ * @param label   - What a level is called.
+ * @returns The layer, or `null` when no level is drawn inside the plot.
+ */
+function contourLayer(
+  paths: readonly Element[],
+  levels: readonly (number | null)[] | null,
+  context: ConversionContext,
+  label: string | undefined,
+): ConvertedMark | null {
+  const { scales } = context;
+  // A map has no range of its own; its levels are traced to the edges of it.
+  const vertices = isMap(scales) ? paths.flatMap(path => readPathData(path.getAttribute('d') ?? '')?.vertices ?? []) : [];
+  const frame = isMap(scales)
+    ? { x: extent(vertices.map(vertex => vertex.x)), y: extent(vertices.map(vertex => vertex.y)) }
+    : { x: extent(scales.x?.range), y: extent(scales.y?.range) };
   const data: ContourPoint[][] = [];
   const drawn: Element[][] = [];
-  for (const path of facet.elements) {
-    const level = read(strokeOrFill(path), markName(path));
-    if (level === null)
-      return null;
+  for (const [index, path] of paths.entries()) {
+    const level = levels ? levels[index] ?? undefined : new Set(drawn.flat()).size + 1;
     for (const ring of (path.getAttribute('d') ?? '').split(/(?=M)/)) {
       const outline = readPathData(ring);
       if (!outline)
@@ -186,8 +294,9 @@ export function convertContour(facet: MarkFacet, context: ConversionContext): Co
       for (const curve of insideFrame(outline.vertices, frame)) {
         const points: ContourPoint[] = [];
         for (const vertex of thinned(curve)) {
-          const x = pathValue(scales.x, vertex.x, outline.pixelError);
-          const y = toNumber(pathValue(scales.y, vertex.y, outline.pixelError));
+          const place = isMap(scales) ? mapPlace(scales.projection, vertex.x, vertex.y) : null;
+          const x = place ? Number(place.x.toFixed(2)) : pathValue(scales.x, vertex.x, outline.pixelError);
+          const y = place ? Number(place.y.toFixed(2)) : toNumber(pathValue(scales.y, vertex.y, outline.pixelError));
           if (x !== null && y !== null)
             points.push({ x, y, level, svg_x: vertex.x, svg_y: vertex.y });
         }
@@ -203,24 +312,28 @@ export function convertContour(facet: MarkFacet, context: ConversionContext): Co
 
   const token = `L${context.layerCount++}`;
   // A level's curves share its path, so they share its selector too.
-  const paths = [...new Set(drawn.flat())];
-  const selectors = stampSeries(paths.map(path => [path]), context.containerId, token);
+  const kept = [...new Set(drawn.flat())];
+  const selectors = stampSeries(kept.map(path => [path]), context.containerId, token);
   return {
     legend: [],
     layer: {
       id: token,
       type: TraceType.CONTOUR,
-      selectors: drawn.map(([path]) => selectors[paths.indexOf(path)]),
-      axes: axisConfig(context, context.colorLabel),
+      selectors: drawn.map(([path]) => selectors[kept.indexOf(path)]),
+      axes: axisConfig(placeAxes(context), label),
       data,
     },
   };
 }
 
-/** The two ends of a scale's range, in pixels. */
-function scaleEnds(range: unknown[] | undefined): [number, number] {
-  const ends = (range ?? []).map(Number);
-  return [Math.min(...ends), Math.max(...ends)];
+/** The least and the greatest of a list of pixels. */
+function extent(pixels: readonly unknown[] | undefined): [number, number] {
+  let [low, high] = [Infinity, -Infinity];
+  for (const pixel of (pixels ?? []).map(Number)) {
+    low = Math.min(low, pixel);
+    high = Math.max(high, pixel);
+  }
+  return [low, high];
 }
 
 /** A vertex of a drawn path. */

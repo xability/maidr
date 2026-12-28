@@ -310,6 +310,7 @@ export const model = {
   'model.quadrantLowerLeft': 'lower left',
   'model.quadrantLowerRight': 'lower right',
   'model.asideName': 'Name',
+  'model.asideDirection': 'Direction',
   'model.scatterAll': 'All groups',
   'model.scatterAllGroups': 'All {label} groups',
   'model.scatterCategory': '{label}: {category}',

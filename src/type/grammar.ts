@@ -1820,6 +1820,17 @@ export interface ScatterPoint {
    */
   label?: string;
   /**
+   * Which way the point's mark points, in degrees clockwise from straight up:
+   * the arrow of a wind map or a flow field.
+   *
+   * Announced after the coordinates and given a column of the description's
+   * table. It is a property of the mark and moves nothing.
+   *
+   * @example
+   * { x: -122.4, y: 37.8, z: 12, direction: 270 }
+   */
+  direction?: number;
+  /**
    * The name of the category `x` is a position for, when the x axis carries
    * names rather than measurements.
    *

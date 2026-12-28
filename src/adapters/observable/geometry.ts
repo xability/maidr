@@ -5,6 +5,7 @@
 
 import type { StepDirection } from '@type/grammar';
 import type { PlotScale } from './types';
+import { curveSamples, pathCommands } from './curves';
 import { cleanToGeometry, dataError, isTemporal, snapTime, valueAtPixel } from './scales';
 
 /** Reads a numeric attribute, or `null` when it is absent or not a number. */
@@ -133,11 +134,11 @@ export function readPathData(
  * Parses the vertices of a line or area path.
  *
  * Plot draws a line through a curve, and only an interpolating curve passes
- * through its data points — `curveBasis` and friends draw a smoothed path
- * whose command endpoints are not the data. Plot binds the datum indices to
- * the path element, which gives the count the parse has to match: when it does
- * not, the curve is not interpolating and the mark is skipped rather than
- * announced wrongly.
+ * through its data points. `curveBasis` and friends draw a smoothed path whose
+ * command endpoints are not the data, and {@link curveSamples} works the data
+ * back out of it. Plot binds the datum indices to the path element, which gives
+ * the count the parse has to match: when nothing matches it, the mark is
+ * skipped rather than announced wrongly.
  *
  * An area path is a closed loop — the series, then the baseline back — so only
  * its first half is data.
@@ -226,6 +227,27 @@ function parseRun(d: string, expected: number | null, isArea: boolean, onItsSide
   // Several pieces with nothing to say which samples each holds.
   if (subpaths > 1)
     return null;
+
+  // A curve that does not run through its samples gives them back by rule. Each
+  // edge of an area is such a curve of its own, the second drawn backwards.
+  const commands = pathCommands(d);
+  const edges = isArea
+    ? [commands.slice(0, commands.length / 2), commands.slice(commands.length / 2)]
+    : [commands];
+  const curves = isArea && commands.length % 2 !== 0
+    ? []
+    : edges.map(edge => curveSamples(edge, expected, pixelError));
+  const [curve, floor] = curves;
+  if (curve && (!isArea || floor)) {
+    const turned = (points: { x: number; y: number }[]): { x: number; y: number }[] =>
+      onItsSide ? points.map(({ x, y }) => ({ x: y, y: x })) : points;
+    return {
+      vertices: turned(curve.samples),
+      ...(floor ? { lower: turned(floor.samples).reverse() } : {}),
+      pixelError: pixelError * curve.spread,
+      gaps: [],
+    };
+  }
 
   if (isArea) {
     // The loop is the series followed by the baseline back, so an even vertex
@@ -491,4 +513,63 @@ export function tickCentre(element: Element): { x: number; y: number } | null {
     return null;
 
   return { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
+}
+
+/** Whether an element is a `<path>`. */
+export function isPath(element: Element): boolean {
+  return element.tagName.toLowerCase() === 'path';
+}
+
+/**
+ * The first and last vertex of a path's first subpath, and their precision.
+ *
+ * @param d     - The `d` attribute.
+ * @param bends - Whether the path may turn on the way, as a link along a great
+ *                circle of a map does.
+ * @returns The two ends and their quantum, or `null` when there are not two.
+ */
+export function firstSubpathEnds(
+  d: string,
+  bends = false,
+): { from: { x: number; y: number }; to: { x: number; y: number }; pixelError: number } | null {
+  const vertices: { x: number; y: number }[] = [];
+  let decimals = 0;
+  const commands = d.match(/[MLCA][^MLCAZ]*/gi) ?? [];
+  for (const [index, command] of commands.entries()) {
+    // A second `M` opens the next subpath, which for an arrow is its head.
+    if (index > 0 && command[0].toUpperCase() === 'M')
+      break;
+    const written = command.slice(1).match(/-?\d*\.?\d+(?:e[+-]?\d+)?/gi) ?? [];
+    const numbers = written.map(Number.parseFloat);
+    if (numbers.length < 2)
+      continue;
+    for (const text of written)
+      decimals = Math.max(decimals, (text.split('.')[1] ?? '').length);
+    const x = numbers[numbers.length - 2];
+    const y = numbers[numbers.length - 1];
+    if (Number.isFinite(x) && Number.isFinite(y))
+      vertices.push({ x, y });
+  }
+  // Exactly two. A link has two endpoints and a `curve` joins them with a
+  // single command — `bump-x` writes one `C`, whose control points are not
+  // separate vertices — so a first subpath carrying more than two is not a
+  // link, and guessing which of them were the ends would be inventing a span.
+  if (vertices.length !== 2 && !(bends && vertices.length > 2))
+    return null;
+
+  return {
+    from: vertices[0],
+    to: vertices[vertices.length - 1],
+    // Half the smallest step the coordinates were written at, as
+    // {@link readPathGeometry} computes it for the same reason.
+    pixelError: 0.5 * 10 ** -decimals,
+  };
+}
+
+/** The middle of an `<image>`, which Plot places by its corner. */
+export function imageCentre(element: Element): { x: number; y: number } | null {
+  const [x, y, width, height] = ['x', 'y', 'width', 'height'].map(name => attributeNumber(element, name));
+  return x === null || y === null || width === null || height === null
+    ? null
+    : { x: x + width / 2, y: y + height / 2 };
 }

@@ -301,6 +301,7 @@ export const model = {
   'model.quadrantLowerLeft': '왼쪽 아래',
   'model.quadrantLowerRight': '오른쪽 아래',
   'model.asideName': '이름',
+  'model.asideDirection': '방향',
   'model.scatterAll': '모든 그룹',
   'model.scatterAllGroups': '{label}의 모든 그룹',
   'model.scatterCategory': '{label}: {category}',

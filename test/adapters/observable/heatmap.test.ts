@@ -49,13 +49,61 @@ describe('a cell mark shaded by a number', () => {
     expect((layers[0].data as HeatmapData).points).toEqual(VALUES);
   });
 
-  it('is not read when its colours stand for categories or for classes', () => {
-    expect(read('cellCategories').layers).toEqual([]);
-    expect(read('cellThresholds').layers).toEqual([]);
+  it('holds a category as its place in the legend, named by the format', () => {
+    const [layer] = read('cellCategories').layers;
+
+    expect((layer.data as HeatmapData).points).toEqual([[1, 0, 0], [1, 0, null]]);
+    expect(named(layer)).toEqual(['high', 'low']);
+  });
+
+  it('holds a class of a threshold scale the same way', () => {
+    const [layer] = read('cellThresholds').layers;
+
+    expect(named(layer)).toEqual(['below 12', '12 to 18', '18 or more']);
+    expect((layer.data as HeatmapData).points).toEqual(
+      VALUES.map(row => row.map(value => value === null ? null : value < 12 ? 0 : value < 18 ? 1 : 2)),
+    );
   });
 
   it('is read from classes of colour when each title states the value', () => {
     expect((read('cellThresholdTitles').layers[0].data as HeatmapData).points).toEqual(VALUES);
+  });
+});
+
+/** What a layer's format calls each class of its colours. */
+function named(layer: MaidrLayer): string[] {
+  // eslint-disable-next-line no-new-func
+  const name = new Function('value', layer.axes?.z?.format?.function ?? '') as (value: number) => string;
+  return [0, 1, 2].map(name).filter((text, place) => text !== String(place));
+}
+
+describe('a raster', () => {
+  it('is read off its image, a cell per pixel, top row first', () => {
+    const { document, layers: [layer] } = read('rasterGrid');
+
+    expect(layer.type).toBe(TraceType.HEATMAP);
+    expect(layer.data).toEqual({
+      x: ['0 - 1', '1 - 2', '2 - 3', '3 - 4'],
+      y: ['2 - 3', '1 - 2', '0 - 1'],
+      points: [[40, 45, 50, 55], [20, 25, 30, 35], [0, 5, 10, 15]],
+      xEdges: [0, 1, 2, 3, 4],
+      yEdges: [3, 2, 1, 0],
+    });
+    expect(document.querySelectorAll(layer.selectors as string)).toHaveLength(1);
+  });
+
+  it('names the categories its pixels are coloured for', () => {
+    const [layer] = read('rasterClasses').layers;
+
+    expect(named(layer)).toEqual(['a', 'b', 'c']);
+    expect((layer.data as HeatmapData).points).toEqual([[2, 2, 0, 0], [0, 1, 0, 1]]);
+  });
+
+  it('is left alone when its image cannot be decoded', () => {
+    const { element, svg } = mountFixture('rasterGrid');
+    svg.querySelector('image')?.setAttribute('xlink:href', 'data:image/png;base64,iVBORw0KGgo=');
+
+    expect(observablePlotToMaidr(element)).toBeNull();
   });
 });
 

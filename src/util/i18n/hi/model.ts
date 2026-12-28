@@ -295,6 +295,7 @@ export const model = {
   'model.quadrantLowerLeft': 'नीचे बाएँ',
   'model.quadrantLowerRight': 'नीचे दाएँ',
   'model.asideName': 'नाम',
+  'model.asideDirection': 'दिशा',
   'model.scatterAll': 'सभी समूह',
   'model.scatterAllGroups': '{label} के सभी समूह',
   'model.scatterCategory': '{label}: {category}',

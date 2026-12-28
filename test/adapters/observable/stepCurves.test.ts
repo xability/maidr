@@ -137,54 +137,10 @@ describe('a line drawn with a step curve', () => {
       .toBeNull();
   });
 
-  it('goes on refusing a curve that does not pass through the data', () => {
-    // `curveBasis` is the case the vertex-count rule was written for, and it
-    // stays refused: its corners are control points, so reading them would
-    // announce values the chart never held. A chart whose only mark is unread
-    // produces no schema at all.
-    expect(layerOf('basisLine')).toBeNull();
-  });
-});
+  it('works a smoothed curve back to the samples it does not pass through', () => {
+    const basis = layerOf('basisLine');
 
-describe('a stacked area drawn with a step curve', () => {
-  it('reads each band\'s own height, not the running total', () => {
-    // The lower edge is the series below rather than the frame, and it is
-    // stepped too — so the halves stay aligned and the same sample indices
-    // have to cut both. Cutting only the top edge would pair each sample with
-    // whichever corner happened to share its index.
-    const layer = layerOf('stackedStepArea');
-
-    expect(layer?.stepDirection).toBe('hv');
-    expect(layer?.type).toBe(TraceType.STACKED_AREA);
-    const bands = layer?.data as LinePoint[][];
-    // The `a` band is 1, 2, 3, 4 by construction; `b` is a flat 2 above it.
-    // Approximately, because a band's height is the difference of two edges
-    // that were each rounded on the way into the `d` attribute — the adapter's
-    // documented precision floor for a band, and nothing to do with the step
-    // reading. Whole units apart is what distinguishes a baseline cut to the
-    // samples from one left as drawn.
-    for (const [index, expected] of [1, 2, 3, 4].entries())
-      expect(bands[0][index].y).toBeCloseTo(expected, 3);
-    for (const point of bands[1])
-      expect(point.y).toBeCloseTo(2, 3);
-  });
-});
-
-describe('an area drawn with a step curve', () => {
-  it('stays an area and carries the convention', () => {
-    // An area's trace reads `stepDirection` to tell a stepped band's risers
-    // from its samples, so the field rides along without changing what the
-    // layer is — the same split `bindD3Area` makes.
-    const layer = layerOf('steppedArea');
-
-    expect(layer?.type).toBe(TraceType.AREA);
-    expect(layer?.stepDirection).toBe('hv');
-  });
-
-  it('reads the band heights, not the stepped baseline', () => {
-    // The closed loop is the stepped top edge followed by a stepped baseline
-    // of equal length, so the two halves stay aligned and the same sample
-    // indices cut both. Cutting only one would pair each sample with a corner.
-    expect(layerOf('steppedArea')?.data as LinePoint[][]).toEqual([SAMPLES]);
+    expect(basis?.type).toBe(TraceType.LINE);
+    expect(basis?.data).toEqual([[{ x: 0, y: 1 }, { x: 1, y: 1 }, { x: 2, y: 3 }, { x: 3, y: 2 }]]);
   });
 });

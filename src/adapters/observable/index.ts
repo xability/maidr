@@ -22,7 +22,9 @@
  * dot plot on a categorical axis, a hexbin, or a rug on a single axis), `tick`
  * (a strip plot, or a rug), `image`, `line` and `area` (one series per drawn
  * path, with the step curves read as steps and a band as intervals),
- * `linearRegressionX` / `linearRegressionY` (the fitted line, as a smooth),
+ * `raster` (a heatmap read off its image), `voronoi` (the points its cells were
+ * drawn around), `delaunay link` and `delaunay mesh` (networks), `hull` (an
+ * outline), `linearRegressionX` / `linearRegressionY` (the fitted line, as a smooth),
  * `waffle` (counted from the cells rather than inverted from a colour),
  * `link` / `arrow`, `rule` (intervals, error bars, candlesticks), `vector`
  * (which is also what `Plot.spike` draws), `geo` (a choropleth), `contour` and
@@ -33,7 +35,8 @@
  *
  * A `link`, an `arrow` and a `rule` each draw a segment between two points,
  * which is a span in a lane when its ends share the other coordinate — read as
- * a gantt. A spike stands a magnitude at a place, read as a scatter carrying
+ * a gantt. Links that meet are the edges of a network, or of a directed graph
+ * when they are arrows. A spike stands a magnitude at a place, read as a scatter carrying
  * `z`, which the trace speaks and sounds alongside the position.
  *
  * A `text` mark is the same markup put to two uses, and where it sits says
@@ -47,12 +50,10 @@
  * ### Marks it does not
  *
  * A mark is handed back when reading it would mean announcing something the
- * drawing does not state: colours that stand for a category or a class rather
- * than for a number; a `density` drawn in one colour; a map whose regions carry
- * no names; a `vector` that points somewhere, since the grammar has no field for
- * a bearing; a `rule` whose lines all share an end beside other marks, which is
- * a reference line or a lollipop's stem; and a line drawn through control points
- * that are not data points. `raster` and `voronoi` are not read.
+ * drawing does not state: colours that could each be several numbers; a `rule`
+ * whose lines all share an end beside other marks, which is a reference line or
+ * a lollipop's stem; the borders of a `voronoi` with no points to go with them;
+ * and a line whose path no curve of Plot's explains.
  * `docs/observable.md` gives each case and the reasoning behind it.
  *
  * @example
