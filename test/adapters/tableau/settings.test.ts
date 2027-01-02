@@ -32,7 +32,7 @@ describe('parseTableauSettings', () => {
           orientation: 'horz',
           axes: { x: 'Sales (USD)', y: 'Region' },
         },
-        'Trend': { title: 'Sales over time', stepDirection: 'hv' },
+        'Trend': { title: 'Sales over time', stepDirection: 'hv', xOrder: ['2023', '2024'] },
         'Genes': { traceType: 'heat', xClusters: { s1: 'Control' }, yClusters: ['K1', 2, null] },
         'Scratch': { skip: true },
       },
@@ -65,6 +65,15 @@ describe('parseTableauSettings', () => {
   ])('refuses clusters given as %s', (_label, clusters) => {
     expect(parseTableauSettings(`{"overrides":{"Genes":{"xClusters":${clusters}}}}`).error).toBe(
       'overrides["Genes"].xClusters must be an object from label to cluster name, or a list of cluster names.',
+    );
+  });
+
+  it.each([
+    ['a name alone', '"East"'],
+    ['a list holding a number', '["East", 2024]'],
+  ])('refuses an xOrder given as %s', (_label, order) => {
+    expect(parseTableauSettings(`{"overrides":{"Sales":{"xOrder":${order}}}}`).error).toBe(
+      'overrides["Sales"].xOrder must be a list of strings.',
     );
   });
 

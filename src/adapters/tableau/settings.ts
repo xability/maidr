@@ -26,7 +26,7 @@ const STEP_DIRECTIONS: ReadonlySet<StepDirection> = new Set<StepDirection>(['hv'
 const LAYOUTS: ReadonlySet<string> = new Set(['grid', 'column']);
 
 const OPTION_KEYS = ['id', 'title', 'live', 'worksheets', 'overrides', 'anchorLabel', 'layout'] as const;
-const OVERRIDE_KEYS = ['skip', 'traceType', 'title', 'x', 'y', 'z', 'orientation', 'stepDirection', 'axes', 'xClusters', 'yClusters'] as const;
+const OVERRIDE_KEYS = ['skip', 'traceType', 'title', 'x', 'y', 'z', 'xOrder', 'orientation', 'stepDirection', 'axes', 'xClusters', 'yClusters'] as const;
 const AXIS_KEYS = ['x', 'y', 'z'] as const;
 
 /**
@@ -129,6 +129,11 @@ function checkOverride(value: unknown, where: string): string | null {
         break;
       case 'stepDirection':
         problem = checkOneOf(field, STEP_DIRECTIONS, path);
+        break;
+      case 'xOrder':
+        problem = Array.isArray(field) && field.every(name => typeof name === 'string')
+          ? null
+          : `${path} must be a list of strings.`;
         break;
       case 'axes':
         problem = checkAxes(field, path);
