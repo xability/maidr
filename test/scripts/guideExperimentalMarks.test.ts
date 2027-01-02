@@ -328,7 +328,7 @@ const GUIDES: Record<string, Guide> = {
   'observable': {
     heading: '## What it reads',
     column: 1,
-    minRows: { stable: 17, experimental: 8 },
+    minRows: { stable: 22, experimental: 15 },
     examples: { after: '## What it reads', before: '## What it does not read', level: '##', min: 11 },
     labels: {
       '100% stacked bar': ['stacked_normalized_bar'],
@@ -342,6 +342,7 @@ const GUIDES: Record<string, Guide> = {
       // Example sections are named after Plot's marks, not charts.
       'hexbins': ['hexbin'],
       'precision-recall curves': ['pr_curve'],
+      'gaps in a line': ['line'],
       'regression lines': ['smooth'],
       '100% stacked charts': ['stacked_normalized_bar', 'stacked_normalized_area'],
       'step curves': ['step'],
@@ -353,6 +354,16 @@ const GUIDES: Record<string, Guide> = {
       'text marks': ['point'],
       'box plots': ['box'],
       'trees': ['tree'],
+      'rug': ['rug'],
+      'lines named by text, and lines with a band': ['line'],
+      'values drawn as colours': ['heat'],
+      'candlesticks': ['candlestick'],
+      'gantt bars and waterfalls': ['gantt', 'waterfall'],
+      'observations along one axis': ['rug'],
+      'maps': ['choropleth'],
+      'contours': ['contour'],
+      'rasters': ['heat'],
+      'neighbours: voronoi, delaunay and hull': ['point', 'line'],
     },
   },
   'amcharts': {

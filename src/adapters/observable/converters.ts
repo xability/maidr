@@ -14,18 +14,15 @@
  * removes, so a bar drawn for `3.14159` is announced as `3.14159`. Three things
  * are less exact than that, and none of them is presented as though it were:
  *
- * - **Marks whose value lives in a colour.** A `cell` mark encodes its
- *   magnitude as an 8-bit fill, so several distinct values render as one
- *   colour and no inversion can tell them apart. `contour` is the same
- *   problem — the level is carried only by the band's fill, sampled from a
- *   continuous scale rather than a thresholded one — and `density` is worse,
- *   drawing every isoline in one stroke colour so the level is not encoded at
- *   all. All three are skipped rather than announced approximately (#1084).
- * - **Lines drawn with a non-interpolating curve.** `curveBasis` and
- *   `curveBundle` draw through control points that are not data points. The
- *   adapter detects the mismatch — Plot binds the datum indices to the path,
- *   so the expected count is known — and skips the mark instead of announcing
- *   the control polygon.
+ * - **Marks whose value lives in a colour.** A `cell`, a `contour` or a shaded
+ *   region keeps its number only in an 8-bit fill, so what comes back is the
+ *   roundest number that is drawn in exactly that colour: {@link colorReader}
+ *   gives the detail. A scale made of steps names its class instead. Where one
+ *   colour covers too much of the scale to name a number, the mark is skipped
+ *   unless its own text or title states the value.
+ * - **Lines drawn with a non-interpolating curve.** `curveBasis` and its like
+ *   draw through control points that are not data points. `curves.ts` works the
+ *   samples back from them, which Plot's datum indices on the path check.
  * - **Every line and area, a little.** Their vertices are read back out of the
  *   path's `d` attribute, where the serializer already rounded each
  *   coordinate, so the value is rounded to the precision that quantum buys and
@@ -37,12 +34,10 @@
 import type { PercentileBandPlan, ResolvedBandEdges } from '@adapters/shared/percentileBandOption';
 import type {
   AxisConfig,
-  AxisFormat,
   BarPoint,
   BoxPoint,
   BoxSelector,
-  GanttData,
-  GanttPoint,
+  ErrorBarPoint,
   HistogramPoint,
   LinePoint,
   Maidr,
@@ -54,6 +49,9 @@ import type {
   StepDirection,
   TreemapPoint,
 } from '@type/grammar';
+import type { ConversionContext, ConvertedMark } from './context';
+import type { ParsedPath } from './geometry';
+import type { LaneInterval } from './intervals';
 import type { BoxComposite, MarkFacet, TreeComposite } from './introspect';
 import type { MarkDatum, ObservablePlotOptions, PlotScale, PlotScales } from './types';
 import {
@@ -67,62 +65,78 @@ import { Orientation, TraceType } from '@type/grammar';
 import { withLogScale } from '../shared/logScale';
 import { toCategoryShares, toSegmentedShares } from '../shared/normalize';
 import { readTimesOfDay } from '../shared/timeOfDay';
+import { colorReader, numbersIn } from './color';
+import { axisConfig, LONE_CATEGORY } from './context';
+import {
+  attributeNumber,
+  datumIndices,
+  dotCentre,
+  firstSubpathEnds,
+  imageCentre,
+  isPath,
+  markName,
+  parsePathVertices,
+  pathValue,
+  readPathData,
+  readPathGeometry,
+  strokeOrFill,
+  tickCentre,
+  translateOf,
+} from './geometry';
+import { convertHeatmap } from './heatmap';
+import {
+  buildGantt,
+  buildIntervalLayer,
+  candleComposites,
+  convertCandles,
+  convertFloatingBars,
+  convertRuleIntervals,
+  holdsSeparateBars,
+  settleIntervals,
+} from './intervals';
 import {
   boxComposites,
+  drawsAxis,
   findMarkGroups,
   readAxisLabel,
+  readColorLabel,
   readTitles,
   resolveSvg,
   splitFacets,
   TREE_PATH_SEPARATOR,
   treeComposite,
 } from './introspect';
+import { convertContour, convertGeo, isMap, mapPlace, placeAxes } from './maps';
+import { convertNetwork, joinLinks, spotsOf } from './network';
+import { convertRaster } from './raster';
+import { convertLoneAxisDots, convertPositionLines } from './rug';
 import {
+  asKey,
   bandIntervals,
   cleanNumber,
   cleanToGeometry,
   deriveScale,
+  insetFreeIntervals,
   isContinuous,
   isDiscrete,
   isTemporal,
   readScales,
+  snapTime,
   toNumber,
   valueAtColor,
   valueAtPixel,
 } from './scales';
 import { orderElements, stampLayer, stampSeries } from './selectors';
+import { convertHull, meshLinks, voronoiCentres } from './voronoi';
 
 /** Prefix for generated element ids and the log prefix for adapter warnings. */
 const PREFIX = 'maidr-observable';
 
 /**
- * Everything a mark conversion needs that is not the mark itself.
+ * The step Plot writes a path coordinate at — three decimals, measured across
+ * every mark this adapter reads.
  */
-interface ConversionContext {
-  /** The plot's scales, after any tick-derived fallback. */
-  scales: PlotScales;
-  /** Id stamped on the plot's `<svg>`, which scopes every selector. */
-  containerId: string;
-  /** Axis labels, resolved from options or the rendered axis. */
-  axes: { x?: string; y?: string; z?: string };
-  /** Caller-supplied trace-type overrides, keyed by Plot's mark label. */
-  markTypes: Record<string, string>;
-  /** Which axes carry dates, and so need a date format on the announcement. */
-  temporal: { x: boolean; y: boolean };
-  /** Running count of emitted layers, used to make selector tokens unique. */
-  layerCount: number;
-  /**
-   * What each drawn point *is*, keyed by the element that draws it.
-   *
-   * Filled by {@link labelOverlays} from a `text` mark that turned out to be
-   * another mark's labels rather than a series of its own. A mark that names
-   * its own points -- a tree's dots carry the node path in a `<title>` --
-   * needs no entry here; {@link markName} finds those on the element.
-   */
-  pointNames: Map<Element, string>;
-  /** The fan charts the caller declared, validated. */
-  fans: PercentileBandPlan[];
-}
+const PATH_QUANTUM = 0.001;
 
 /**
  * Builds a MAIDR schema from a rendered Observable Plot chart.
@@ -142,6 +156,8 @@ export function observablePlotToMaidr(
   const scales = resolveScales(element, svg);
   const containerId = ensureContainerId(svg, PREFIX);
   const titles = readTitles(element);
+  // `ariaLabel` is what an author names a chart by when they draw no title.
+  const title = options.title ?? titles.title ?? (svg.getAttribute('aria-label')?.trim() || undefined);
 
   const context: ConversionContext = {
     scales,
@@ -153,8 +169,10 @@ export function observablePlotToMaidr(
     },
     markTypes: options.markTypes ?? {},
     temporal: { x: isTemporal(scales.x), y: isTemporal(scales.y) },
+    unread: { x: !scales.x && drawsAxis(svg, 'x'), y: !scales.y && drawsAxis(svg, 'y') },
     layerCount: 0,
     pointNames: new Map<Element, string>(),
+    colorLabel: scales.color?.label || readColorLabel(element),
     fans: readPercentileBandOptions(options.percentileBands, 'Observable Plot'),
   };
 
@@ -170,7 +188,7 @@ export function observablePlotToMaidr(
 
   return {
     id: options.id ?? nextId(PREFIX),
-    ...(options.title ?? titles.title ? { title: options.title ?? titles.title } : {}),
+    ...(title ? { title } : {}),
     ...(options.subtitle ?? titles.subtitle ? { subtitle: options.subtitle ?? titles.subtitle } : {}),
     ...(options.caption ?? titles.caption ? { caption: options.caption ?? titles.caption } : {}),
     ...(figureAxes ? { axes: figureAxes } : {}),
@@ -196,7 +214,35 @@ function resolveScales(element: Element, svg: Element): PlotScales {
     scales.x = deriveScale(svg, 'x');
   if (!scales.y)
     scales.y = deriveScale(svg, 'y');
+  if (scales.projection || (!scales.x && !scales.y && drawsMap(svg))) {
+    const [width, height] = [attributeNumber(svg, 'width'), attributeNumber(svg, 'height')];
+    // Its own functions stay on the projection Plot gave.
+    scales.projection = {
+      invert: scales.projection?.invert?.bind(scales.projection),
+      ...(width && height ? { size: { width, height } } : {}),
+    };
+  }
   return scales;
+}
+
+/**
+ * Whether a plot without scales is drawn through a projection.
+ *
+ * Plot before 0.6.17 does not say so. It draws regions or a field, or a dot at a place of
+ * its own in both directions, without a scale only on a map.
+ *
+ * @param svg - The plot's `<svg>`.
+ * @returns True for a map.
+ */
+function drawsMap(svg: Element): boolean {
+  return findMarkGroups(svg).some(({ label, group }) => {
+    if (['geo', 'raster', 'contour', 'density'].includes(label))
+      return true;
+    const places = splitFacets(group).flatMap(({ elements }) => elements.flatMap(element => dotCentre(element) ?? []));
+    return ['dot', 'text', 'vector'].includes(label)
+      && new Set(places.map(({ x }) => x)).size > 1
+      && new Set(places.map(({ y }) => y)).size > 1;
+  });
 }
 
 /** One facet cell of the plot, with the layers drawn inside it. */
@@ -221,6 +267,7 @@ interface FacetCell {
  */
 function collectFacetCells(svg: Element, context: ConversionContext): FacetCell[] {
   const cells = new Map<string, FacetCell>();
+  const marks = new Map<string, ConvertedMark[]>();
   const groups = findMarkGroups(svg);
   // A box plot is four marks that only mean anything together. They are read as
   // one layer here and skipped in the loop below, where the interquartile box
@@ -260,12 +307,8 @@ function collectFacetCells(svg: Element, context: ConversionContext): FacetCell[
       layers: [],
       legend: [],
     };
-    cell.layers.push(converted.layer);
-    for (const name of converted.legend) {
-      if (!cell.legend.includes(name))
-        cell.legend.push(name);
-    }
     cells.set(key, cell);
+    marks.set(key, [...(marks.get(key) ?? []), converted]);
   };
 
   for (const composite of composites) {
@@ -284,6 +327,17 @@ function collectFacetCells(svg: Element, context: ConversionContext): FacetCell[
       place(facet, converted);
   }
 
+  // A candlestick chart is two rules, a wick and a body, which apart are read
+  // as two unrelated sets of intervals.
+  for (const composite of candleComposites(groups, claimed)) {
+    const candles = convertCandles(composite, groups, context);
+    if (candles.length === 0)
+      continue;
+    claimed.add(composite.wick).add(composite.body);
+    for (const { facet, converted } of candles)
+      place(facet, converted);
+  }
+
   if (tree) {
     for (const { facet, converted } of convertTreeComposite(tree, groups, context))
       place(facet, converted);
@@ -293,14 +347,21 @@ function collectFacetCells(svg: Element, context: ConversionContext): FacetCell[
     if (claimed.has(index))
       continue;
     for (const facet of splitFacets(group)) {
-      const converted = convertMark(label, facet, context);
-      if (!converted)
-        continue;
-
-      place(facet, converted);
+      for (const converted of [convertMark(label, facet, context) ?? []].flat())
+        place(facet, converted);
     }
   }
 
+  // What an interval belongs to is known once every mark around it is read.
+  for (const [key, cell] of cells) {
+    for (const converted of settleIntervals(marks.get(key) ?? [])) {
+      cell.layers.push(converted.layer);
+      for (const name of converted.legend) {
+        if (!cell.legend.includes(name))
+          cell.legend.push(name);
+      }
+    }
+  }
   return Array.from(cells.values());
 }
 
@@ -434,14 +495,9 @@ function figureLevelAxes(
   };
 }
 
-/** A converted mark: its layer, and any series names it contributed. */
-interface ConvertedMark {
-  layer: MaidrLayer;
-  legend: string[];
-}
-
 /**
- * Converts one mark, in one facet, into a layer.
+ * Converts one mark, in one facet, into a layer -- or into one per series,
+ * where the series share positions and only their colours tell them apart.
  *
  * @param label   - The mark's Plot `aria-label`, which names its kind.
  * @param facet   - The mark's elements within one facet.
@@ -452,7 +508,7 @@ function convertMark(
   label: string,
   facet: MarkFacet,
   context: ConversionContext,
-): ConvertedMark | null {
+): ConvertedMark | ConvertedMark[] | null {
   if (facet.elements.length === 0)
     return null;
 
@@ -463,17 +519,19 @@ function convertMark(
       return convertRect(facet, context);
     case 'dot':
       // A hexbin arrives labelled `dot` like any other, and its hexagons are
-      // the same paths a `symbol: 'hexagon'` scatter draws — so the author
-      // says which it is, through the same `markTypes` option a binned rect
-      // uses to say it is a histogram.
-      return context.markTypes.dot === TraceType.HEXBIN
+      // the same paths a `symbol: 'hexagon'` scatter draws. What sets it apart
+      // is that every centre stands on one lattice; the author can also say so
+      // through `markTypes`, as for a binned rect that is a histogram.
+      return (context.markTypes.dot ?? (isHexLattice(facet.elements) ? TraceType.HEXBIN : undefined)) === TraceType.HEXBIN
         ? convertHexbin(facet, context)
-        : convertDot(facet, context, dotCentre, true);
+        : convertLoneAxisDots(facet, context) ?? convertDot(facet, context, dotCentre, true);
     // A tick is a dot drawn as a stroke rather than a symbol -- one mark per
     // observation either way, and the same reading once its centre is found
     // (#1069).
     case 'tick':
-      return convertDot(facet, context, tickCentre);
+      return barOrientation(context.scales)
+        ? convertDot(facet, context, tickCentre)
+        : convertPositionLines(facet, context);
     case 'line':
       return convertLine(facet, context, TraceType.LINE);
     case 'area':
@@ -491,11 +549,11 @@ function convertMark(
     // with a head on it (#1094).
     case 'link':
     case 'arrow':
-      return convertLink(facet, context);
-    // `Plot.spike` and `Plot.vector` share this label. A magnitude standing at
-    // a position is readable; one that also points somewhere is not (#1098).
+      return convertLink(facet, context, label === 'arrow');
+    // `Plot.spike` and `Plot.vector` share this label: a magnitude, a direction
+    // or both, standing at a position (#1098).
     case 'vector':
-      return convertSpike(facet, context);
+      return convertVector(facet, context);
     // The same span a `link` draws, drawn as a `<line>` instead — which is how
     // Plot writes a high-low chart, a gantt and a range plot (#1100).
     case 'rule':
@@ -506,6 +564,26 @@ function convertMark(
     // point and a name at it, both exact in the markup (#1106).
     case 'text':
       return convertText(facet, context);
+    // A picture standing at a point is a dot drawn as an image.
+    case 'image':
+      return convertDot(facet, context, imageCentre);
+    case 'cell':
+      return convertHeatmap(facet, context);
+    case 'geo':
+      return convertGeo(facet, context);
+    case 'contour':
+    case 'density':
+      return convertContour(facet, context);
+    case 'raster':
+      return convertRaster(facet, context);
+    case 'voronoi':
+      return convertVoronoi(facet, context);
+    case 'hull':
+      return convertHull(facet, context);
+    case 'delaunay link':
+      return convertNetwork(facet, context, false);
+    case 'delaunay mesh':
+      return joinLinks(meshLinks(facet), facet, context, false);
     default:
       return null;
   }
@@ -900,7 +978,12 @@ interface BoxParts {
  * @returns The layer, or `null` when the parts do not pair up.
  */
 function readBoxLayer(context: ConversionContext, parts: BoxParts): ConvertedMark | null {
-  const orientation = barOrientation(context.scales);
+  // A box plot of one distribution has no axis for its category at all.
+  const { scales: { x, y }, unread } = context;
+  const orientation = barOrientation(context.scales)
+    ?? (!y && !unread.y && isContinuous(x)
+      ? Orientation.HORIZONTAL
+      : !x && !unread.x && isContinuous(y) ? Orientation.VERTICAL : null);
   if (!orientation)
     return null;
 
@@ -932,7 +1015,7 @@ function readBoxLayer(context: ConversionContext, parts: BoxParts): ConvertedMar
       return null;
     }
 
-    const category = valueAtPixel(categoryScale, box.centre);
+    const category = categoryScale ? valueAtPixel(categoryScale, box.centre) : LONE_CATEGORY;
     if (category === null)
       return null;
 
@@ -1179,11 +1262,8 @@ function nearest(boxes: readonly BoxInterval[], centre: number): number {
  * told apart by that rather than by their order, so a future Plot that draws
  * them the other way round still reads.
  *
- * **The band is not read.** `SmoothPoint` carries `x`, `y`, `svg_x` and
- * `svg_y` and no bounds, and `SmoothTrace` announces none, so there is nowhere
- * for the interval to go on a smooth layer. Widening the grammar would serve
- * r-maidr's `geom_smooth(se = TRUE)` and py-maidr's plotly trendline as much
- * as this mark, and is a decision about the grammar rather than about Plot.
+ * The band is read where the fit has a point to carry it, which is at its two
+ * ends. It is narrower between them, and a straight line has no point there.
  *
  * The fitted line has exactly two vertices, its ends. That is not a loss: a
  * straight line is completely described by them, and what a reader gets is the
@@ -1201,6 +1281,11 @@ function convertRegression(
   const data: SmoothPoint[][] = [];
   const elements: Element[][] = [];
   const legend: string[] = [];
+
+  const bands = facet.elements.filter(element => element.getAttribute('stroke') === 'none').map(element => ({
+    name: valueAtColor(scales.color, element.getAttribute('fill')),
+    outline: readPathGeometry(element)?.vertices ?? [],
+  }));
 
   for (const element of facet.elements) {
     // The band is the filled half; the fit is the stroked one. A path that is
@@ -1227,6 +1312,19 @@ function convertRegression(
     }
     if (points.length === 0)
       continue;
+
+    // The interval at each end, where the band has an edge above and below it.
+    const own = valueAtColor(scales.color, element.getAttribute('stroke'));
+    const band = bands.find(({ name }) => name === own);
+    for (const point of points) {
+      const edges = band?.outline.filter(vertex => Math.abs(vertex.x - (point.svg_x ?? Number.NaN)) < 0.01)
+        .map(vertex => toNumber(pathValue(scales.y, vertex.y, PATH_QUANTUM / 2))) ?? [];
+      const known = edges.filter(edge => edge !== null);
+      if (known.length > 1) {
+        point.yMin = Math.min(...known);
+        point.yMax = Math.max(...known);
+      }
+    }
 
     // The stroke, not `strokeOrFill`: that helper prefers `fill`, and a fitted
     // line's fill is `none` by construction — which is the very thing that
@@ -1288,6 +1386,7 @@ function convertRegression(
  */
 function convertHexbin(facet: MarkFacet, context: ConversionContext): ConvertedMark | null {
   const { scales } = context;
+  const shade = colorReader(scales.color);
   const bins: { row: number; x: number; y: number; count: number; element: Element }[] = [];
 
   for (const element of facet.elements) {
@@ -1300,7 +1399,10 @@ function convertHexbin(facet: MarkFacet, context: ConversionContext): ConvertedM
 
     const x = toNumber(valueAtPixel(scales.x, centre.x));
     const y = toNumber(valueAtPixel(scales.y, centre.y));
-    const count = binCount(valueAtPixel(scales.r, radius), scales.r, radius);
+    // Sized by the tally or shaded by it, whichever the author asked for.
+    const count = scales.r
+      ? binCount(valueAtPixel(scales.r, radius), scales.r, radius)
+      : shade?.(strokeOrFill(element), markName(element)) ?? null;
     if (x === null || y === null || count === null)
       return null;
     bins.push({ row: centre.y, x, y, count, element });
@@ -1348,12 +1450,6 @@ function convertHexbin(facet: MarkFacet, context: ConversionContext): ConvertedM
 }
 
 /**
- * The step Plot writes a path coordinate at — three decimals, measured across
- * every mark this adapter reads.
- */
-const PATH_QUANTUM = 0.001;
-
-/**
  * A bin's tally, cleaned to what the drawing actually supports.
  *
  * The radius reaches the `d` attribute rounded — Plot writes three decimals —
@@ -1395,22 +1491,6 @@ function binCount(
   if (Math.abs(tally - whole) <= Math.max(error, 1e-9))
     return whole;
   return cleanToGeometry(tally, scale, PATH_QUANTUM / 2);
-}
-
-/**
- * The `translate(x, y)` a mark was placed by, when it carries one.
- *
- * @param element - The mark.
- * @returns Its centre in pixels, or `null` when it is not translated.
- */
-function translateOf(element: Element): { x: number; y: number } | null {
-  const written = element.getAttribute('transform') ?? '';
-  const match = /translate\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)\s*\)/.exec(written);
-  if (!match)
-    return null;
-  const x = Number.parseFloat(match[1]);
-  const y = Number.parseFloat(match[2]);
-  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
 }
 
 /**
@@ -1478,7 +1558,7 @@ function convertBar(facet: MarkFacet, context: ConversionContext): ConvertedMark
     return null;
 
   if (isFloating(data, context.scales, orientation))
-    return null;
+    return convertFloatingBars(data, orientation, context);
 
   return buildBarLayer(data, context, orientation, TraceType.BAR);
 }
@@ -1489,9 +1569,8 @@ function convertBar(facet: MarkFacet, context: ConversionContext): ConvertedMark
  * A bar's value is the length of the bar, which is only the datum because one
  * of its ends is zero. `y1`/`y2` breaks that: a waterfall step drawn from 140
  * down to 90 has length 50, and 50 is not what happened — the step is a fall of
- * 50, and 90 is where it landed. MAIDR's bar grammar has one value per point
- * and nowhere to put the second, so such a mark is left unread rather than
- * announced as a rise of 50.
+ * 50, and 90 is where it landed. Such a mark is read by both of its ends, as a
+ * waterfall or as intervals, rather than announced as a rise of 50.
  *
  * A stacked segment is also off the baseline and must *not* be caught by this:
  * there the length genuinely is the value. What separates them is that a stack
@@ -1509,18 +1588,23 @@ function isFloating(
   scales: PlotScales,
   orientation: Orientation,
 ): boolean {
+  const value = orientation === Orientation.VERTICAL ? scales.y : scales.x;
+  // A length of time from no particular start is always an interval.
+  if (isTemporal(value))
+    return true;
+  const baseline = baselinePixel(value);
+
   // More rects than categories is what a stack is: its segments share a
   // category and pile up on one another, and the ones above the first are off
   // the baseline by design. Asking instead whether any rect has a *colour* —
   // which is what this did — exempts every mark with a `fill`, and a waterfall
   // coloured by rise and fall is both a floating bar and a coloured one. It
   // still has one rect per category, so counting is the test that separates
-  // them, and it is the same one `stackedGrid` applies.
+  // them, and it is the same one `stackedGrid` applies. Several rects that do
+  // not pile up are the tasks of one lane.
   if (data.length > new Set(data.map(datum => datum.x)).size)
-    return false;
+    return holdsSeparateBars(data, baseline, orientation === Orientation.VERTICAL);
 
-  const value = orientation === Orientation.VERTICAL ? scales.y : scales.x;
-  const baseline = baselinePixel(value);
   if (baseline === null)
     return false;
   const attributes = orientation === Orientation.VERTICAL
@@ -1543,7 +1627,10 @@ function isFloating(
  * @param context - The conversion context.
  * @returns The layer, or `null` when the rects cannot be read.
  */
-function convertRect(facet: MarkFacet, context: ConversionContext): ConvertedMark | null {
+function convertRect(
+  facet: MarkFacet,
+  context: ConversionContext,
+): ConvertedMark | ConvertedMark[] | null {
   const override = context.markTypes.rect;
   const orientation = barOrientation(context.scales);
   if (orientation && override !== TraceType.HISTOGRAM)
@@ -1561,11 +1648,19 @@ function convertRect(facet: MarkFacet, context: ConversionContext): ConvertedMar
   const binned = binnedOrientation(facet.elements, scales);
   const binScale = binned === Orientation.VERTICAL ? scales.x : scales.y;
 
-  const bins = facet.elements
+  const measured = facet.elements
     .map(element => readRectDatum(element, scales, binned, false))
     .filter((datum): datum is MarkDatum => datum !== null);
-  if (bins.length === 0)
+  if (measured.length === 0)
     return null;
+
+  // A rect on two binned axes stands on no baseline: its height is the size of
+  // a bin and not a count, and read as a bar chart every one of its bars says
+  // the same number. Its value is its colour, when it is anywhere.
+  if (!standsOnBaseline(measured, scales, binned))
+    return convertHeatmap(facet, context);
+
+  const bins = withTrueEdges(measured, binScale, binned);
 
   // A binned rect given a `fill` channel is a *stacked* histogram: each bin is
   // drawn as several rects, one per series. Read as one bin apiece it would
@@ -1573,18 +1668,106 @@ function convertRect(facet: MarkFacet, context: ConversionContext): ConvertedMar
   // over the bins instead — which is what it is, and keeps the series split
   // that the fill was added to show.
   if (hasStackedBins(bins)) {
-    const columns = distinctBins(bins);
-    const edges = uniformBinEdges(columns, binScale);
-    return buildBarLayer(
-      bins.map(bin => binAsCategory(bin, columns, edges)),
-      context,
-      binned,
-      TraceType.BAR,
-    );
+    // Series are named by a colour each. Rects shaded by a number are the cells
+    // of a grid, whose rows can all start at zero as well.
+    if (colorReader(scales.color))
+      return convertHeatmap(facet, context);
+    // Histograms drawn over one another, each from the baseline, share their
+    // bins without adding up to anything, so each keeps a layer of its own.
+    const overlaid = anyOverlap(bins.map(bin => bin.element)) ? bySeries(bins) : null;
+    if (overlaid)
+      return overlaid.map(({ name, data }) => buildHistogramLayer(data, context, binned, name));
+    return buildBarLayer(bins, context, binned, TraceType.BAR);
   }
 
+  return buildHistogramLayer(bins, context, binned);
+}
+
+/**
+ * Splits a mark's data by the series its colours name.
+ *
+ * @param data - The mark's data, as read.
+ * @returns One entry per series in first-drawn order, or `null` when the mark
+ *          has fewer than two series or an element of none.
+ */
+function bySeries(data: readonly MarkDatum[]): { name: string; data: MarkDatum[] }[] | null {
+  const split = new Map<string, MarkDatum[]>();
+  for (const datum of data) {
+    if (datum.series === undefined)
+      return null;
+    split.set(datum.series, [...(split.get(datum.series) ?? []), datum]);
+  }
+  return split.size < 2 ? null : [...split].map(([name, own]) => ({ name, data: own }));
+}
+
+/**
+ * Whether every column of a binned mark rests on the value axis' zero.
+ *
+ * Asked per column rather than per rect, because the upper segments of a
+ * stacked histogram rest on the ones below them.
+ *
+ * @param bins   - The mark's rects, as measured.
+ * @param scales - The plot's scales.
+ * @param binned - Which way the bars run.
+ * @returns False when some column floats; true when the scale has no zero to
+ *          rest on, which leaves the question unanswered.
+ */
+function standsOnBaseline(bins: readonly MarkDatum[], scales: PlotScales, binned: Orientation): boolean {
+  const vertical = binned === Orientation.VERTICAL;
+  const baseline = baselinePixel(vertical ? scales.y : scales.x);
+  if (baseline === null || !Number.isFinite(baseline))
+    return true;
+  const attributes = vertical ? (['y', 'height'] as const) : (['x', 'width'] as const);
+  const columns = new Map<string, Element[]>();
+  for (const bin of bins) {
+    const key = `${bin.xMin}:${bin.xMax}`;
+    columns.set(key, [...(columns.get(key) ?? []), bin.element]);
+  }
+  return [...columns.values()].every(column => countTouching(column, attributes, baseline) > 0);
+}
+
+/**
+ * Puts each bin on the edges it was drawn for, and its category at the middle.
+ *
+ * @param bins   - The mark's rects, as measured.
+ * @param scale  - The scale of the binned axis.
+ * @param binned - Which way the bars run.
+ * @returns The same bins, with `xMin`, `xMax` and `x` corrected.
+ */
+function withTrueEdges(
+  bins: readonly MarkDatum[],
+  scale: PlotScale | undefined,
+  binned: Orientation,
+): MarkDatum[] {
+  const [start, extent] = binned === Orientation.VERTICAL ? ['x', 'width'] : ['y', 'height'];
+  const intervals = bins.map(({ element }): [number, number] => {
+    const from = attributeNumber(element, start) ?? Number.NaN;
+    return [from, from + (attributeNumber(element, extent) ?? Number.NaN)];
+  });
+  const edges = insetFreeIntervals(scale, intervals);
+  return bins.map((bin, index) => {
+    const [low, high] = edges?.[index] ?? [bin.xMin ?? 0, bin.xMax ?? 0];
+    return { ...bin, xMin: low, xMax: high, x: (low + high) / 2 };
+  });
+}
+
+/**
+ * Builds the layer of one histogram.
+ *
+ * @param bins    - The bins, in draw order.
+ * @param context - The conversion context.
+ * @param binned  - Which way the bars run.
+ * @param name    - The series this histogram is of, when it shares its axes.
+ * @returns The layer.
+ */
+function buildHistogramLayer(
+  bins: MarkDatum[],
+  context: ConversionContext,
+  binned: Orientation,
+  name?: string,
+): ConvertedMark {
   const ordered = orderedByBin(bins);
-  const data = toHistogramPoints(ordered, binScale, binned);
+  const data = toHistogramPoints(ordered, binned);
   // The bins are announced left to right, so the elements are moved to match:
   // a selector resolves in document order, and Plot draws pre-binned intervals
   // in whatever order the author's rows arrived in.
@@ -1596,6 +1779,7 @@ function convertRect(facet: MarkFacet, context: ConversionContext): ConvertedMar
     layer: {
       id: token,
       type: TraceType.HISTOGRAM,
+      ...(name === undefined ? {} : { name }),
       orientation: binned,
       selectors: stampLayer(ordered.map(bin => bin.element), context.containerId, token),
       axes: axisConfig(context),
@@ -1702,47 +1886,6 @@ function hasStackedBins(bins: MarkDatum[]): boolean {
 }
 
 /**
- * The distinct intervals a stacked histogram's rects cover, ordered along the
- * axis.
- *
- * @param bins - The mark's rects, as read.
- * @returns One entry per bin, with the duplicates each series contributed
- *          collapsed.
- */
-function distinctBins(bins: MarkDatum[]): MarkDatum[] {
-  const seen = new Map<string, MarkDatum>();
-  for (const bin of bins) {
-    const key = `${bin.xMin}:${bin.xMax}`;
-    if (!seen.has(key))
-      seen.set(key, bin);
-  }
-  return [...seen.values()].sort((a, b) => (a.xMin ?? 0) - (b.xMin ?? 0));
-}
-
-/**
- * Re-labels a bin by its midpoint, so a stacked histogram reads as a bar chart.
- *
- * The midpoint comes from the reconstructed edges where they could be
- * recovered, so a stacked histogram's categories read as `1` and `3` rather
- * than as the inset-shifted `1.0086` the rect was measured at.
- *
- * @param bin     - The bin.
- * @param columns - The distinct bins, ordered along the axis.
- * @param edges   - Reconstructed bin edges, or `null` when they could not be.
- * @returns The same datum with a numeric category on `x`.
- */
-function binAsCategory(
-  bin: MarkDatum,
-  columns: MarkDatum[],
-  edges: number[] | null,
-): MarkDatum {
-  const index = columns.findIndex(one => one.xMin === bin.xMin && one.xMax === bin.xMax);
-  if (edges && index >= 0)
-    return { ...bin, x: (edges[index] + edges[index + 1]) / 2 };
-  return { ...bin, x: ((bin.xMin ?? 0) + (bin.xMax ?? 0)) / 2 };
-}
-
-/**
  * Orders a mark's rects along the axis.
  *
  * A chart drawn out of order still reads left to right, and the elements are
@@ -1759,34 +1902,14 @@ function orderedByBin(bins: MarkDatum[]): MarkDatum[] {
 /**
  * Turns bin rectangles into histogram points.
  *
- * The edges cannot simply be read off the rects. Plot insets a binned rect so
- * neighbouring bars are visually separated, and the inset is not symmetric —
- * the left edge moves in by a pixel and the right edge does not — so a bin over
- * `[0, 2]` reads back as `[0.024, 2]`. The bias is a pixel wide, which is
- * nothing on screen and plainly wrong in an announcement.
- *
- * What is exact is the *spacing*: every rect is displaced the same way, so the
- * distance between consecutive left edges is the bin width to full precision.
- * Plot also fits the x domain to the bins' extent, which pins where the first
- * one starts. Together those give every edge, and the reconstruction is only
- * used when the two agree — a plot with an author-set domain or uneven bins
- * fails that check and keeps its measured edges rather than being forced onto
- * a grid it was never drawn on.
- *
- * @param bins  - The bins, already ordered along the axis.
- * @param scale - The x scale, whose domain bounds the bins.
+ * @param bins        - The bins, already ordered along the axis.
+ * @param orientation - Which way the bars run.
  * @returns One histogram point per bin, in the same order.
  */
-function toHistogramPoints(
-  bins: MarkDatum[],
-  scale: PlotScale | undefined,
-  orientation: Orientation,
-): HistogramPoint[] {
-  const edges = uniformBinEdges(bins, scale);
-
-  return bins.map((bin, index) => {
-    const low = edges ? edges[index] : (bin.xMin ?? 0);
-    const high = edges ? edges[index + 1] : (bin.xMax ?? 0);
+function toHistogramPoints(bins: MarkDatum[], orientation: Orientation): HistogramPoint[] {
+  return bins.map((bin) => {
+    const low = bin.xMin ?? 0;
+    const high = bin.xMax ?? 0;
     const midpoint = (low + high) / 2;
     const count = bin.y;
 
@@ -1797,44 +1920,6 @@ function toHistogramPoints(
       ? { x: midpoint, y: count, xMin: low, xMax: high, yMin: 0, yMax: count }
       : { x: count, y: midpoint, xMin: 0, xMax: count, yMin: low, yMax: high };
   });
-}
-
-/**
- * Reconstructs evenly spaced bin edges from the x domain.
- *
- * @param bins  - The bins, ordered along the axis.
- * @param scale - The x scale.
- * @returns `bins.length + 1` edges, or `null` when the bins are not evenly
- *          spaced across the domain and so cannot be reconstructed.
- */
-function uniformBinEdges(bins: MarkDatum[], scale: PlotScale | undefined): number[] | null {
-  if (!scale || !Array.isArray(scale.domain) || scale.domain.length < 2 || bins.length === 0)
-    return null;
-  const first = toNumber(scale.domain[0]);
-  const last = toNumber(scale.domain[scale.domain.length - 1]);
-  if (first === null || last === null || first === last)
-    return null;
-  // A reversed axis states its domain high-to-low. The bins still run low to
-  // high along the data, so the endpoints are ordered rather than taken as
-  // given — read literally, a reversed axis looks like an empty domain and
-  // every bin keeps the inset-shifted edge it was measured at.
-  const start = Math.min(first, last);
-  const end = Math.max(first, last);
-
-  const width = (end - start) / bins.length;
-  // The measured left edges are all displaced by the same inset, so their
-  // spacing is the true bin width even though their positions are not.
-  for (let index = 1; index < bins.length; index++) {
-    const measured = (bins[index].xMin ?? 0) - (bins[index - 1].xMin ?? 0);
-    if (Math.abs(measured - width) > width * 0.02)
-      return null;
-  }
-
-  const span = end - start;
-  return Array.from(
-    { length: bins.length + 1 },
-    (_, index) => cleanNumber(start + index * width, span),
-  );
 }
 
 /**
@@ -1869,9 +1954,9 @@ function uniformBinEdges(bins: MarkDatum[], scale: PlotScale | undefined): numbe
 function convertText(
   facet: MarkFacet,
   context: ConversionContext,
-): ConvertedMark | null {
+): ConvertedMark | ConvertedMark[] | null {
   const { scales } = context;
-  return isContinuous(scales.x) && isContinuous(scales.y)
+  return isMap(scales) || (isContinuous(scales.x) && isContinuous(scales.y))
     ? convertDot(facet, context)
     : null;
 }
@@ -1883,20 +1968,20 @@ function convertDot(
   // Only a `dot` is sized by an `r` channel and listed in a colour legend by
   // its own symbol; a tick's or a text's colour is not read.
   readsDepth = false,
-): ConvertedMark | null {
+): ConvertedMark | ConvertedMark[] | null {
   const { scales } = context;
 
-  if (isContinuous(scales.x) && isContinuous(scales.y)) {
+  if (isMap(scales) || (isContinuous(scales.x) && isContinuous(scales.y))) {
     const points: ScatterPoint[] = [];
     const elements: Element[] = [];
     for (const element of facet.elements) {
       const centre = centreOf(element);
       if (!centre)
         continue;
-      const x = toNumber(valueAtPixel(scales.x, centre.x));
-      const y = toNumber(valueAtPixel(scales.y, centre.y));
-      if (x === null || y === null)
+      const place = pointAt(scales, centre);
+      if (!place)
         continue;
+      const { x, y } = place;
       // A label the mark carries itself -- a tree node's path, in a
       // `<title>` -- or one a `text` mark handed over.
       const name = context.pointNames.get(element) ?? markName(element);
@@ -1907,11 +1992,11 @@ function convertDot(
       return null;
 
     const groups = readsDepth ? readDotGroups(points, elements, scales.color) : undefined;
-    const measured = readsDepth && readDotSizes(points, elements, scales.r);
+    const sized = readsDepth && readDotSizes(points, elements, scales.r);
+    const shaded = readsDepth && !sized && !groups && readDotShades(points, elements, scales.color);
     // The radius has no axis for Plot to draw a label on, so the scale's own
     // is the chart's name for it, unless the caller gave the z axis one.
-    const axes = axisConfig(context);
-    const sizeLabel = measured && context.axes.z === undefined ? scales.r?.label : undefined;
+    const depth = sized ? scales.r?.label : shaded ? context.colorLabel : undefined;
 
     const token = `L${context.layerCount++}`;
     return {
@@ -1921,7 +2006,7 @@ function convertDot(
         type: TraceType.SCATTER,
         selectors: stampLayer(elements, context.containerId, token),
         axes: withLogScale(
-          typeof sizeLabel === 'string' && sizeLabel !== '' ? { ...axes, z: { label: sizeLabel } } : axes,
+          axisConfig(placeAxes(context), depth || undefined),
           { x: scales.x?.type === 'log', y: scales.y?.type === 'log' },
         ),
         ...(groups ? { scatterGroups: groups } : {}),
@@ -1946,7 +2031,50 @@ function convertDot(
   if (data.length === 0)
     return null;
 
+  // Dots of several colours in one category are several groups measured there,
+  // and a flat row of them says "Q1" three times without saying which is which.
+  // Each group is a row of its own, named from the legend. A colour that only
+  // repeats the category splits nothing and stays one row.
+  const groups = bySeries(data);
+  const categories = new Set(data.map(datum => datum.x)).size;
+  const pairs = new Set(data.map(datum => `${datum.series}\u0000${datum.x}`)).size;
+  if (groups && pairs > categories) {
+    return groups.map(({ name, data: own }) => {
+      const converted = buildBarLayer(own, context, orientation, TraceType.DOT);
+      return { ...converted, layer: { ...converted.layer, name } };
+    });
+  }
+
   return buildBarLayer(data, context, orientation, TraceType.DOT);
+}
+
+/**
+ * Reads a `voronoi` mark as the points its cells were drawn around.
+ *
+ * A cell with a colour or a name of its own says something about its point.
+ * Without either, a dot drawn in every cell already says all there is.
+ *
+ * @param facet   - The mark's cells within one facet.
+ * @param context - The conversion context.
+ * @returns The layer, or `null` when the points are read elsewhere or cannot
+ *          be told from the cells.
+ */
+function convertVoronoi(facet: MarkFacet, context: ConversionContext): ConvertedMark | ConvertedMark[] | null {
+  const spots = spotsOf(facet, context);
+  const centres = voronoiCentres(facet, spots);
+  if (!centres)
+    return null;
+  const says = [...centres.keys()].some(cell =>
+    markName(cell) !== null || context.pointNames.has(cell) || cell.hasAttribute('fill') || cell.hasAttribute('stroke'));
+  const drawn = [...centres.values()].every(centre => spots.some(spot => spot === centre && spot.element));
+  if (!says && drawn)
+    return null;
+  for (const [cell, centre] of centres) {
+    const name = spots.find(spot => spot === centre)?.name;
+    if (name && markName(cell) === null)
+      context.pointNames.set(cell, name);
+  }
+  return convertDot(facet, context, cell => centres.get(cell) ?? null, true);
 }
 
 /**
@@ -1999,12 +2127,92 @@ function readDotGroups(
       point.zGroup = name;
   });
   // Written as `valueAtColor` writes the names it returned.
-  const levels = [...new Set(scale.domain.map(value => (value instanceof Date ? value.toISOString() : String(value))))]
+  const levels = [...new Set(scale.domain.map(value => String(asKey(value))))]
     .filter(name => seen.has(name));
   return {
     ...(typeof scale.label === 'string' && scale.label !== '' ? { label: scale.label } : {}),
     levels,
   };
+}
+
+/**
+ * The data a point was drawn for: its values on the two axes, or on a map its
+ * longitude and latitude. See {@link mapPlace}.
+ *
+ * @param scales - The plot's scales.
+ * @param pixel  - The point, in pixels.
+ * @param pixel.x - Its horizontal position.
+ * @param pixel.y - Its vertical position.
+ * @returns The two values, or `null` when either cannot be read.
+ */
+function pointAt(scales: PlotScales, pixel: { x: number; y: number }): { x: number; y: number } | null {
+  if (isMap(scales))
+    return mapPlace(scales.projection, pixel.x, pixel.y);
+  const x = toNumber(valueAtPixel(scales.x, pixel.x));
+  const y = toNumber(valueAtPixel(scales.y, pixel.y));
+  return x === null || y === null ? null : { x, y };
+}
+
+/**
+ * Reads each dot's colour off a continuous scale onto its point's `z`.
+ *
+ * @param points   - The scatter's points, which are given their `z`.
+ * @param elements - The dots that draw them.
+ * @param scale    - The plot's colour scale.
+ * @returns True when every dot's colour stands for a number.
+ */
+function readDotShades(
+  points: ScatterPoint[],
+  elements: readonly Element[],
+  scale: PlotScale | undefined,
+): boolean {
+  const read = colorReader(scale);
+  // Only a colour of its own; one on the group is styling for the whole mark.
+  const shades = elements.map(element =>
+    read?.(['fill', 'stroke'].map(name => element.getAttribute(name)).find(color => color && color !== 'none') ?? null, markName(element)) ?? null);
+  if (shades.includes(null))
+    return false;
+  for (const [index, shade] of shades.entries())
+    points[index].z = shade!;
+  return true;
+}
+
+/**
+ * Whether a mark's hexagons stand on the lattice `Plot.hexbin` puts them on.
+ *
+ * A `symbol: 'hexagon'` scatter draws the same paths, so the shape alone does
+ * not tell. The centres do: a hexbin's rows are a fixed distance apart, its
+ * columns another that follows from the first, and every other row is shifted
+ * by half a column. Points that come from data land on such a lattice only if
+ * something put them there.
+ *
+ * @param elements - The mark's elements.
+ * @returns True when there are enough of them to tell, all on one lattice.
+ */
+function isHexLattice(elements: readonly Element[]): boolean {
+  if (elements.length < 4 || !elements.every(isPath) || hexagonRadius(elements[0]) === null)
+    return false;
+  const centres = elements.map(translateOf);
+  if (centres.includes(null) || elements.some(element => hexagonRadius(element) === null))
+    return false;
+  const points = centres.filter(centre => centre !== null);
+  const rows = [...new Set(points.map(({ y }) => y))].sort((a, b) => a - b);
+  if (rows.length < 2 || new Set(points.map(({ x, y }) => `${x} ${y}`)).size < points.length)
+    return false;
+
+  const isWhole = (value: number): boolean => Math.abs(value - Math.round(value)) < 0.01;
+  const closest = Math.min(...rows.slice(1).map((row, index) => row - rows[index]));
+  // The rows with bins in them may all be several apart.
+  return [1, 2, 3].some((apart) => {
+    const rowStep = closest / apart;
+    const halfColumn = rowStep * Math.sqrt(3) / 3;
+    const [origin] = points;
+    return points.every(({ x, y }) => {
+      const down = (y - origin.y) / rowStep;
+      const along = (x - origin.x) / halfColumn;
+      return isWhole(down) && isWhole(along) && (Math.round(down) + Math.round(along)) % 2 === 0;
+    });
+  });
 }
 
 /**
@@ -2043,7 +2251,8 @@ function readDotSizes(
 }
 
 /**
- * Reads a `spike` mark as positions carrying a magnitude.
+ * Reads a `spike` or `vector` mark as positions carrying a magnitude, a
+ * direction or both.
  *
  * A spike map stands a magnitude at a place, and both halves are written down:
  * the place is the mark's `translate`, and the magnitude is how far the spike
@@ -2056,64 +2265,66 @@ function readDotSizes(
  * an audio intensity across the layer's range, so the magnitude is both said
  * and heard.
  *
- * **A vector that points somewhere is refused.** `Plot.vector` draws the same
- * length with a `rotate`, and a flow field's direction is usually the thing it
- * was drawn for — there is no field in the grammar for a bearing, so reading
- * only the magnitude would announce half a chart without saying which half.
- * Plot writes `rotate()` into the transform exactly when a rotation channel was
- * given, even where its value is zero, so the mark says which it is: measured,
- * `vector(pts, {x, y, length})` produces `translate(40,253.333) translate(0,3.75)`
- * and `vector(pts, {…, rotate: 'r'})` produces
- * `translate(40,253.333) rotate(0) translate(0,3.75)`.
+ * `Plot.vector` draws the same with a `rotate`, which is written into the
+ * transform exactly as the data gave it, in degrees clockwise from straight
+ * up. It becomes the point's direction. A mark of either kind without a
+ * `length` has no magnitude, and is read as its positions, directions and
+ * colours.
  *
  * @param facet   - The mark's paths.
  * @param context - The conversion context.
- * @returns The layer, or `null` when the mark is not a set of plain spikes.
+ * @returns The layer, or `null` when no position can be read.
  */
-function convertSpike(facet: MarkFacet, context: ConversionContext): ConvertedMark | null {
-  const { scales } = context;
+function convertVector(facet: MarkFacet, context: ConversionContext): ConvertedMark | null {
+  const { scales, unread } = context;
+  if (!isMap(scales) && (unread.x || unread.y))
+    return null;
   const points: ScatterPoint[] = [];
   const elements: Element[] = [];
   for (const element of facet.elements) {
     if (!isPath(element))
       continue;
-    // Asked of the mark rather than of the path: one rotated vector among
-    // straight ones is still a chart about direction.
-    if (/\brotate\(/.test(element.getAttribute('transform') ?? ''))
-      return null;
-
     const at = translateOf(element);
     const rise = spikeRise(element);
-    if (at === null || rise === null)
+    const place = at && slotAt(scales, at);
+    if (!place || rise === null)
       continue;
+    const name = context.pointNames.get(element) ?? markName(element);
+    const point: ScatterPoint = { ...place, ...(name === null ? {} : { label: name }) };
 
-    const x = toNumber(valueAtPixel(scales.x, at.x));
-    const y = toNumber(valueAtPixel(scales.y, at.y));
     // The scale is sized from the magnitude's size, so it inverts a distance
     // and the direction of the rise carries the sign: measured, a magnitude of
     // -8 draws `M-3.5,0L0,12L3.5,0`, reaching *down* by the same 12 pixels a
     // magnitude of 8 reaches up. Read off the raw `y` instead, a spike map of
     // net migration would announce every loss as a gain.
     //
-    // A mark with no `length` channel has no such scale, and this is where it
-    // is turned away: `Plot.vector(pts, {x, y})` draws every arrow the same
-    // default height, so the only number to hand is the mark's own styling.
-    // No separate guard, because inverting through a scale that is not there
-    // already yields nothing and drops the point.
-    const size = toNumber(pathValue(scales.length, Math.abs(rise), PATH_QUANTUM / 2));
-    if (x === null || y === null || size === null)
-      continue;
-    // `rise > 0` rather than `rise < 0` so that a flat spike keeps a positive
-    // zero: `-size` on a size of `0` is `-0`, which is a magnitude of zero
-    // wearing a minus sign.
-    const z = rise > 0 ? -size : size;
-
-    points.push({ x, y, z });
+    // A mark with no `length` channel has no such scale: every arrow is drawn
+    // at the same default height, which is styling and is not read.
+    if (scales.length) {
+      const size = toNumber(pathValue(scales.length, Math.abs(rise), PATH_QUANTUM / 2));
+      if (size === null)
+        continue;
+      // `rise > 0` rather than `rise < 0` so that a flat spike keeps a positive
+      // zero: `-size` on a size of `0` is `-0`, which is a magnitude of zero
+      // wearing a minus sign.
+      point.z = rise > 0 ? -size : size;
+    }
+    const turn = /\brotate\(\s*(-?[\d.]+(?:e[+-]?\d+)?)/i.exec(element.getAttribute('transform') ?? '');
+    if (turn) {
+      const degrees = Number.parseFloat(turn[1]) % 360;
+      point.direction = cleanNumber(degrees < 0 ? degrees + 360 : degrees, 360);
+    }
+    points.push(point);
     elements.push(element);
   }
   if (points.length === 0)
     return null;
 
+  // A length and a colour are two measurements and a point has room for one, so
+  // the colour is read where the length says nothing.
+  const groups = readDotGroups(points, elements, scales.color);
+  const shaded = !scales.length && !groups && readDotShades(points, elements, scales.color);
+  const depth = scales.length ? scales.length.label : shaded ? context.colorLabel : undefined;
   const token = `L${context.layerCount++}`;
 
   return {
@@ -2122,9 +2333,51 @@ function convertSpike(facet: MarkFacet, context: ConversionContext): ConvertedMa
       id: token,
       type: TraceType.SCATTER,
       selectors: stampLayer(elements, context.containerId, token),
-      axes: withLogScale(axisConfig(context), { x: scales.x?.type === 'log', y: scales.y?.type === 'log' }),
+      axes: withLogScale(
+        axisConfig(placeAxes(context), depth || undefined),
+        { x: scales.x?.type === 'log', y: scales.y?.type === 'log' },
+      ),
+      ...(groups ? { scatterGroups: groups } : {}),
       data: points,
     },
+  };
+}
+
+/**
+ * Where a mark stands, naming its slot on an axis of categories.
+ *
+ * @param scales - The plot's scales.
+ * @param pixel  - The mark's position, in pixels.
+ * @param pixel.x - Its horizontal position.
+ * @param pixel.y - Its vertical position.
+ * @returns The two coordinates, or `null` when one cannot be read.
+ */
+function slotAt(
+  scales: PlotScales,
+  pixel: { x: number; y: number },
+): Pick<ScatterPoint, 'x' | 'y' | 'xLabel' | 'yLabel'> | null {
+  if (isMap(scales))
+    return pointAt(scales, pixel);
+  const on = (scale: PlotScale | undefined, at: number, upwards: boolean): { value: number; label?: string } | null => {
+    // A chart of one axis draws every mark at one height.
+    if (!scale)
+      return { value: 0, label: LONE_CATEGORY };
+    const value = valueAtPixel(scale, at);
+    if (!isDiscrete(scale)) {
+      const number = toNumber(value);
+      return number === null ? null : { value: number };
+    }
+    const lines = [...bandIntervals(scale)].sort((a, b) => upwards ? b.center - a.center : a.center - b.center);
+    const slot = lines.findIndex(line => line.value === value);
+    return slot === -1 ? null : { value: slot, label: String(value) };
+  };
+  const x = on(scales.x, pixel.x, false);
+  const y = on(scales.y, pixel.y, true);
+  return x && y && {
+    x: x.value,
+    y: y.value,
+    ...(x.label === undefined ? {} : { xLabel: x.label }),
+    ...(y.label === undefined ? {} : { yLabel: y.label }),
   };
 }
 
@@ -2188,8 +2441,62 @@ function spikeRise(element: Element): number | null {
  * @param context - The conversion context.
  * @returns The layer, or `null` when the mark is not a set of spans.
  */
-function convertLink(facet: MarkFacet, context: ConversionContext): ConvertedMark | null {
-  return convertSpans(facet, context, readSpan, isPath);
+function convertLink(facet: MarkFacet, context: ConversionContext, directed: boolean): ConvertedMark | null {
+  return convertSpans(facet, context, readSpan, isPath)
+    ?? convertSlopes(facet, context)
+    ?? convertNetwork(facet, context, directed);
+}
+
+/**
+ * Reads links that all run between the same two places on the x axis, as the
+ * lines of a slope chart.
+ *
+ * Each is a line of two points. Links whose ends stand anywhere are left to
+ * {@link convertNetwork}.
+ *
+ * @param facet   - The mark's paths.
+ * @param context - The conversion context.
+ * @returns The layer, or `null` when the links are not slopes.
+ */
+function convertSlopes(facet: MarkFacet, context: ConversionContext): ConvertedMark | null {
+  const { scales } = context;
+  if (!scales.x || !isContinuous(scales.y))
+    return null;
+  const slopes = facet.elements.filter(isPath).map(element => ({ element, ends: firstSubpathEnds(element.getAttribute('d') ?? '') }));
+  const [first] = slopes;
+  if (slopes.length < 2 || !first.ends || first.ends.from.x === first.ends.to.x)
+    return null;
+
+  const series: LinePoint[][] = [];
+  const legend: string[] = [];
+  for (const { element, ends } of slopes) {
+    if (!ends || ends.from.x !== first.ends.from.x || ends.to.x !== first.ends.to.x)
+      return null;
+    const name = context.pointNames.get(element) ?? markName(element) ?? valueAtColor(scales.color, strokeOrFill(element));
+    const points: LinePoint[] = [];
+    for (const { x: across, y: up } of [ends.from, ends.to]) {
+      const x = pathValue(scales.x, across, ends.pixelError);
+      const y = toNumber(pathValue(scales.y, up, ends.pixelError));
+      if (x === null || y === null)
+        return null;
+      points.push({ x, y, ...(name === null ? {} : { z: String(name) }) });
+    }
+    series.push(points);
+    if (name !== null && !legend.includes(String(name)))
+      legend.push(String(name));
+  }
+
+  const token = `L${context.layerCount++}`;
+  return {
+    legend,
+    layer: {
+      id: token,
+      type: TraceType.LINE,
+      selectors: stampSeries(slopes.map(({ element }) => [element]), context.containerId, token),
+      axes: axisConfig(context),
+      data: series,
+    },
+  };
 }
 
 /**
@@ -2231,16 +2538,7 @@ function convertSpans(
 
   const laneScale = alongX ? scales.y : scales.x;
   const spanScale = alongX ? scales.x : scales.y;
-  const lanes = laneScale?.domain;
-  if (!Array.isArray(lanes) || lanes.length === 0)
-    return null;
-
-  // Nested by lane, in the scale's order rather than the drawing's, so a lane
-  // holding nothing is an empty row rather than a row that is not there. That
-  // is a real statement about a schedule, and the one row a flat list cannot
-  // make.
-  const rows: GanttPoint[][] = lanes.map(() => []);
-  const elements: Element[][] = lanes.map(() => []);
+  const intervals: LaneInterval[] = [];
   for (const span of spans) {
     const lane = valueAtPixel(laneScale, span.at);
     // Through the path's own quantum, not the raw pixel: a `link` writes its
@@ -2249,31 +2547,10 @@ function convertSpans(
     // care; a path's have already been rounded once.
     const start = toNumber(pathValue(spanScale, span.from, span.pixelError));
     const end = toNumber(pathValue(spanScale, span.to, span.pixelError));
-    if (lane === null || start === null || end === null)
-      continue;
-    const row = lanes.indexOf(lane);
-    if (row < 0)
-      continue;
-    rows[row].push({ x: lane, start, end });
-    elements[row].push(span.element);
+    if (lane !== null && start !== null && end !== null)
+      intervals.push({ lane, start, end, element: span.element });
   }
-  if (rows.every(row => row.length === 0))
-    return null;
-
-  const token = `L${context.layerCount++}`;
-  const data: GanttData = { points: rows, lanes: lanes as (string | number)[] };
-
-  return {
-    legend: [],
-    layer: {
-      id: token,
-      type: TraceType.GANTT,
-      orientation,
-      selectors: stampSeries(elements, context.containerId, token),
-      axes: axisConfig(context),
-      data,
-    },
-  };
+  return buildGantt(intervals, laneScale, orientation, context);
 }
 
 /**
@@ -2330,10 +2607,15 @@ function convertRule(facet: MarkFacet, context: ConversionContext): ConvertedMar
   // for the same reason it refuses one holding nothing measured.
   const agrees = (pick: (span: Span) => number): boolean =>
     spans.every(span => pick(span) === pick(spans[0]));
+  if (barOrientation(context.scales) === null) {
+    const positions = facet.elements.length > 1 ? convertPositionLines(facet, context) : null;
+    return positions ? { ...positions, role: 'position' } : convertRuleIntervals(facet, context);
+  }
   if (agrees(span => span.from) || agrees(span => span.to))
     return null;
 
-  return convertSpans(facet, context, lineSpan, isLine);
+  const converted = convertSpans(facet, context, lineSpan, isLine);
+  return converted && { ...converted, role: 'interval' };
 }
 
 /**
@@ -2390,11 +2672,6 @@ interface Span {
   pixelError: number;
 }
 
-/** Whether an element is a `<path>`. */
-function isPath(element: Element): boolean {
-  return element.tagName.toLowerCase() === 'path';
-}
-
 /** Whether an element is a `<line>`. */
 function isLine(element: Element): boolean {
   return element.tagName.toLowerCase() === 'line';
@@ -2437,49 +2714,6 @@ function readSpan(element: Element, alongX: boolean): Span | null {
     from: alongX ? from.x : from.y,
     to: alongX ? to.x : to.y,
     pixelError: ends.pixelError,
-  };
-}
-
-/**
- * The first and last vertex of a path's first subpath, and their precision.
- *
- * @param d - The `d` attribute.
- * @returns The two ends and their quantum, or `null` when there are not two.
- */
-function firstSubpathEnds(
-  d: string,
-): { from: { x: number; y: number }; to: { x: number; y: number }; pixelError: number } | null {
-  const vertices: { x: number; y: number }[] = [];
-  let decimals = 0;
-  const commands = d.match(/[MLC][^MLCZ]*/gi) ?? [];
-  for (const [index, command] of commands.entries()) {
-    // A second `M` opens the next subpath, which for an arrow is its head.
-    if (index > 0 && command[0].toUpperCase() === 'M')
-      break;
-    const written = command.slice(1).match(/-?\d*\.?\d+(?:e[+-]?\d+)?/gi) ?? [];
-    const numbers = written.map(Number.parseFloat);
-    if (numbers.length < 2)
-      continue;
-    for (const text of written)
-      decimals = Math.max(decimals, (text.split('.')[1] ?? '').length);
-    const x = numbers[numbers.length - 2];
-    const y = numbers[numbers.length - 1];
-    if (Number.isFinite(x) && Number.isFinite(y))
-      vertices.push({ x, y });
-  }
-  // Exactly two. A link has two endpoints and a `curve` joins them with a
-  // single command — `bump-x` writes one `C`, whose control points are not
-  // separate vertices — so a first subpath carrying more than two is not a
-  // link, and guessing which of them were the ends would be inventing a span.
-  if (vertices.length !== 2)
-    return null;
-
-  return {
-    from: vertices[0],
-    to: vertices[1],
-    // Half the smallest step the coordinates were written at, as
-    // {@link readPathGeometry} computes it for the same reason.
-    pixelError: 0.5 * 10 ** -decimals,
   };
 }
 
@@ -2692,15 +2926,19 @@ function extentOf(vertices: readonly { x: number; y: number }[], axis: 'x' | 'y'
  * Reads a line or area mark, one series per drawn path.
  *
  * @param facet   - The mark's paths.
- * @param context - The conversion context.
+ * @param plot    - The conversion context.
  * @param type    - Which trace to emit.
  * @returns The layer, or `null` when no path could be parsed.
  */
 function convertLine(
   facet: MarkFacet,
-  context: ConversionContext,
+  plot: ConversionContext,
   type: TraceType.LINE | TraceType.AREA,
-): ConvertedMark | null {
+): ConvertedMark | ConvertedMark[] | null {
+  // An `areaX` is an `areaY` on its side, and is read as one: its positions
+  // are the layer's x, whichever way they run.
+  const onItsSide = type === TraceType.AREA && facet.elements.some(growsAcross);
+  const context = onItsSide ? transposed(plot) : plot;
   const { scales } = context;
   const series: LinePoint[][] = [];
   const elements: Element[][] = [];
@@ -2717,18 +2955,35 @@ function convertLine(
   // Parsed first, read second: whether a band's floor is the series below it
   // or a lower bound of its own is a question about the whole mark, and the
   // answer decides how each band's own value is read.
-  const drawn: { element: Element; path: ParsedPath; name: unknown }[] = [];
+  const drawn: { elements: Element[]; path: ParsedPath; name: unknown }[] = [];
+  let previous: Element | null = null;
   for (const element of facet.elements) {
     if (element.tagName.toLowerCase() !== 'path')
       continue;
 
-    const name = valueAtColor(scales.color, strokeOrFill(element));
-    const path = parsePathVertices(element, type === TraceType.AREA);
+    const name = valueAtColor(scales.color, strokeOrFill(element)) ?? context.pointNames.get(element) ?? null;
+    const path = parsePathVertices(element, type === TraceType.AREA, onItsSide);
+    const continues: boolean = type === TraceType.LINE && previous !== null && continuesLine(previous, element);
+    previous = path === null ? null : element;
     if (path === null)
       continue;
     stepDirection ??= path.stepDirection;
 
-    drawn.push({ element, path, name });
+    // A line whose colour changes along the way is drawn as a path per colour,
+    // each starting on the sample the last one ended on. It is one line, and
+    // read as its pieces it was several of two points each.
+    const line = drawn[drawn.length - 1];
+    if (continues && line) {
+      const offset = line.path.vertices.length - 1;
+      line.elements.push(element);
+      line.path.vertices.push(...path.vertices.slice(1));
+      line.path.gaps.push(...path.gaps.map(gap => ({ ...gap, after: gap.after + offset })));
+      if (line.name !== name)
+        line.name = null;
+      continue;
+    }
+
+    drawn.push({ elements: [element], path, name });
     // Every parsed band counts towards the stack question, including one whose
     // vertices go on to invert to nothing and leave it with no points. Whether
     // the bands rest on one another is a fact about what was drawn, and a band
@@ -2751,8 +3006,10 @@ function convertLine(
   // totals are summed there rather than sent from here, which is what the
   // per-series values read off the band are.
   const stacked = type === TraceType.AREA && bandsStack(bands);
+  /** The bands that are intervals, sample by sample. */
+  const intervals: { point: ErrorBarPoint; element: Element }[][] = [];
 
-  for (const { element, path, name } of drawn) {
+  for (const { elements: own, path, name } of drawn) {
     // Subtracting the floor turns a stack's running total back into each
     // series' own value, and it says something quite different about a band
     // that stacks on nothing. A floor that follows the data is a lower bound —
@@ -2761,11 +3018,22 @@ function convertLine(
     // drawn at 8/12, 11/15, 9/13 and 13/17 announced a flat 4, which its own y
     // axis contradicts (#1092).
     //
-    // MAIDR has a shape for a value with an interval around it — `SmoothPoint`'s
-    // `yMin`/`yMax` — but a band on its own has no centre to carry one, so this
-    // hands the mark back rather than choosing a value for it.
-    if (type === TraceType.AREA && !stacked && path.lower && !floorIsLevel(path.lower))
+    // So it is read by its two edges, and the line it surrounds, when there is
+    // one, supplies the value.
+    if (type === TraceType.AREA && !stacked && path.lower && !floorIsLevel(path.lower)) {
+      const [element] = own;
+      intervals.push(path.vertices.flatMap((vertex, index) => {
+        const x = pathValue(scales.x, vertex.x, path.pixelError);
+        const ends = [vertex.y, path.lower?.[index]?.y ?? Number.NaN]
+          .map(pixel => toNumber(pathValue(scales.y, pixel, path.pixelError)));
+        const [one, other] = ends;
+        if (x === null || one === null || other === null)
+          return [];
+        const point = { x, yMin: Math.min(one, other), yMax: Math.max(one, other), ...(name === null ? {} : { z: String(name) }) };
+        return [{ point, element }];
+      }));
       continue;
+    }
 
     const points: LinePoint[] = [];
     for (const [index, vertex] of path.vertices.entries()) {
@@ -2803,21 +3071,33 @@ function convertLine(
     if (points.length === 0)
       continue;
 
-    series.push(points);
-    elements.push([element]);
+    // Only where every vertex became a point, since a gap is placed by which
+    // two vertices it falls between.
+    const others = drawn.filter(one => one.path !== path).flatMap(one => one.path.vertices.map(vertex => vertex.x));
+    series.push(points.length === path.vertices.length
+      ? withGaps(points, path, scales.x, others)
+      : points);
+    elements.push(own);
     if (name !== null && !legend.includes(String(name)))
       legend.push(String(name));
   }
 
+  const around = intervals.some(samples => samples.length > 0)
+    ? [buildIntervalLayer(
+        intervals.filter(samples => samples.length > 0),
+        onItsSide ? Orientation.HORIZONTAL : Orientation.VERTICAL,
+        plot,
+      )]
+    : [];
   if (series.length === 0)
-    return null;
+    return around;
 
-  const token = `L${context.layerCount++}`;
+  const token = `L${plot.layerCount++}`;
   // The same question of a stacked area, asked per sample rather than per
   // column: bands that add to one at every x are a 100% area.
   const heights = series[0]?.map((_, sample) =>
     series.map(band => Number(band[sample]?.y))) ?? [];
-  const normalized = stacked && columnsAreShares(heights);
+  const normalized = stacked && columnsAreShares(heights, scales.y?.percent ? 100 : 1);
   if (normalized) {
     const scaled = toCategoryShares(series.map(band => band.map(point => Number(point.y))));
     for (const [band, values] of scaled.entries()) {
@@ -2840,17 +3120,151 @@ function convertLine(
     ? TraceType.PR_CURVE
     : lineKind;
 
-  return {
+  return [...around, {
     legend,
     layer: {
       id: token,
       type: kind,
+      ...(onItsSide ? { orientation: Orientation.HORIZONTAL } : {}),
       ...(stepDirection !== undefined && kind !== TraceType.PR_CURVE ? { stepDirection } : {}),
       selectors: stampSeries(elements, context.containerId, token),
       axes: axisConfig(context),
       data: series,
     },
+  }];
+}
+
+/**
+ * Whether an area is filled across the page, as `areaX` draws it, rather than
+ * up it: the two edges of its band then agree on y instead of on x.
+ *
+ * @param element - The area's `<path>`.
+ * @returns True for an area on its side.
+ */
+function growsAcross(element: Element): boolean {
+  const vertices = readPathData((element.getAttribute('d') ?? '').split(/(?!^)(?=M)/)[0])?.vertices ?? [];
+  const last = vertices.length - 1;
+  const agree = (axis: 'x' | 'y'): boolean => vertices.length > 3
+    && vertices.every((vertex, index) => vertex[axis] === vertices[last - index][axis]);
+  return agree('y') && !agree('x');
+}
+
+/** The context with its two axes exchanged. */
+function transposed(context: ConversionContext): ConversionContext {
+  const { scales, axes, temporal } = context;
+  return {
+    ...context,
+    scales: { ...scales, x: scales.y, y: scales.x },
+    axes: { ...axes, x: axes.y, y: axes.x },
+    temporal: { x: temporal.y, y: temporal.x },
   };
+}
+
+/**
+ * Whether a path carries on the line the one before it was drawing.
+ *
+ * @param before - The earlier path of the mark.
+ * @param after  - The path drawn next.
+ * @returns True when the later one starts on the sample the earlier ended on.
+ */
+function continuesLine(before: Element, after: Element): boolean {
+  const last = datumIndices(before)?.slice(-1)[0];
+  return last !== undefined && last >= 0 && last === datumIndices(after)?.[0];
+}
+
+/** How unevenly spaced a series may be and still say where a sample is missing. */
+const SPACING_TOLERANCE = 0.15;
+
+/**
+ * Puts a series' missing readings back between the ones that were drawn.
+ *
+ * Plot breaks a line at a missing value and binds a `-1` where the sample was,
+ * so how many are missing and between which two is known. Where along the axis
+ * they stood is not drawn, and is answered only from something that says so:
+ * the categories of a discrete axis, the samples another line of the mark has
+ * there, or the even spacing of the series itself, a month of 28 days counting
+ * as even. A gap none of those places is left as the break between two
+ * readings rather than being given a position nobody drew.
+ *
+ * @param points - The series' readings.
+ * @param path   - The path they were read from.
+ * @param scale  - The x scale.
+ * @param others - The x pixels the mark's other series have samples at.
+ * @returns The readings, with a `null` one for every missing sample placed.
+ */
+function withGaps(
+  points: LinePoint[],
+  path: ParsedPath,
+  scale: PlotScale | undefined,
+  others: readonly number[],
+): LinePoint[] {
+  const filled = [...points];
+  // Last gap first, so that an insertion moves no index still to be used.
+  for (const { after, count } of [...path.gaps].reverse()) {
+    const next = after + 1;
+    const places = missingPositions(points, path, scale, others, after, next, count);
+    filled.splice(next, 0, ...places.map(x => ({
+      x,
+      y: null,
+      ...(points[after].z === undefined ? {} : { z: points[after].z }),
+    })));
+  }
+  return filled;
+}
+
+/**
+ * Where the samples missing between two readings stood, when something says.
+ *
+ * @param points - The series' readings.
+ * @param path   - The path they were read from.
+ * @param scale  - The x scale.
+ * @param others - The x pixels the mark's other series have samples at.
+ * @param after  - Index of the reading before the gap.
+ * @param next   - Index of the reading after it.
+ * @param count  - How many samples are missing.
+ * @returns One position per missing sample, or none.
+ */
+function missingPositions(
+  points: readonly LinePoint[],
+  path: ParsedPath,
+  scale: PlotScale | undefined,
+  others: readonly number[],
+  after: number,
+  next: number,
+  count: number,
+): (string | number)[] {
+  const [from, to] = [points[after].x, points[next].x];
+  if (isDiscrete(scale)) {
+    const categories = scale?.domain.map(asKey) ?? [];
+    const between = categories.slice(categories.indexOf(from) + 1, categories.indexOf(to));
+    return between.length === count ? between : [];
+  }
+  if (typeof from !== 'number' || typeof to !== 'number')
+    return [];
+
+  const [left, right] = [path.vertices[after].x, path.vertices[next].x];
+  const shared = [...new Set(others)]
+    .filter(pixel => (pixel - left) * (pixel - right) < 0)
+    .sort((a, b) => (a - b) * Math.sign(right - left));
+  if (shared.length === count) {
+    const places = shared.map(pixel => pathValue(scale, pixel, path.pixelError));
+    return places.every(place => place !== null) ? places : [];
+  }
+
+  const steps = points.slice(1)
+    .map((point, index) => Number(point.x) - Number(points[index].x))
+    .filter((_, index) => !path.gaps.some(gap => gap.after === index))
+    .sort((a, b) => a - b);
+  const step = steps[Math.floor(steps.length / 2)];
+  const spacing = (to - from) / (count + 1);
+  if (step === undefined || !(Math.abs(spacing - step) <= Math.abs(step) * SPACING_TOLERANCE))
+    return [];
+  return Array.from({ length: count }, (_, index) => {
+    const place = from + spacing * (index + 1);
+    return isTemporal(scale)
+      ? snapTime(place, Math.abs(step) * SPACING_TOLERANCE, scale?.type === 'utc').time
+      : cleanToGeometry(place, scale, path.pixelError);
+  });
 }
 
 /**
@@ -2954,7 +3368,8 @@ function buildBarLayer(
     Number(horizontal ? point.x : point.y);
   const columns = grid.rows[0]?.map((_, column) =>
     grid.rows.map(row => magnitude(row[column]))) ?? [];
-  const shares = columnsAreShares(columns);
+  const valueScale = horizontal ? context.scales.x : context.scales.y;
+  const shares = columnsAreShares(columns, valueScale?.percent ? 100 : 1);
 
   return {
     legend: seriesNames,
@@ -2962,8 +3377,19 @@ function buildBarLayer(
       id: token,
       type: shares ? TraceType.NORMALIZED : TraceType.STACKED,
       orientation,
-      selectors: stampLayer(grid.elements, context.containerId, token),
-      domMapping: { order: 'row' },
+      // A cell nothing was drawn for reads as zero, which is also what a segment
+      // of zero reads as, and Plot draws a flat rect for that one. Counting
+      // elements cannot tell the two apart, so once a cell is missing each is
+      // named outright.
+      ...(grid.elements.length === grid.cells.flat().length
+        ? {
+            selectors: stampLayer(grid.elements, context.containerId, token),
+            domMapping: { order: 'row' as const },
+          }
+        : {
+            selectors: grid.cells.map((row, r) => row.map((element, c) =>
+              element && stampLayer([element], context.containerId, `${token}-${r}-${c}`))),
+          }),
       axes: axisConfig(context),
       data: shares ? toSegmentedShares(grid.rows, horizontal) : grid.rows,
     },
@@ -2991,20 +3417,25 @@ function buildBarLayer(
  * so `0.3`/`0.7` and Plot's `0.75`/`0.25` both come out as percentages of a
  * hundred.
  *
+ * A share is never negative. The two sides of a population pyramid can add up
+ * to one by coincidence, and are not parts of anything.
+ *
  * @param columns - The stack's magnitudes, as `[column][segment]`.
- * @returns True when every column sums to one.
+ * @param whole   - What a whole column adds up to: one, or a hundred on a scale
+ *                  Plot was told to draw in percent.
+ * @returns True when every column sums to the whole.
  */
-function columnsAreShares(columns: readonly number[][]): boolean {
+function columnsAreShares(columns: readonly number[][], whole: number): boolean {
   if (columns.length === 0)
     return false;
   return columns.every((column) => {
-    if (column.some(value => !Number.isFinite(value)))
+    if (column.some(value => !Number.isFinite(value) || value < 0))
       return false;
     const total = column.reduce((sum, value) => sum + value, 0);
     // Loose enough for the float noise of inverting a pixel, tight enough that
     // a stack of counts is never mistaken for one of shares: the nearest
     // whole-number total is two.
-    return Math.abs(total - 1) < 1e-6;
+    return Math.abs(total / whole - 1) < 1e-6;
   });
 }
 
@@ -3117,8 +3548,7 @@ function placePoint(
  * them — Plot draws in the order the data arrived, which for a stack out of a
  * database is whatever the rows were sorted by. The elements are then listed in
  * the order the grid reads, so the caller can move the DOM to match; a cell
- * with no segment contributes a zero and no element, which is the shape
- * `domMapping` already describes.
+ * with no segment contributes a zero and a `null` cell.
  *
  * @param data        - The mark's segments, as read.
  * @param seriesNames - The series, in first-drawn order.
@@ -3130,7 +3560,7 @@ function stackedGrid(
   data: MarkDatum[],
   seriesNames: string[],
   orientation: Orientation,
-): { rows: SegmentedPoint[][]; elements: Element[] } | null {
+): { rows: SegmentedPoint[][]; elements: Element[]; cells: (Element | null)[][] } | null {
   const categories = categoriesAlongAxis(data, orientation);
   if (data.length <= categories.length)
     return null;
@@ -3157,33 +3587,44 @@ function stackedGrid(
 
   const rows: SegmentedPoint[][] = [];
   const elements: Element[] = [];
-  let missing = false;
-  let drawnZero = false;
+  const cells: (Element | null)[][] = [];
   for (const name of seriesNames) {
     const row: SegmentedPoint[] = [];
+    const cellRow: (Element | null)[] = [];
     for (const category of categories) {
       const match = data.find(datum => datum.series === name && datum.x === category);
-      row.push({ ...placePoint(category, match?.y ?? 0, orientation), z: name });
-      if (match) {
+      row.push({
+        ...placePoint(category, match?.y ?? 0, orientation),
+        z: name,
+        ...binOf(data.find(datum => datum.x === category), orientation),
+      });
+      cellRow.push(match?.element ?? null);
+      if (match)
         elements.push(match.element);
-        drawnZero ||= match.y === 0;
-      } else {
-        missing = true;
-      }
     }
     rows.push(row);
+    cells.push(cellRow);
   }
 
-  // A cell with no segment is written as zero, which is the same thing a
-  // segment whose value *is* zero says — and Plot draws a flat rect for that
-  // one. A segmented layer skips zero-valued cells when it has fewer elements
-  // than cells, so with both kinds present it skips one too many and every
-  // later highlight slides along by one. A plain bar layer has no such
-  // ambiguity: it announces exactly the segments that were drawn.
-  if (missing && drawnZero)
-    return null;
+  return { rows, elements, cells };
+}
 
-  return { rows, elements };
+/**
+ * The bin a stacked histogram's column covers, on the axis it is binned along.
+ *
+ * @param datum       - Any segment of the column.
+ * @param orientation - Which way the bars run.
+ * @returns The bin's two edges, or nothing for a column that is a category.
+ */
+function binOf(
+  datum: MarkDatum | undefined,
+  orientation: Orientation,
+): Pick<SegmentedPoint, 'xMin' | 'xMax' | 'yMin' | 'yMax'> {
+  if (datum?.xMin === undefined || datum.xMax === undefined)
+    return {};
+  return orientation === Orientation.VERTICAL
+    ? { xMin: datum.xMin, xMax: datum.xMax }
+    : { yMin: datum.xMin, yMax: datum.xMax };
 }
 
 /**
@@ -3452,15 +3893,6 @@ function barOrientation(scales: PlotScales): Orientation | null {
 }
 
 /**
- * The centre of a dot, however Plot drew it.
- *
- * The default circle symbol becomes a `<circle>` with `cx` / `cy`; every other
- * symbol becomes a `<path>` translated into place.
- *
- * @param element - The dot's element.
- * @returns The centre in pixels, or `null`.
- */
-/**
  * How far apart a label and the point it names may sit and still be paired.
  *
  * Plot writes a label's position into the same `transform` it writes the
@@ -3471,32 +3903,6 @@ function barOrientation(scales: PlotScales): Orientation | null {
  * not because anything is expected to be further off than that.
  */
 const LABEL_TOLERANCE = 1;
-
-/**
- * What a mark says the point it drew *is*.
- *
- * Two places carry it, and the `<title>` wins where both do. `Plot.tree`
- * draws `<circle><title>/a/b</title></circle>` for the node and a `text`
- * showing only `b`, so the title is the unambiguous one -- and reading
- * `textContent` off that text element would give `"b/a/b"`, since a
- * `<title>` child's text is part of its parent's `textContent`. Own text
- * nodes only, therefore, when there is no title.
- *
- * @param element - The element the mark drew.
- * @returns The name, or null when the mark drew no name.
- */
-function markName(element: Element): string | null {
-  const title = element.querySelector('title')?.textContent?.trim();
-  if (title)
-    return title;
-
-  const own = Array.from(element.childNodes)
-    .filter(node => node.nodeType === 3 /* Node.TEXT_NODE */)
-    .map(node => node.textContent ?? '')
-    .join('')
-    .trim();
-  return own === '' ? null : own;
-}
 
 /**
  * Pairs each `text` mark that labels another mark with what it labels.
@@ -3555,6 +3961,9 @@ export function labelOverlays(
         pairLabels(facet.elements, pointFacets[at].elements, paired));
       if (!everyFacetPairs)
         continue;
+      // A number beside a line's end is its last value and not its name.
+      if (entry.label === 'line' && [...paired.values()].some(name => numbersIn(name).length > 0 && /^[-\u2212\d.,%\s]+$/.test(name)))
+        continue;
 
       claimed.add(index);
       for (const [element, name] of paired)
@@ -3564,6 +3973,28 @@ export function labelOverlays(
   });
 
   return { claimed, names };
+}
+
+/**
+ * Where a label of an element may stand: on a dot, in the middle of a cell, or
+ * at either end of a line.
+ *
+ * @param element - An element of the labelled mark.
+ * @returns The places in pixels.
+ */
+function labelledPlaces(element: Element): { x: number; y: number }[] {
+  const centre = dotCentre(element);
+  if (centre)
+    return [centre];
+  if (element.closest('g[aria-label="cell"]')) {
+    const middle = imageCentre(element);
+    return middle ? [middle] : [];
+  }
+  if (isPath(element) && element.closest('g[aria-label="line"], g[aria-label="link"], g[aria-label="arrow"]')) {
+    const vertices = readPathData(element.getAttribute('d') ?? '')?.vertices ?? [];
+    return vertices.length > 1 ? [vertices[vertices.length - 1], vertices[0]] : [];
+  }
+  return [];
 }
 
 /**
@@ -3579,13 +4010,8 @@ function pairLabels(
   points: readonly Element[],
   into: Map<Element, string>,
 ): boolean {
-  const centres = points
-    .map((element) => {
-      const centre = dotCentre(element);
-      return centre === null ? null : { element, ...centre };
-    })
-    .filter((entry): entry is { element: Element; x: number; y: number } =>
-      entry !== null);
+  const centres = points.flatMap(element =>
+    labelledPlaces(element).map(place => ({ element, ...place })));
 
   const taken = new Set<Element>();
   for (const element of labels) {
@@ -3608,366 +4034,6 @@ function pairLabels(
   return labels.length > 0;
 }
 
-function dotCentre(element: Element): { x: number; y: number } | null {
-  const cx = attributeNumber(element, 'cx');
-  const cy = attributeNumber(element, 'cy');
-  if (cx !== null && cy !== null)
-    return { x: cx, y: cy };
-
-  const transform = element.getAttribute('transform');
-  const match = transform && /translate\(\s*(-?[\d.]+)(?:\s|\s*,)\s*(-?[\d.]+)\s*\)/.exec(transform);
-  if (!match)
-    return null;
-  const x = Number.parseFloat(match[1]);
-  const y = Number.parseFloat(match[2]);
-  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
-}
-
-/**
- * The centre of a tick, which Plot draws as a `<line>` rather than a symbol.
- *
- * One end of the stroke carries the value and the other spans the band, so the
- * pair that agrees is the measured coordinate and the pair that does not is the
- * category's extent. Measured on a rendered strip plot: a `tickX` comes out
- * `x1=40 x2=40 y1=23 y2=44`, a `tickY` `x1=68 x2=316 y1=370 y2=370`.
- *
- * The midpoint answers both: a pair that agrees is its own midpoint, and a pair
- * that spans a band has the band's centre between them. Either end of the
- * spanning pair would in fact invert to the same category — a tick is drawn
- * exactly across its own band, so its ends are inside it — so the centre is
- * chosen for being the band's representative point rather than to guard
- * against anything.
- *
- * @param element - The tick's element.
- * @returns The centre in pixels, or `null`.
- */
-function tickCentre(element: Element): { x: number; y: number } | null {
-  const x1 = attributeNumber(element, 'x1');
-  const x2 = attributeNumber(element, 'x2');
-  const y1 = attributeNumber(element, 'y1');
-  const y2 = attributeNumber(element, 'y2');
-  if (x1 === null || x2 === null || y1 === null || y2 === null)
-    return null;
-
-  return { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
-}
-
-/**
- * Reads where a path goes, and how precisely it says so.
- *
- * Just the geometry: no comparison against the datum indices bound to the
- * element, because what those mean depends on the mark. On a line they are its
- * samples, so a mismatch says the curve does not pass through them. On a
- * regression fit they are the *observations the fit was computed from*, and
- * the path is the fitted line through them — two vertices for any number of
- * observations — so the same comparison would refuse every fit ever drawn.
- *
- * @param element - The `<path>`.
- * @returns Its vertices, their rounding quantum, and how many subpaths it was
- *          drawn in, or `null` when it has no vertices.
- */
-function readPathGeometry(
-  element: Element,
-): { vertices: { x: number; y: number }[]; pixelError: number; subpaths: number } | null {
-  const d = element.getAttribute('d');
-  if (!d)
-    return null;
-
-  const vertices: { x: number; y: number }[] = [];
-  let decimals = 0;
-  // Each drawing command ends at a coordinate pair; for M and L that pair is
-  // the whole command, and for C it is the last of three.
-  const commands = d.match(/[MLC][^MLCZ]*/gi) ?? [];
-  // Every `M` starts a subpath, and a mark drawn in more than one was broken
-  // somewhere. Counted here rather than at the caller so it comes from the
-  // same tokenisation as the vertices it describes.
-  let subpaths = 0;
-  for (const command of commands) {
-    if (command[0].toUpperCase() === 'M')
-      subpaths++;
-    const written = command.slice(1).match(/-?\d*\.?\d+(?:e[+-]?\d+)?/gi) ?? [];
-    const numbers = written.map(Number.parseFloat);
-    if (numbers.length < 2)
-      continue;
-    for (const text of written)
-      decimals = Math.max(decimals, (text.split('.')[1] ?? '').length);
-    const x = numbers[numbers.length - 2];
-    const y = numbers[numbers.length - 1];
-    if (Number.isFinite(x) && Number.isFinite(y))
-      vertices.push({ x, y });
-  }
-  if (vertices.length === 0)
-    return null;
-
-  // Half the smallest step the coordinates were written at: the most the
-  // serializer can have moved a point when it rounded it.
-  return { vertices, pixelError: 0.5 * 10 ** -decimals, subpaths };
-}
-
-/**
- * Parses the vertices of a line or area path.
- *
- * Plot draws a line through a curve, and only an interpolating curve passes
- * through its data points — `curveBasis` and friends draw a smoothed path
- * whose command endpoints are not the data. Plot binds the datum indices to
- * the path element, which gives the count the parse has to match: when it does
- * not, the curve is not interpolating and the mark is skipped rather than
- * announced wrongly.
- *
- * An area path is a closed loop — the series, then the baseline back — so only
- * its first half is data.
- *
- * @param element - The `<path>`.
- * @param isArea  - Whether the path closes back along a baseline.
- * @returns The vertices, or `null` when they are not the data points.
- */
-function parsePathVertices(
-  element: Element,
-  isArea: boolean,
-): ParsedPath | null {
-  const drawn = readPathGeometry(element);
-  if (drawn === null)
-    return null;
-  const { vertices, pixelError, subpaths } = drawn;
-  const data = (element as Element & { __data__?: unknown }).__data__;
-  const expected = Array.isArray(data) ? data.length : null;
-
-  // A gap breaks the mark into subpaths, and the count below cannot see it:
-  // it asks how many vertices there are, not whether they are the samples, and
-  // a break moves both numbers at once. Measured on `@observablehq/plot@0.6.17`,
-  // a `step-after` or `step-before` line whose `y` goes null, and a
-  // `step-after` area whose `x` does, land back on their own sample count — so
-  // the reading is accepted and the pieces are paired off with the samples
-  // they are not. What comes out is a subpath's opening move announced as a
-  // datum, a corner announced as another, and the gap itself gone (#1079).
-  //
-  // Reading the pieces properly is possible and is what `LinePoint` is for,
-  // but it needs the surviving samples matched to the subpaths that hold them.
-  // Until that exists this refuses rather than guesses, which costs nothing:
-  // every line and area Plot draws without a gap is a single subpath.
-  if (subpaths > 1)
-    return null;
-
-  if (isArea) {
-    // The loop is the series followed by the baseline back, so an even vertex
-    // count halves cleanly. A repeated final vertex (Plot emits one when the
-    // baseline starts where the series ended) makes it odd; drop it first.
-    const usable = vertices.length % 2 === 0 ? vertices : vertices.slice(0, -1);
-    const half = usable.slice(0, usable.length / 2);
-    // The other half is that same baseline, walked back, so reversing it lines
-    // it up with the top edge vertex for vertex. It is not decoration: on a
-    // stacked area the "baseline" is the series below, and the band between the
-    // two edges is the only place this series' own value appears.
-    const lower = usable.slice(usable.length / 2).reverse();
-    if (expected === null || half.length === expected)
-      return { vertices: half, lower, pixelError };
-
-    // A stepped band draws its baseline as a staircase too, so the two halves
-    // stay the same length and the same sample indices cut both.
-    const stair = readStaircase(half, expected, pixelError);
-    return stair === null
-      ? null
-      : {
-          vertices: stair.vertices,
-          lower: stair.indices.map(index => lower[index]),
-          pixelError,
-          stepDirection: stair.direction,
-        };
-  }
-
-  if (expected === null || vertices.length === expected)
-    return { vertices, pixelError };
-
-  const stair = readStaircase(vertices, expected, pixelError);
-  return stair === null
-    ? null
-    : { vertices: stair.vertices, pixelError, stepDirection: stair.direction };
-}
-
-/**
- * Reads a staircase back out of the vertices a step curve drew.
- *
- * A step curve is the one non-matching vertex count that is still worth
- * reading. `curveBasis` and friends draw through control points that are not
- * the data at all, but a staircase passes through every sample and adds a
- * corner between each pair — and where the corner sits says which convention
- * drew it, so nothing has to be declared or guessed.
- *
- * Measured against `@observablehq/plot@0.6.17`, samples at x pixels 40/330/620
- * and y pixels 370/20/195:
- *
- * ```
- * step-after   M40,370 L330,370 L330,20 L620,20 L620,195     2n-1, corners at the next sample
- * step-before  M40,370 L40,20  L330,20 L330,195 L620,195     2n-1, corners at the current one
- * step         M40,370 L185,370 L185,20 L475,20 L475,195 L620,195   2n, corners at the midpoints
- * ```
- *
- * In all three the samples' `y` sit at the even indices. The `x` do too for
- * the first two; for the centred curve the interior samples are **not on the
- * path** — only the midpoints between them are — so they come back by forward
- * substitution from the first, and the last sample, which *is* drawn, checks
- * the result rather than being trusted.
- *
- * Every corner is verified rather than assumed. A path that merely happens to
- * carry `2n - 1` vertices is refused, because reading it as a staircase would
- * announce transitions the chart never drew.
- *
- * @param drawn      - The path's vertices, in drawing order.
- * @param expected   - How many samples the bound datum indices say there are.
- * @param pixelError - The most the serializer can have moved a coordinate.
- * @returns The samples and the convention, or `null` when this is no staircase.
- */
-function readStaircase(
-  drawn: { x: number; y: number }[],
-  expected: number,
-  pixelError: number,
-): Staircase | null {
-  const indices = Array.from({ length: expected }, (_, k) => 2 * k);
-  const at = (k: number): { x: number; y: number } => drawn[2 * k];
-
-  if (drawn.length === 2 * expected - 1) {
-    // `hv` holds the level and turns at the next sample, so the corner takes
-    // its y from the sample behind it and its x from the one ahead. `vh` is
-    // the same corner reflected. Both put the samples on the even indices.
-    const corners = (direction: StepDirection): boolean =>
-      indices.slice(0, -1).every((_, k) => {
-        const corner = drawn[2 * k + 1];
-        return direction === 'hv'
-          ? corner.y === at(k).y && corner.x === at(k + 1).x
-          : corner.x === at(k).x && corner.y === at(k + 1).y;
-      });
-
-    for (const direction of ['hv', 'vh'] as const) {
-      if (corners(direction))
-        return { vertices: indices.map((_, k) => at(k)), indices, direction };
-    }
-    return null;
-  }
-
-  if (drawn.length === 2 * expected)
-    return readCentredStaircase(drawn, expected, pixelError, indices);
-
-  return null;
-}
-
-/**
- * The centred case, where the risers land midway between the samples.
- *
- * `m[k]` is the midpoint of samples `k` and `k + 1`, so `x[k+1] = 2·m[k] − x[k]`
- * walks the samples out from the first. The error does not compound: a wrong
- * `x[k]` reaches `x[k+1]` negated rather than amplified, so it alternates
- * around the serializer's own quantum instead of growing. Measured over 50
- * samples at deliberately uneven spacing, the largest departure from the true
- * pixel was 0.002 — twice the quantum the coordinates were written at.
- *
- * @param drawn      - The path's vertices, in drawing order.
- * @param expected   - How many samples there are.
- * @param pixelError - The most the serializer can have moved a coordinate.
- * @param indices    - The even indices, which is where the samples' y sit.
- * @returns The samples, or `null` when the corners are not midpoints.
- */
-function readCentredStaircase(
-  drawn: { x: number; y: number }[],
-  expected: number,
-  pixelError: number,
-  indices: number[],
-): Staircase | null {
-  for (let k = 1; k < expected; k++) {
-    const riser = drawn[2 * k - 1];
-    // The riser is vertical — both its ends share the midpoint's x — and it
-    // rises from the level the sample behind it holds.
-    if (riser.x !== drawn[2 * k].x || riser.y !== drawn[2 * k - 2].y)
-      return null;
-  }
-  // The last drawn vertex is the final sample, held at its own level.
-  if (drawn[2 * expected - 1].y !== drawn[2 * expected - 2].y)
-    return null;
-
-  const xs = [drawn[0].x];
-  for (let k = 1; k < expected; k++)
-    xs.push(2 * drawn[2 * k - 1].x - xs[k - 1]);
-
-  // The last sample is drawn, so the substitution can be checked instead of
-  // trusted. A path that is not a staircase misses by whole pixels; the
-  // tolerance is only for the rounding each substitution carried along.
-  const drift = Math.abs(xs[expected - 1] - drawn[2 * expected - 1].x);
-  if (drift > 2 * pixelError * expected)
-    return null;
-
-  return {
-    vertices: xs.map((x, k) => ({ x, y: drawn[2 * k].y })),
-    indices,
-    direction: 'mid',
-  };
-}
-
-/** A staircase read back out of a drawn path. */
-interface Staircase {
-  /** The samples, with a centred curve's interior x substituted back. */
-  vertices: { x: number; y: number }[];
-  /** Which drawn vertices those are, so an area's baseline cuts to match. */
-  indices: number[];
-  /** The convention the corners describe. */
-  direction: StepDirection;
-}
-
-/** A parsed line or area path: where it goes, and how precisely it says so. */
-interface ParsedPath {
-  /**
-   * Which way a staircase's risers go, when the path drew one.
-   *
-   * Absent on an ordinary curve, whose samples are simply its vertices.
-   */
-  stepDirection?: StepDirection;
-  /** The path's vertices, in drawing order. */
-  vertices: { x: number; y: number }[];
-  /**
-   * An area band's lower edge, aligned with {@link vertices}.
-   *
-   * Absent for a line, which has no band.
-   */
-  lower?: { x: number; y: number }[];
-  /** Half the pixel quantum the coordinates were rounded to. */
-  pixelError: number;
-}
-
-/**
- * Inverts a path coordinate, rounded to the precision the path can carry.
- *
- * @param scale      - The scale that positioned the path.
- * @param pixel      - The coordinate read out of the `d` attribute.
- * @param pixelError - Half the quantum the coordinate was written at.
- * @returns The value, or `null` when the scale cannot invert it.
- */
-function pathValue(
-  scale: PlotScale | undefined,
-  pixel: number,
-  pixelError: number,
-): string | number | null {
-  const value = valueAtPixel(scale, pixel);
-  if (typeof value !== 'number' || isTemporal(scale))
-    return value;
-  return cleanToGeometry(value, scale, pixelError);
-}
-
-/** The colour a mark was drawn in, whichever channel carries it. */
-function strokeOrFill(element: Element): string | null {
-  return element.getAttribute('fill')
-    ?? element.getAttribute('stroke')
-    ?? element.parentElement?.getAttribute('fill')
-    ?? element.parentElement?.getAttribute('stroke')
-    ?? null;
-}
-
-/** Reads a numeric attribute, or `null` when it is absent or not a number. */
-function attributeNumber(element: Element, name: string): number | null {
-  const raw = element.getAttribute(name);
-  if (raw === null)
-    return null;
-  const parsed = Number.parseFloat(raw);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 /** The distinct values of a list, in the order they first appear. */
 function uniqueInOrder<T>(values: T[]): T[] {
   const seen: T[] = [];
@@ -3976,50 +4042,4 @@ function uniqueInOrder<T>(values: T[]): T[] {
       seen.push(value);
   }
   return seen;
-}
-
-/**
- * The format a temporal axis is announced in: a date, in the zone the scale
- * draws its ticks in.
- *
- * A `utc` scale, which Plot gives dates unless told otherwise, draws them in
- * UTC, and a `time` scale in the reader's own zone. Read in the reader's zone,
- * a `utc` axis's midnight was the day before anywhere west of Greenwich: a
- * point the axis draws on Jan 15 was announced as Jan 14 in Chicago.
- *
- * @param scale - The temporal scale.
- * @returns The format.
- */
-function dateFormat(scale: PlotScale | undefined): AxisFormat {
-  return scale?.type === 'utc'
-    ? { type: 'date', dateOptions: { timeZone: 'UTC' } }
-    : { type: 'date' };
-}
-
-/**
- * Builds a layer's axis configuration from the resolved labels.
- *
- * A temporal axis also carries a `date` format, from {@link dateFormat}. Its
- * values travel as epoch milliseconds — a trace's point types are numeric
- * because the value has to drive sonification and the min/max range — and the
- * format is what turns them back into dates when they are announced.
- *
- * @param context - The conversion context.
- * @returns The axes object, or `undefined` when nothing is known about them.
- */
-function axisConfig(context: ConversionContext): MaidrLayer['axes'] {
-  const { x, y, z } = context.axes;
-  const xAxis = x || context.temporal.x
-    ? { ...(x ? { label: x } : {}), ...(context.temporal.x ? { format: dateFormat(context.scales.x) } : {}) }
-    : undefined;
-  const yAxis = y || context.temporal.y
-    ? { ...(y ? { label: y } : {}), ...(context.temporal.y ? { format: dateFormat(context.scales.y) } : {}) }
-    : undefined;
-  if (!xAxis && !yAxis && !z)
-    return undefined;
-  return {
-    ...(xAxis ? { x: xAxis } : {}),
-    ...(yAxis ? { y: yAxis } : {}),
-    ...(z ? { z: { label: z } } : {}),
-  };
 }

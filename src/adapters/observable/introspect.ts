@@ -48,6 +48,20 @@ export function isObservablePlot(element: Element): boolean {
 }
 
 /**
+ * What the colour legend says its colours encode.
+ *
+ * Plot's `scale('color')` does not carry the label, so the ramp drawn with
+ * `color: { legend: true }` is the only place the chart names it.
+ *
+ * @param element - Any element of the plot.
+ * @returns The label, or `undefined` when no ramp is drawn.
+ */
+export function readColorLabel(element: Element): string | undefined {
+  const ramp = resolveFigure(element)?.querySelector('svg[class$="-ramp"]');
+  return textOf(ramp?.querySelector(':scope > text') ?? null)?.replace(AXIS_LABEL_ARROWS, '') || undefined;
+}
+
+/**
  * Finds the `<svg>` of a plot, given any element of it.
  *
  * @param element - The `<svg>` itself, or the `<figure>` wrapping it.
@@ -126,6 +140,17 @@ export function readAxisLabel(svg: Element, axis: 'x' | 'y' | 'fx' | 'fy'): stri
     return undefined;
   const stripped = label.replace(AXIS_LABEL_ARROWS, '').trim();
   return stripped || undefined;
+}
+
+/**
+ * Whether the chart draws an axis.
+ *
+ * @param svg  - The plot's `<svg>`.
+ * @param axis - Which axis to look for.
+ * @returns True when the axis has a label or a tick.
+ */
+export function drawsAxis(svg: Element, axis: 'x' | 'y'): boolean {
+  return svg.querySelector(`g[aria-label^="${axis}-axis "]`) !== null;
 }
 
 /**
@@ -557,8 +582,22 @@ function spans(range: [number, number], other: [number, number]): boolean {
 function leafElements(group: Element): Element[] {
   const facets = facetGroupsOf(group);
   if (facets.length > 0)
-    return facets.flatMap(facet => Array.from(facet.children));
-  return Array.from(group.children);
+    return facets.flatMap(drawnChildren);
+  return drawnChildren(group);
+}
+
+/**
+ * The marks a group holds, each taken out of the link Plot draws it in.
+ *
+ * An `href` channel wraps every mark in an `<a>` of its own. Read as drawn,
+ * the group then holds nothing but links and the chart had no marks at all.
+ *
+ * @param group - A mark group, or one facet of it.
+ * @returns The drawn elements, in document order.
+ */
+function drawnChildren(group: Element): Element[] {
+  return Array.from(group.children).map(child =>
+    child.tagName.toLowerCase() === 'a' && child.children.length === 1 ? child.children[0] : child);
 }
 
 /**
@@ -611,11 +650,11 @@ export function splitFacets(group: Element): MarkFacet[] {
   if (facetGroups.length > 0) {
     return facetGroups.map((facet) => {
       const [offsetX, offsetY] = translateOf(facet);
-      return { offsetX, offsetY, elements: Array.from(facet.children) };
+      return { offsetX, offsetY, elements: drawnChildren(facet) };
     });
   }
 
-  return [{ offsetX: 0, offsetY: 0, elements: Array.from(group.children) }];
+  return [{ offsetX: 0, offsetY: 0, elements: drawnChildren(group) }];
 }
 
 /**

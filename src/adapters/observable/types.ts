@@ -43,12 +43,26 @@ export interface PlotScale {
   range?: unknown[];
   /** Width of one band, for band scales only. */
   bandwidth?: number;
+  /** Whether Plot multiplied the values by 100 (`percent: true`). */
+  percent?: boolean;
   /** Distance between band starts, for band scales only. */
   step?: number;
   /** Maps a domain value to its output value. */
   apply?: (value: unknown) => unknown;
   /** Maps an output value back to the domain. Absent on band/ordinal scales. */
   invert?: (value: unknown) => unknown;
+}
+
+/**
+ * A plot's projection, which takes the place of its x and y scales on a map.
+ *
+ * Plot exposes one from 0.6.17 on, and `invert` where the projection can be
+ * undone.
+ */
+export interface PlotProjection {
+  invert?: (point: [number, number]) => [number, number] | null | undefined;
+  /** The size of the plot, in which a place is told where `invert` cannot. */
+  size?: { width: number; height: number };
 }
 
 /** The scales of one plot, keyed by Plot's scale names. */
@@ -61,6 +75,7 @@ export interface PlotScales {
   r?: PlotScale;
   /** Sizes a `spike` or `vector`'s drawn length from its magnitude channel. */
   length?: PlotScale;
+  projection?: PlotProjection;
 }
 
 /**

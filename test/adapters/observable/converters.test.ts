@@ -13,7 +13,7 @@
  * numbers the chart was drawn from, every step in between was right.
  */
 
-import type { BarPoint, HistogramPoint, LinePoint, MaidrLayer, ScatterPoint, SegmentedPoint } from '@type/grammar';
+import type { BarPoint, GanttData, HistogramPoint, LinePoint, MaidrLayer, ScatterPoint, SegmentedPoint } from '@type/grammar';
 import { observablePlotToMaidr } from '@adapters/observable/converters';
 import { Orientation, TraceType } from '@type/grammar';
 import { FormatUtil } from '@util/format';
@@ -621,10 +621,15 @@ describe('a stack whose series do not all reach every category', () => {
     expect(layer?.type).toBe(TraceType.STACKED);
     expect(grid[0].map(point => point.x)).toEqual([1, 3, 5, 7, 9]);
 
-    // One element per cell that has one, in the order the grid reads.
-    const matched = document.querySelectorAll(layer?.selectors as string);
-    const filled = grid.flat().filter(point => point.y !== 0);
-    expect(matched).toHaveLength(filled.length);
+    // One element per cell that has one, and none for a cell that has not.
+    const selectors = layer?.selectors as unknown as (string | null)[][];
+    for (const [row, points] of grid.entries()) {
+      for (const [column, point] of points.entries()) {
+        const selector = selectors[row][column];
+        expect(selector === null ? 0 : document.querySelectorAll(selector).length)
+          .toBe(point.y === 0 ? 0 : 1);
+      }
+    }
   });
 });
 
@@ -647,27 +652,26 @@ describe('an axis whose span dwarfs its smallest values', () => {
 });
 
 describe('a stack the drawn rects cannot be laid out as a grid', () => {
-  it('reads a stack with both a zero segment and a gap as plain bars', () => {
-    // A stacked layer's data is a rectangular grid — every series, every
-    // category — and MAIDR pairs it with the elements by position. Plot draws
-    // neither a rect for a combination that has no row nor a distinguishable
-    // one for a zero, and when a chart has both, the two cancel out: the counts
-    // agree, so nothing looks wrong, while every cell past the first gap is
-    // announced against the wrong bar. Announced as plain bars each element
-    // carries its own value and the pairing is exact.
+  it('tells a zero segment from a combination that was never drawn', () => {
+    // Plot draws a flat rect for a zero and nothing for a combination with no
+    // row. Paired by position the two cancel out: the counts agree while every
+    // cell past the first gap is announced against the wrong bar. So each cell
+    // names its own element, and one that has none says so.
     const { document, element } = mountFixture('zeroAndGappyStack');
     const layer = observablePlotToMaidr(element)?.subplots[0][0].layers[0];
-    const data = layer?.data as BarPoint[];
+    const selectors = layer?.selectors as unknown as (string | null)[][];
+    const heights = selectors.map(row => row.map(selector =>
+      selector === null ? null : Number(document.querySelector(selector)?.getAttribute('height'))));
 
-    expect(layer?.type).toBe(TraceType.BAR);
-    expect(data.map(point => [point.x, point.y])).toEqual([
-      ['Feb', 7],
-      ['Feb', 2],
-      ['Jan', 0],
-      ['Jan', 4],
-      ['Mar', 5],
-    ]);
-    expect(document.querySelectorAll(layer?.selectors as string)).toHaveLength(data.length);
+    expect(layer?.type).toBe(TraceType.STACKED);
+    const cells = (layer?.data as SegmentedPoint[][]).flatMap((row, series) => row.map((point, column) =>
+      ({ x: point.x, y: point.y, height: heights[series][column] })));
+    // The five rows the chart was drawn from, and the one it was not.
+    expect(cells).toHaveLength(6);
+    expect(cells.filter(cell => cell.height !== null).map(cell => `${cell.x} ${cell.y}`).sort())
+      .toEqual(['Feb 2', 'Feb 7', 'Jan 0', 'Jan 4', 'Mar 5']);
+    expect(cells.filter(cell => cell.height === 0).map(cell => cell.x)).toEqual(['Jan']);
+    expect(cells.filter(cell => cell.height === null).map(cell => cell.x)).toEqual(['Mar']);
   });
 });
 
@@ -821,24 +825,113 @@ describe('an area mark that does not sit on the baseline', () => {
 });
 
 describe('bars that span an interval instead of standing on zero', () => {
-  it('leaves a ranged bar unread rather than announcing its height', () => {
-    // A bar's length is its value only because one end is zero. `y1`/`y2`
-    // breaks that: a waterfall step drawn from 140 down to 90 has length 50,
-    // and 50 is not what happened — the step is a fall of 50 and lands at 90.
-    // A bar point holds one number and there is nowhere to put the second.
-    const { element } = mountFixture('waterfall');
+  it.each(['waterfall', 'colouredWaterfall'])('reads the bars of %s from one end to the other, not as a height', (key) => {
+    // A bar's length is its value only because one end is zero. A step drawn
+    // from 140 down to 90 has length 50, and 50 is not what happened. The band
+    // axis here is in alphabetical order, so the steps do not follow on from
+    // one another along it and the chart does not say they are a waterfall.
+    const layer = onlyLayer(key);
 
-    expect(observablePlotToMaidr(element)).toBeNull();
+    expect(layer.type).toBe(TraceType.GANTT);
+    expect((layer.data as GanttData).points).toEqual([
+      [{ x: 'churn', start: 90, end: 140 }],
+      [{ x: 'growth', start: 100, end: 140 }],
+      [{ x: 'start', start: 0, end: 100 }],
+    ]);
+  });
+});
+
+describe('dates', () => {
+  it('reads a line over months as the days its samples fall on', () => {
+    // A path coordinate is rounded to a thousandth of a pixel, which over six
+    // months is most of a minute, and a minute before midnight is the day before.
+    const [line] = onlyLayer('monthlyLine').data as LinePoint[][];
+
+    expect(line.map(point => point.x)).toEqual([
+      Date.UTC(2024, 0, 1),
+      Date.UTC(2024, 1, 1),
+      Date.UTC(2024, 2, 1),
+      Date.UTC(2024, 3, 1),
+      Date.UTC(2024, 4, 1),
+      Date.UTC(2024, 5, 1),
+    ]);
   });
 
-  it('refuses one drawn with a fill as well', () => {
-    // A waterfall is usually coloured by rise and fall, and the first attempt
-    // at this exempted any mark with a colour channel in order to spare genuine
-    // stacked segments — which let the common form of the very chart it was
-    // written to refuse straight through. What separates the two is that a
-    // stack has more rects than categories; a coloured waterfall has one each.
-    const { element } = mountFixture('colouredWaterfall');
+  it('names a day on a band axis without its midnight', () => {
+    expect((onlyLayer('dayBars').data as BarPoint[]).map(point => point.x)).toEqual(['2024-01-01', '2024-02-01']);
+  });
+});
 
-    expect(observablePlotToMaidr(element)).toBeNull();
+describe('the edges of a bin', () => {
+  const edges = (key: Parameters<typeof mountFixture>[0]): unknown[] =>
+    (onlyLayer(key).data as HistogramPoint[]).map(bin => [bin.xMin, bin.xMax, bin.y]);
+
+  it('undoes the pixel Plot takes off each rect, whatever its width', () => {
+    expect(edges('unevenBins')).toEqual([[0, 5, 3], [5, 10, 0], [10, 30, 4], [30, 60, 5]].filter(bin => bin[2] > 0));
+  });
+
+  it('keeps the edges of the bins on either side of an empty one', () => {
+    expect(edges('emptyBin')).toEqual([[0, 10, 3], [10, 20, 4], [30, 40, 2], [40, 50, 3]]);
+  });
+
+  it('runs a month from its first day to the next one', () => {
+    expect(edges('monthlyRects')).toEqual([
+      [Date.UTC(2024, 0, 1), Date.UTC(2024, 1, 1), 3],
+      [Date.UTC(2024, 1, 1), Date.UTC(2024, 2, 1), 4],
+      [Date.UTC(2024, 2, 1), Date.UTC(2024, 3, 1), 5],
+      [Date.UTC(2024, 3, 1), Date.UTC(2024, 4, 1), 6],
+    ]);
+  });
+});
+
+describe('marks that hold more than one group', () => {
+  it('reads histograms drawn over one another as one each', () => {
+    const { element } = mountFixture('overlaidHistograms');
+    const layers = observablePlotToMaidr(element)?.subplots[0][0].layers ?? [];
+
+    expect(layers.map(layer => [layer.type, layer.name])).toEqual([
+      [TraceType.HISTOGRAM, 'a'],
+      [TraceType.HISTOGRAM, 'b'],
+    ]);
+    // 1 2 4 11 12 13 14 | 31 32 | 45 46 47, dealt out to a and b in turn.
+    expect(layers.map(layer => (layer.data as HistogramPoint[]).map(bin => bin.y))).toEqual([[4, 1, 1], [3, 1, 2]]);
+  });
+
+  it('names the group of each dot on a categorical axis', () => {
+    const { element } = mountFixture('groupedDots');
+    const layers = observablePlotToMaidr(element)?.subplots[0][0].layers ?? [];
+
+    expect(layers.map(layer => layer.name)).toEqual(['A', 'B']);
+    expect(layers.map(layer => layer.type)).toEqual([layers[0].type, layers[0].type]);
+  });
+
+  it('reads a line whose colour changes along the way as one line', () => {
+    const lines = onlyLayer('varyingColourLine').data as LinePoint[][];
+
+    expect(lines.map(line => line.map(point => point.y))).toEqual([[1, 3, 2, 5]]);
+  });
+
+  it('takes a stack on a percent axis for a normalized one, and a pyramid for neither', () => {
+    expect(onlyLayer('percentStack').type).toBe(TraceType.NORMALIZED);
+    expect(onlyLayer('pyramid').type).toBe(TraceType.STACKED);
+  });
+});
+
+describe('what an author hangs on a chart', () => {
+  it('reads and highlights bars that are links', () => {
+    // An `href` channel puts each bar in an `<a>`, so the bars are no longer
+    // the group's own children.
+    const { document, element } = mountFixture('linkedBars');
+    const layer = observablePlotToMaidr(element)?.subplots[0][0].layers[0];
+
+    expect((layer?.data as BarPoint[]).map(point => [point.x, point.y])).toEqual([['a', 1], ['b', 2], ['c', 3]]);
+    expect([...document.querySelectorAll(layer?.selectors as string)]
+      .map(bar => bar.parentElement?.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? bar.parentElement?.getAttribute('href')))
+      .toEqual(['#a', '#b', '#c']);
+  });
+
+  it('takes the title from `ariaLabel` when there is no other', () => {
+    const { element } = mountFixture('dayBars');
+    expect(observablePlotToMaidr(element)?.title).toBe('Orders by day');
   });
 });

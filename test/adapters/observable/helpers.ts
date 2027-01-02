@@ -50,8 +50,10 @@ export function mountFixture(key: keyof typeof FIXTURES, withScales = true): Mou
 
   if (withScales)
     attachScales(element, fixture.scales);
-  if (fixture.samples !== undefined)
-    attachDatumIndices(svg, fixture.samples);
+  if (fixture.indices !== undefined)
+    attachDatumIndices(svg, path => fixture.indices?.[path]);
+  else if (fixture.samples !== undefined)
+    attachDatumIndices(svg, () => Array.from({ length: fixture.samples ?? 0 }, (_, index) => index));
 
   return { dom, document, element, svg };
 }
@@ -66,15 +68,15 @@ export function mountFixture(key: keyof typeof FIXTURES, withScales = true): Mou
  * were stripped when the fixture was captured.
  *
  * @param svg     - The mounted chart.
- * @param samples - How many samples each mark path carries.
+ * @param indices - The indices of the nth mark path.
  */
-function attachDatumIndices(svg: Element, samples: number): void {
-  const indices = Array.from({ length: samples }, (_, index) => index);
+function attachDatumIndices(svg: Element, indices: (path: number) => number[] | undefined): void {
+  let count = 0;
   for (const group of svg.querySelectorAll('g[aria-label]')) {
     if (/axis|label|grid|frame/.test(group.getAttribute('aria-label') ?? ''))
       continue;
     for (const path of group.querySelectorAll('path'))
-      (path as Element & { __data__?: unknown }).__data__ = indices;
+      (path as Element & { __data__?: unknown }).__data__ = indices(count++);
   }
 }
 
@@ -105,16 +107,45 @@ function buildScale(spec: FixtureScaleSpec): Record<string, unknown> {
   const scale: Record<string, unknown> = { ...spec };
   delete scale.positions;
   delete scale.colors;
+  delete scale.ramp;
 
   if (spec.positions) {
+    // Dates on a band axis are captured as the ISO strings they serialise to.
+    const isDate = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d\d-\d\dT.*Z$/.test(value);
     const positions = new Map(spec.domain.map((value, index) => [value, spec.positions?.[index]]));
-    scale.apply = (value: unknown) => positions.get(value as string | number);
+    scale.domain = spec.domain.map(value => isDate(value) ? new Date(value) : value);
+    scale.apply = (value: unknown) =>
+      positions.get(value instanceof Date ? value.toISOString() : value as string | number);
+    return scale;
+  }
+
+  if (spec.type === 'projection') {
+    const [x, y, x1, y1] = spec.range as number[];
+    return {
+      apply: ([lon, lat]: number[]) => [x + lon * (x1 - x), y + lat * (y1 - y)],
+      invert: ([px, py]: number[]) => [(px - x) / (x1 - x), (py - y) / (y1 - y)],
+    };
+  }
+
+  if (spec.type === 'threshold') {
+    const steps = spec.domain as number[];
+    scale.apply = (value: unknown) => spec.colors?.[steps.filter(step => Number(value) >= step).length];
     return scale;
   }
 
   if (spec.colors) {
     const colors = new Map(spec.domain.map((value, index) => [value, spec.colors?.[index]]));
     scale.apply = (value: unknown) => colors.get(value as string | number);
+    return scale;
+  }
+
+  if (spec.ramp) {
+    const [from, to] = spec.ramp.map(colour => (colour.match(/\d+/g) ?? []).map(Number));
+    const [low, high] = spec.domain as number[];
+    scale.apply = (value: unknown) => {
+      const at = (Number(value) - low) / (high - low);
+      return `rgb(${from.map((channel, i) => Math.round(channel + (to[i] - channel) * at)).join(', ')})`;
+    };
     return scale;
   }
 

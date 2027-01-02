@@ -27,10 +27,10 @@ const CELL_H = IMG_H / ROWS;
 /**
  * A document holding one `<image>`, the shape a rasterised heatmap arrives in.
  */
-function installDom(): void {
+function installDom(attributes = ''): void {
   const dom = new JSDOM(
     `<!doctype html><svg xmlns="http://www.w3.org/2000/svg" id="hm">`
-    + `<image class="cells" x="10" y="${IMG_Y}" width="200" height="${IMG_H}"/>`
+    + `<image class="cells" x="10" y="${IMG_Y}" width="200" height="${IMG_H}" ${attributes}/>`
     + `</svg>`,
   );
   const g = globalThis as unknown as Record<string, unknown>;
@@ -107,5 +107,16 @@ describe('overlay rects for a rasterised heatmap', () => {
 
     expect(trace.state.text?.cross?.value).toBe('bottom');
     expect(trace.highlightValues?.[0][0].getAttribute('y')).toBe(String(IMG_Y + IMG_H - CELL_H));
+  });
+
+  it('counts from the other end of an image its transform turns over', () => {
+    // Observable Plot flips a raster whose y axis runs up, and the overlay is
+    // drawn under the same transform.
+    installDom('transform="translate(0,500) scale(1,-1)"');
+    const trace = new Heatmap(layer()) as unknown as { highlightValues: SVGElement[][] | null };
+
+    expect(overlayTops()).toEqual([100, 200, 300]);
+    expect(trace.highlightValues?.[0].map(cell => cell.getAttribute('x'))).toEqual(['10', '110']);
+    expect(trace.highlightValues?.[0][0].getAttribute('transform')).toBe('translate(0,500) scale(1,-1)');
   });
 });

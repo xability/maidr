@@ -1104,6 +1104,8 @@ export class Mousebindingservice implements Observer<Settings>, Disposable {
   private clickListener!: (event: MouseEvent) => void;
   private pointerLeaveListener!: () => void;
   private readonly pointerGuidanceCommand: PointerGuidanceCommand;
+  /** Where in the window the pointer was last seen since it came over the chart. */
+  private pointerPosition: { x: number; y: number } | null = null;
 
   private readonly commandContext: CommandContext;
   private hoverMode: string = 'none';
@@ -1145,7 +1147,9 @@ export class Mousebindingservice implements Observer<Settings>, Disposable {
     // Observer chain on a successful move).
     if (!this.pointermoveListener) {
       this.pointermoveListener = (event: PointerEvent) => {
-        this.pointerGuidanceCommand.execute(event);
+        if (this.pointerHasMoved(event)) {
+          this.pointerGuidanceCommand.execute(event);
+        }
       };
     }
 
@@ -1157,6 +1161,9 @@ export class Mousebindingservice implements Observer<Settings>, Disposable {
 
     if (!this.pointerLeaveListener) {
       this.pointerLeaveListener = () => {
+        // Where it goes from here is not seen, so there is nothing to compare
+        // with when the chart is under it again.
+        this.pointerPosition = null;
         this.pointerGuidanceCommand.reset();
       };
     }
@@ -1181,6 +1188,28 @@ export class Mousebindingservice implements Observer<Settings>, Disposable {
   }
 
   /**
+   * Whether the reader moved the pointer, rather than the page moving under
+   * it. Browsers also send a `pointermove` when a scroll or a layout change
+   * puts something else beneath a pointer at rest. Taken for a move, it pulled
+   * a reader on the keyboard to the mark under a mouse they had not touched,
+   * as when a Tab into the chart scrolled the page.
+   *
+   * With no earlier position to compare, the event's own movement decides. A
+   * browser that reports none for a real move costs the reader only the first
+   * of the many events that move sends.
+   *
+   * @param event - The pointer event
+   * @returns True when the pointer is somewhere else in the window
+   */
+  private pointerHasMoved(event: PointerEvent): boolean {
+    const last = this.pointerPosition;
+    this.pointerPosition = { x: event.clientX, y: event.clientY };
+    return last === null
+      ? Boolean(event.movementX || event.movementY)
+      : last.x !== event.clientX || last.y !== event.clientY;
+  }
+
+  /**
    * Removes all mouse event listeners from the plot element.
    */
   private removeEventListeners(): void {
@@ -1193,6 +1222,7 @@ export class Mousebindingservice implements Observer<Settings>, Disposable {
     if (this.pointerLeaveListener) {
       this.plot.removeEventListener('pointerleave', this.pointerLeaveListener);
     }
+    this.pointerPosition = null;
     this.pointerGuidanceCommand.reset();
   }
 

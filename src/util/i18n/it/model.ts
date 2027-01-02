@@ -301,6 +301,7 @@ export const model = {
   'model.quadrantLowerLeft': 'in basso a sinistra',
   'model.quadrantLowerRight': 'in basso a destra',
   'model.asideName': 'Nome',
+  'model.asideDirection': 'Direzione',
   'model.scatterAll': 'Tutti i gruppi',
   'model.scatterAllGroups': 'Tutti i gruppi di {label}',
   'model.scatterCategory': '{label}: {category}',

@@ -77,12 +77,12 @@ describe('a fan chart drawn by Observable Plot', () => {
     });
   });
 
-  it('leaves an interval band unread, as before, when no fan names it', () => {
+  it('reads each band as intervals of its own when no fan names it', () => {
     const { element } = mountFixture('fanChart');
 
     const layers = observablePlotToMaidr(element)?.subplots[0][0].layers;
 
-    expect(layers?.map(layer => layer.type)).toEqual([TraceType.LINE]);
+    expect(layers?.map(layer => layer.type)).toEqual([TraceType.ERROR_BAR, TraceType.ERROR_BAR, TraceType.LINE]);
   });
 
   it('leaves out a band no area mark carries, and says so', () => {
@@ -103,14 +103,14 @@ describe('a fan chart drawn by Observable Plot', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('"band-80" as a band of "median", which no area mark'));
   });
 
-  it('reads the marks as before when the median names no line mark', () => {
+  it('reads the marks each on its own when the median names no line mark', () => {
     const { element } = mountFixture('fanChart');
 
     const layers = observablePlotToMaidr(element, {
       percentileBands: [{ median: 'band-90', bands: [{ series: 'band-50', lower: 0.25, upper: 0.75 }] }],
     })?.subplots[0][0].layers;
 
-    expect(layers?.map(layer => layer.type)).toEqual([TraceType.LINE]);
+    expect(layers?.map(layer => layer.type)).toEqual([TraceType.ERROR_BAR, TraceType.ERROR_BAR, TraceType.LINE]);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('names "band-90" as the median'));
   });
 });

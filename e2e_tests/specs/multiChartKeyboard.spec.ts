@@ -117,6 +117,27 @@ test.describe('the keyboard on a page with two charts', () => {
     await expect.poll(() => chartText(page, 'bar2')).toContain('Thursday');
   });
 
+  test('keeps the reader\'s place when a Tab scrolls the page under a mouse at rest', async ({ page }) => {
+    // Too short a window for both charts, so each Tab scrolls to the one it
+    // enters. The mouse stays where it clicked, over another bar than the one
+    // being read, and a browser reports it once the scroll has settled.
+    await page.setViewportSize({ width: 500, height: 682 });
+    await openTwoCharts(page);
+    await page.click('svg#bar');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => chartText(page, 'bar')).toContain('Saturday');
+
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => chartText(page, 'bar2')).toContain('Saturday');
+
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => chartText(page, 'bar')).toContain('Sunday');
+    await page.waitForTimeout(300);
+    expect(await chartText(page, 'bar')).toContain('Sunday');
+  });
+
   test('keeps the reader\'s keys while the other chart is unbound and bound again', async ({ page }) => {
     await openTwoCharts(page);
     // Into the second chart with Tab, for the Shift+Tab back below: after a

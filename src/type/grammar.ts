@@ -1124,6 +1124,17 @@ export interface ContourPoint extends LinePoint {
    * nowhere else to put it.
    */
   level?: number;
+  /**
+   * Where the point is drawn, in the units of the path its selector matches.
+   *
+   * For a curve that is only part of a drawn outline, such as the level of a
+   * filled contour that runs along the edge of the plot: the curve and the
+   * path then span different boxes, and the one cannot be laid on the other.
+   * Read when every point of the curve carries both.
+   */
+  svg_x?: number;
+  /** See {@link ContourPoint.svg_x}. */
+  svg_y?: number;
 }
 
 /**
@@ -1809,6 +1820,17 @@ export interface ScatterPoint {
    */
   label?: string;
   /**
+   * Which way the point's mark points, in degrees clockwise from straight up:
+   * the arrow of a wind map or a flow field.
+   *
+   * Announced after the coordinates and given a column of the description's
+   * table. It is a property of the mark and moves nothing.
+   *
+   * @example
+   * { x: -122.4, y: 37.8, z: 12, direction: 270 }
+   */
+  direction?: number;
+  /**
    * The name of the category `x` is a position for, when the x axis carries
    * names rather than measurements.
    *
@@ -1974,6 +1996,10 @@ export interface SmoothPoint {
   y: number;
   svg_x: number;
   svg_y: number;
+  /** Lower bound of the interval the fit is drawn with, as on a line's point. */
+  yMin?: number;
+  /** Upper bound of the interval. */
+  yMax?: number;
 }
 
 /**
