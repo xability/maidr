@@ -58,11 +58,9 @@ import { Orientation, TraceType } from '../../type/grammar';
 import { withHeatmapClusters } from '../shared/heatmapClusters';
 import { drawsPrCurves, namesRate } from '../shared/prCurveAxes';
 import { classifyColumns, toCategoryKey, toDateValue, toFiniteNumber } from './fields';
+import { axisPlace, distinctKeys, KEY_SEPARATOR, readAxisOrder } from './order';
 
 const ADAPTER_PREFIX = '[MAIDR tableau]';
-
-/** Separator for composite map keys. A NUL cannot occur in a rendered cell. */
-const KEY_SEPARATOR = '\u0000';
 
 /** Figure ids when the caller supplies none. The binder pins one per binding. */
 let nextFigureId = 0;
@@ -153,6 +151,15 @@ interface ColumnPlan {
   readonly value: TableauMeasureColumn | null;
 }
 
+/**
+ * The order a layer's categories and series are emitted in, each `null` where
+ * nothing says it differs from the order of the rows.
+ */
+interface KeyOrder {
+  readonly categories: readonly string[] | null;
+  readonly groups: readonly string[] | null;
+}
+
 /** A built payload plus the position index that addresses it. */
 interface LayerBuild {
   readonly data: MaidrLayer['data'];
@@ -217,29 +224,6 @@ function warnOnce(warned: Set<string>, message: string): void {
  */
 function cellKey(first: string, second: string): string {
   return `${first}${KEY_SEPARATOR}${second}`;
-}
-
-/**
- * Every distinct value of one column, in first-appearance order.
- *
- * First-appearance rather than sorted, because summary data arrives in the
- * order the view laid the marks out and that is the order a reader sees.
- *
- * @param rows - The worksheet's rows, in view order.
- * @param viewIndex - The column to read.
- * @returns The distinct rendered values, in the order they first occur.
- */
-function distinctKeys(rows: readonly TableauRow[], viewIndex: number): string[] {
-  const seen = new Set<string>();
-  const keys: string[] = [];
-  for (const row of rows) {
-    const key = toCategoryKey(row[viewIndex]);
-    if (!seen.has(key)) {
-      seen.add(key);
-      keys.push(key);
-    }
-  }
-  return keys;
 }
 
 /**
@@ -894,6 +878,118 @@ function decideTraceType(
 }
 
 // ---------------------------------------------------------------------------
+// Reading order
+// ---------------------------------------------------------------------------
+
+/**
+ * Decide the order a layer's categories and series are emitted in.
+ *
+ * MAIDR reads a layer's first category as the leftmost one, or as the bottom
+ * one on a horizontal bar chart, and a heatmap's first row as the top one.
+ * Tableau's rows come in neither order reliably; `order.ts` says what they
+ * are in. The page's `xOrder` outranks that for the categories.
+ *
+ * Two fields keep the order of the rows:
+ *
+ * - one that is on no shelf. The segments of a stack are listed from the
+ *   baseline up, which is already the order MAIDR stacks them in;
+ * - a category on Rows in a layer the page did not declare horizontal. MAIDR
+ *   reads it along x, where neither end of the drawn column is the left one.
+ *
+ * @param snapshot - The worksheet snapshot.
+ * @param family - The family the layer belongs to.
+ * @param plan - The worksheet's column plan.
+ * @param override - The page's overrides for this worksheet.
+ * @param horizontal - Whether the layer is horizontal.
+ * @param warned - Per-extraction warning latch.
+ * @returns The two orders.
+ */
+function decideKeyOrder(
+  snapshot: WorksheetSnapshot,
+  family: TraceFamily,
+  plan: ColumnPlan,
+  override: TableauWorksheetOverride,
+  horizontal: boolean,
+  warned: Set<string>,
+): KeyOrder {
+  const orderOf = (dimension: TableauDimensionColumn | null): string[] | null => {
+    // A pie's slices lie along no axis, and a scatter is placed by its values.
+    if (dimension === null || family === 'pie' || family === 'scatter') {
+      return null;
+    }
+    const place = axisPlace(snapshot.spec, dimension);
+    if (place === null) {
+      return null;
+    }
+    if (place.shelf === 'rows' && family !== 'heat' && dimension === plan.category && !horizontal) {
+      return null;
+    }
+    const { keys, settled } = readAxisOrder(
+      snapshot,
+      dimension,
+      place,
+      place.shelf === 'columns' || family === 'heat',
+    );
+    if (!settled && dimension === plan.category && override.xOrder === undefined) {
+      warnOnce(
+        warned,
+        `worksheet "${snapshot.name}": the summary data does not settle the order `
+        + `"${dimension.column.fieldName}" is drawn in, so MAIDR may read it in `
+        + `another; set overrides[name].xOrder to give it.`,
+      );
+    }
+    return keys;
+  };
+
+  const categories = orderOf(plan.category);
+  const groups = orderOf(plan.group);
+  if (override.xOrder === undefined || plan.category === null) {
+    return { categories, groups };
+  }
+
+  const found = categories ?? distinctKeys(snapshot.rows, plan.category.viewIndex);
+  const named = [...new Set(override.xOrder)].filter(key => found.includes(key));
+  if (named.length === 0) {
+    warnOnce(
+      warned,
+      `worksheet "${snapshot.name}": no value of xOrder is a value of `
+      + `"${plan.category.column.fieldName}"; ignoring it.`,
+    );
+    return { categories, groups };
+  }
+  // Written top to bottom for a horizontal layer, whose first category is the
+  // bottom one. A value a filter brought in since goes after the named ones.
+  const rest = found.filter(key => !named.includes(key));
+  return {
+    categories: horizontal
+      ? [...rest, ...named.reverse()]
+      : [...named, ...rest],
+    groups,
+  };
+}
+
+/**
+ * Put rows in the order of their categories, otherwise as they were.
+ *
+ * @param rows - The worksheet's rows.
+ * @param category - The category dimension.
+ * @param categories - The order, or `null` to leave the rows alone.
+ * @returns The rows, reordered.
+ */
+function sortByCategory(
+  rows: readonly TableauRow[],
+  category: TableauDimensionColumn,
+  categories: readonly string[] | null,
+): readonly TableauRow[] {
+  if (categories === null) {
+    return rows;
+  }
+  const rank = new Map(categories.map((key, index) => [key, index]));
+  const rankOf = (row: TableauRow): number => rank.get(toCategoryKey(row[category.viewIndex])) ?? 0;
+  return [...rows].sort((a, b) => rankOf(a) - rankOf(b));
+}
+
+// ---------------------------------------------------------------------------
 // Data builders
 // ---------------------------------------------------------------------------
 
@@ -906,7 +1002,7 @@ function decideTraceType(
  *
  * @param category - The category dimension.
  * @param value - The measure.
- * @param rows - The worksheet's rows, in view order.
+ * @param rows - The worksheet's rows, in the order to emit them.
  * @param horizontal - Whether the layer is horizontal, in which case the
  * category goes on `y` and the magnitude on `x`, which is the payload
  * `AbstractBarPlot` reads for an oriented layer.
@@ -963,6 +1059,7 @@ function buildFlatData(
  * category goes on `y` and the magnitude on `x`. The `[group][category]`
  * iteration order is unchanged: `SegmentedTrace.createSummaryLevel()` already
  * reads the category off `y` when the trace is horizontal.
+ * @param order - The order of the categories and of the series.
  * @returns The nested points and their `[group][category]` cell index, or
  * `null` when the view is empty.
  */
@@ -972,9 +1069,10 @@ function buildSegmentedData(
   value: TableauMeasureColumn,
   rows: readonly TableauRow[],
   horizontal: boolean,
+  order: KeyOrder,
 ): LayerBuild | null {
-  const categories = distinctKeys(rows, category.viewIndex);
-  const groups = distinctKeys(rows, group.viewIndex);
+  const categories = order.categories ?? distinctKeys(rows, category.viewIndex);
+  const groups = order.groups ?? distinctKeys(rows, group.viewIndex);
   if (categories.length === 0 || groups.length === 0) {
     return null;
   }
@@ -1038,7 +1136,9 @@ function buildSegmentedData(
  * @param category - The category dimension (`D[0]`), read in view order.
  * @param group - The series dimension (`D[1]`), or `null` for one series.
  * @param value - The measure.
- * @param rows - The worksheet's rows, in view order.
+ * @param rows - The worksheet's rows, each series's samples in the order to
+ * emit them.
+ * @param groups - The series, in the order to emit them.
  * @returns The nested points and their `[series][sample]` cell index, or `null`
  * when the view is empty.
  */
@@ -1047,24 +1147,22 @@ function buildLineData(
   group: TableauDimensionColumn | null,
   value: TableauMeasureColumn,
   rows: readonly TableauRow[],
+  groups: readonly string[],
 ): LayerBuild | null {
   if (rows.length === 0) {
     return null;
   }
 
-  const seriesIndex = new Map<string, number>();
-  const data: LinePoint[][] = [];
-  const cells: (readonly TableauSelectionCriteria[] | null)[][] = [];
+  const seriesIndex = new Map(groups.map((key, index) => [key, index]));
+  const data: LinePoint[][] = groups.map(() => []);
+  const cells: (readonly TableauSelectionCriteria[] | null)[][] = groups.map(() => []);
   const address = group === null ? [category] : [category, group];
 
   for (const row of rows) {
     const groupKey = group === null ? '' : toCategoryKey(row[group.viewIndex]);
-    let index = seriesIndex.get(groupKey);
+    const index = seriesIndex.get(groupKey);
     if (index === undefined) {
-      index = data.length;
-      seriesIndex.set(groupKey, index);
-      data.push([]);
-      cells.push([]);
+      continue;
     }
 
     const point: LinePoint = {
@@ -1158,6 +1256,8 @@ function buildScatterData(
  * @param group - The series dimension, laid along y.
  * @param value - The measure the cells are shaded by.
  * @param rows - The worksheet's rows, in view order.
+ * @param order - The order of the columns, left to right, and of the rows, top
+ * to bottom.
  * @param clusters - The clusters the page gave the columns and rows.
  * @returns The grid and its cell index — **row-reversed**, to match
  * `Heatmap`'s own constructor, which reverses `y` and `points` so that row 0 is
@@ -1169,10 +1269,11 @@ function buildHeatData(
   group: TableauDimensionColumn,
   value: TableauMeasureColumn,
   rows: readonly TableauRow[],
+  order: KeyOrder,
   clusters: HeatmapClusterOptions,
 ): LayerBuild | null {
-  const x = distinctKeys(rows, category.viewIndex);
-  const y = distinctKeys(rows, group.viewIndex);
+  const x = [...order.categories ?? distinctKeys(rows, category.viewIndex)];
+  const y = [...order.groups ?? distinctKeys(rows, group.viewIndex)];
   if (x.length === 0 || y.length === 0) {
     return null;
   }
@@ -1222,6 +1323,7 @@ function buildHeatData(
  * @param rows - The worksheet's rows, in view order.
  * @param horizontal - Whether the layer is horizontal. Only the bar families
  * are oriented, so only they read it; the rest ignore it.
+ * @param order - The order of the categories and of the series.
  * @param legend - A point cloud's legend dimension; no other family reads it.
  * @param clusters - A heatmap's clusters; no other family reads them.
  * @returns The built payload, or `null` when the worksheet yields no data.
@@ -1231,6 +1333,7 @@ function buildData(
   plan: ColumnPlan,
   rows: readonly TableauRow[],
   horizontal: boolean,
+  order: KeyOrder,
   legend: TableauDimensionColumn | null,
   clusters: HeatmapClusterOptions,
 ): LayerBuild | null {
@@ -1241,21 +1344,27 @@ function buildData(
     case 'pie':
       return category === null || value === null
         ? null
-        : buildFlatData(category, value, rows, horizontal);
+        : buildFlatData(category, value, sortByCategory(rows, category, order.categories), horizontal);
     case 'segmented':
       return category === null || group === null || value === null
         ? null
-        : buildSegmentedData(category, group, value, rows, horizontal);
+        : buildSegmentedData(category, group, value, rows, horizontal, order);
     case 'line':
       return category === null || value === null
         ? null
-        : buildLineData(category, group, value, rows);
+        : buildLineData(
+            category,
+            group,
+            value,
+            sortByCategory(rows, category, order.categories),
+            order.groups ?? (group === null ? [''] : distinctKeys(rows, group.viewIndex)),
+          );
     case 'scatter':
       return buildScatterData(measures, dimensions, rows, legend);
     case 'heat':
       return category === null || group === null || value === null
         ? null
-        : buildHeatData(category, group, value, rows, clusters);
+        : buildHeatData(category, group, value, rows, order, clusters);
     default:
       return null;
   }
@@ -1605,7 +1714,8 @@ function buildLayer(
     && (family === 'bar' || family === 'segmented');
 
   const legend = family === 'scatter' ? scatterLegend(snapshot, plan, override) : null;
-  const build = buildData(type, plan, snapshot.rows, horizontal, legend, override);
+  const order = decideKeyOrder(snapshot, family, plan, override, horizontal, warned);
+  const build = buildData(type, plan, snapshot.rows, horizontal, order, legend, override);
   if (build === null) {
     warnOnce(
       warned,

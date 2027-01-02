@@ -747,6 +747,12 @@ export interface TableauWorksheetOverride extends HeatmapClusterOptions {
   y?: string;
   /** Dimension to group series by; on a point cloud, each point's category. */
   z?: string;
+  /**
+   * The category's values, as the worksheet writes them, in the order they
+   * are drawn: left to right, or top to bottom on a horizontal bar layer.
+   * For a view whose summary rows do not settle it (see `order.ts`).
+   */
+  xOrder?: string[];
   /** Nothing in summary data says which way the bars were drawn. */
   orientation?: Orientation;
   /** Nothing in summary data says where a step jumps. */

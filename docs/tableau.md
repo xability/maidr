@@ -210,7 +210,7 @@ With `D` the dimensions and `M` the measures, both in view order, the rungs are 
 | Two or more measures, and every dimension is a detail dimension (as many distinct values as there are rows) | **Scatter** (`point`) | flat points, `x` = first measure, `y` = second, `z` = third when present |
 | No dimension at all | **worksheet skipped**, with a warning — a single aggregate has nothing to navigate | — |
 | The first dimension is temporal | **Line** (`line`) | nested series, one per group; a missing sample is a `null` gap, never a zero |
-| One dimension | **Bar** (`bar`) | flat points, one per row in view order |
+| One dimension | **Bar** (`bar`) | flat points, one per row, in [the order the axis draws them](#the-order-of-the-bars) |
 | Two or more dimensions | **Dodged bar** (`dodged_bar`) | nested segments, grouped by the second dimension |
 
 The scatter rung is tested **before** the "no dimension" skip on purpose. A worksheet with a continuous field on an axis — an unaggregated `Discount`, or a `Sales (bin)` field — has that field classified as a second *measure*, because every numeric column goes to the measure rung above. Such a worksheet reaches the ladder with no dimensions at all, where "every dimension is a detail dimension" is vacuously true, and numeric-x-against-numeric-y is exactly what it is. Tested the other way round, a perfectly readable view would vanish from the figure.
@@ -228,6 +228,37 @@ When a visual specification *is* available, the mark type outranks the ladder ab
 - Without a visual specification nothing says which dimension is on Color: a legend field and a Detail field look the same in the summary data, so the points carry no category. Name the dimension with `overrides[name].z` to declare it. A row whose legend cell is empty gets no `zGroup` rather than a made-up one.
 
 A dual-axis worksheet reports one marks card per measure. Only the active card is read, and a warning names how many there were: nothing in the API says which axis a card belongs to, or which summary-data column came from it, so merging them into one figure would be invention.
+
+### The order of the bars
+
+MAIDR starts at the leftmost bar and <kbd>→</kbd> moves right; on a layer declared `orientation: 'horz'` it starts at the bottom bar and <kbd>↑</kbd> moves up. A heatmap starts at its bottom row. Tableau's summary rows come in none of these orders reliably, and no member of the API reports an axis's order, so the adapter works it out from the rows and the shelves. Tableau does not document the row order. This is what about 170 Tableau Public workbooks returned on 2 January 2027, for every mark except lines and areas:
+
+- The **last** field on Columns or Rows is listed backwards: the rightmost bar first, the bottom bar first.
+- A field **before** the last splits the view into panes, and panes are listed as they are read: left to right, top to bottom.
+- A dimension on Color or Detail groups the marks before the axis orders them, so the adapter compares only rows that agree on every such field. That also puts a category in its place when the first color of a stack has no mark in it.
+
+The segments of a stack, colored by a field on neither shelf, are listed from the baseline up and keep that order.
+
+The order of the rows is kept as it is where that rule has nothing to say:
+
+- for a line or an area, whose points are already listed along it;
+- for a view that mixes lines or areas with other marks, such as bars and a line on a dual axis. Each part is listed in its own direction, and nothing says which comes first;
+- for a pie, whose slices are on no shelf;
+- for a category on Rows of a layer not declared `'horz'`;
+- when the library on the page reports no visual specification.
+
+Sometimes the rows leave the order open. In a bar chart with one highlighted bar, for example, a dimension on Color puts that bar in a group of its own, and nothing says where it stands among the others. MAIDR then warns in the console, naming the worksheet and the field. Give the order yourself with `xOrder`, for this or for any view in the list above, with the values written as the worksheet shows them:
+
+```js
+overrides: {
+  'Listings': {
+    orientation: 'horz',
+    xOrder: ['Entire home', 'Private room', 'Hotel room', 'Shared room'],
+  },
+},
+```
+
+The list runs left to right, or top to bottom on a horizontal bar layer. A value the view does not have is ignored, so a filter can remove one. A value the list leaves out comes after the listed ones.
 
 ### Precision-recall curve [experimental]
 
@@ -254,7 +285,7 @@ Three readings are reachable only by declaring them (see [When The Heuristics Ar
 
   The marks card's *Color* encoding does not settle it either, because Tableau's own *Analysis → Stack Marks* menu is a counterexample: take a `bar` card with a dimension on *Color* and on neither shelf, then switch *Stack Marks* from *Automatic* to *Off*. The view goes from stacked bars to overlapping ones, and the visual specification before and after is identical — the same `primitiveType`, the same `encodings`, the same `rowFields` and `columnFields`. Any rule over those members gives both views the same answer, so at least one of them would be announced wrongly. This was re-checked against the latest declarations published at the time of writing, `@tableau/embedding-api@3.16.1` and `@tableau/extensions-api-types@1.17.0`: `VisualSpecification`, `MarksSpecification` and `Encoding` are unchanged from 3.12.1, and nothing anywhere in either contract names stacking. **`overrides[name].traceType` is the only way to say a view is stacked** (`'stacked_bar'`) or normalized (`'stacked_normalized_bar'`), and it applies equally to both binders.
 - **A heatmap is never inferred.** Two dimensions and one measure is *equally* the signature of a highlight table and of a grouped bar chart. Reading it as a dodged bar announces exactly the same numbers, needs no complete grid, and does not silently reverse the y axis the way a heatmap layer does.
-- **Check the order of the segments after sorting a stacked view.** The adapter takes each series in the order its value first appears in Tableau's summary rows. MAIDR treats the first series as the bottom of a vertical stack or the left of a horizontal stack. To check a view, follow one bar from that end, read the series names from its tooltips, and compare them with keyboard navigation in MAIDR: <kbd>↑</kbd> on a vertical stack, <kbd>→</kbd> on a horizontal one. A horizontal worksheet also needs `overrides[name].orientation: 'horz'`; without it MAIDR reads the bars as vertical, and <kbd>→</kbd> moves between bars instead of along one. Repeat after changing the sort of the field on Color.
+- **Check the order of the segments after sorting a stacked view.** The adapter takes the segments in the order their field's values first appear in Tableau's summary rows. MAIDR treats the first series as the bottom of a vertical stack or the left of a horizontal stack. To check a view, follow one bar from that end, read the series names from its tooltips, and compare them with keyboard navigation in MAIDR: <kbd>↑</kbd> on a vertical stack, <kbd>→</kbd> on a horizontal one. A horizontal worksheet also needs `overrides[name].orientation: 'horz'`; without it MAIDR reads the bars as vertical, and <kbd>→</kbd> moves between bars instead of along one. Repeat after changing the sort of the field on Color.
 
   For a reproducible horizontal example, open Andy Kriebel's [18 Ways to Visualize Bar Charts](https://public.tableau.com/views/18WaystoVisualizeBarCharts/BarCharts) and find the **West** bar on **STACKED BAR CHART**. Its tooltips read **2022, 2021, 2020, 2019** from left to right. The worksheet's summary rows return the same four years in first-appearance order. This verifies that worksheet's published sort. Check your own worksheet after sorting it.
 
@@ -463,6 +494,7 @@ Every field is JSON-serializable by design, so the same object is what the [dash
 | `x` | `string?` | `Column.fieldName` (or `fieldId`) to use as the category / x axis. |
 | `y` | `string?` | The measure to use as the value. |
 | `z` | `string?` | The dimension to group series by. On a scatter, the dimension that is each point's category (its legend). |
+| `xOrder` | `string[]?` | The category's values in the order they are drawn: left to right, or top to bottom on a horizontal bar layer. Outranks the order read from the rows. See [The order of the bars](#the-order-of-the-bars). |
 | `orientation` | `Orientation?` — `'horz'` or `'vert'` | Emitted only when set — the summary data does not reveal it. Read only by the bar family. Any other string is treated as horizontal by the model, not ignored. |
 | `stepDirection` | `StepDirection?` — `'hv'`, `'vh'` or `'mid'` | Emitted only when set, for a step reading. |
 | `axes` | `{ x?: string; y?: string; z?: string }?` | Axis labels. Default to the resolved columns' captions — swapped along with the payload on a horizontal bar layer. An explicit caption always wins, and names the axis as the layer emits it. |
