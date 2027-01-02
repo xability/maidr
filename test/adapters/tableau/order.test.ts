@@ -288,6 +288,23 @@ describe('the order Tableau draws an axis in', () => {
       expect(warnings()).toEqual([expect.stringMatching(/"Entire Home Listings".*"Room Type".*xOrder/)]);
     });
 
+    it('says so when two runs order the same bars differently', () => {
+      const names = ['Category', 'Region'].map(name => fakeField(name));
+      const sales = fakeField('SUM(Sales)', { role: 'measure', aggregation: 'sum', columnType: 'continuous' });
+      extract(fakeSnapshot({
+        name: 'Opposed',
+        columns: [fakeColumn('Category', 'string', 0), fakeColumn('Region', 'string', 1), fakeColumn('SUM(Sales)', 'float', 2)],
+        rows: [['B', 'South', 1], ['A', 'South', 2], ['A', 'West', 3], ['B', 'West', 4]],
+        spec: fakeVisualSpec(
+          [fakeMarksCard('bar', [fakeEncoding('color', names[1])])],
+          0,
+          { columnFields: [names[0]], rowFields: [sales] },
+        ),
+      }));
+
+      expect(warnings()).toEqual([expect.stringMatching(/"Opposed".*xOrder/)]);
+    });
+
     it('takes the order from xOrder, top to bottom on a horizontal layer', () => {
       const extraction = extract(
         recorded(name),

@@ -219,6 +219,9 @@ export function readAxisOrder(
   const keys = [...placed];
   return {
     keys,
-    settled: keys.every((key, index) => index === 0 || before.get(key)?.has(keys[index - 1]) === true),
+    // Each value follows the one before it in some run, and no run says the
+    // opposite, as two panes sorted differently do.
+    settled: keys.every((key, index) => (index === 0 || before.get(key)?.has(keys[index - 1]) === true)
+      && !keys.slice(index + 1).some(later => before.get(key)?.has(later))),
   };
 }
