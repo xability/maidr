@@ -10,7 +10,7 @@ import type {
 import type { Event } from '@type/event';
 import type { TactileDisplayDriver } from '@type/tactileDisplay';
 import { Emitter } from '@type/event';
-import { allowsDeviceFeature } from '@util/deviceFeature';
+import { allowsDeviceFeature, needsHttpsForDevices } from '@util/deviceFeature';
 import { t } from '@util/i18n';
 import { DisplayHandoff } from './displayHandoff';
 import sdkManifest from './dotPadSdk.json';
@@ -885,9 +885,11 @@ class DotPadSession implements TactileDisplayDriver {
         deviceName: null,
         transport: null,
         geometry: null,
-        message: transport === 'bluetooth'
-          ? t('tactile.deviceNoBluetooth')
-          : t('tactile.deviceNoUsb'),
+        message: needsHttpsForDevices()
+          ? t('tactile.needsHttps')
+          : transport === 'bluetooth'
+            ? t('tactile.deviceNoBluetooth')
+            : t('tactile.deviceNoUsb'),
       });
       return this.state;
     }
@@ -942,8 +944,11 @@ class DotPadSession implements TactileDisplayDriver {
       this.setState({
         status: denied ? 'unavailable' : 'failed',
         transport: null,
-        // A SecurityError here is the page being refused the device, not the
-        // device refusing the page, and "try again" is the wrong advice for it.
+        // A SecurityError here is the browser refusing the page, not the device
+        // failing. Either the click had expired by the time the picker was
+        // asked for, which a slow first SDK load does and a second try fixes,
+        // or a frame's Permissions Policy denies the API. It is never plain
+        // HTTP: that removes the API, which `supports` has already answered.
         message: denied
           ? t('tactile.deviceNotPermitted')
           : error instanceof Error ? error.message : t('tactile.deviceConnectFailed'),

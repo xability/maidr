@@ -23,19 +23,20 @@ export const tactile = {
   'tactile.lineUncontracted': '縮約点字が使用できないため、触覚ディスプレイのテキスト行は非縮約点字で表示されます',
 
   'tactile.deviceDisconnected': 'DotPad の接続が切れました',
+  'tactile.needsHttps': 'このページは HTTPS で開かれていないため、触覚ディスプレイに接続できません。Chromium 系のブラウザーで、HTTPS のアドレスから開いてください。',
   'tactile.deviceNoBluetooth': 'このページからは Bluetooth で DotPad に接続できません。Web Bluetooth を使用するには、Chromium 系のブラウザーと、使用を許可されたページまたは iframe が必要です。',
   'tactile.deviceNoUsb': 'このページからは USB で DotPad に接続できません。Web Serial を使用するには、デスクトップの Chromium 系ブラウザーと、使用を許可されたページまたは iframe が必要です。',
   'tactile.deviceNoSdk': 'このページに DotPad SDK が見つかりませんでした。',
   'tactile.deviceNoneSelected': 'DotPad が選択されませんでした。',
   'tactile.deviceConnectFailed': 'DotPad に接続できませんでした。',
-  'tactile.deviceNotPermitted': 'このページには DotPad に接続する権限がありません。HTTPS で配信されている必要があり、iframe の場合は対応する allow 属性が必要です。',
+  'tactile.deviceNotPermitted': 'ブラウザーが、このページから DotPad への接続を許可しませんでした。もう一度接続してみてください。チャートが iframe 内にある場合は、iframe の allow 属性でこのデバイスを許可する必要があります。',
 
   'tactile.monarchDisconnected': 'Monarch の接続が切れました',
   'tactile.monarchNoHid': 'このページからは Monarch に接続できません。WebHID を使用するには、デスクトップの Chromium 系ブラウザーと、使用を許可されたページまたは iframe が必要です。',
   'tactile.monarchNoneSelected': 'Monarch が選択されませんでした。',
   'tactile.monarchConnectFailed': 'Monarch を開けませんでした。Monarch で Braille Terminal が実行中であること、スクリーンリーダーが点字ディスプレイとして使用していないことを確認してください。',
   'tactile.monarchUnrecognised': 'このディスプレイは Monarch と配置が異なります。Braille Terminal を実行中の Monarch を選択してください。',
-  'tactile.monarchNotPermitted': 'このページには Monarch に接続する権限がありません。HTTPS で配信されている必要があり、iframe の場合は対応する allow 属性が必要です。',
+  'tactile.monarchNotPermitted': 'ブラウザーが、このページから Monarch への接続を許可しませんでした。もう一度接続してみてください。チャートが iframe 内にある場合は、iframe の allow 属性でこのデバイスを許可する必要があります。',
 
   // Ctrl+D asks before it disconnects a connected display.
   'tactile.disconnectTitle': '触覚ディスプレイを切断しますか？',

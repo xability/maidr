@@ -51,6 +51,15 @@ describe('dictionaries', () => {
       expect(blank).toEqual([]);
     });
 
+    // Plain HTTP removes the device APIs, so a page refused one is on HTTPS,
+    // localhost or a local file already, and is not told to move to HTTPS.
+    it('should not ask for HTTPS when the browser refuses a tactile display', () => {
+      for (const key of ['tactile.deviceNotPermitted', 'tactile.monarchNotPermitted']) {
+        expect(dictionary[key]).not.toContain('HTTPS');
+        expect(dictionary[key]).toContain('allow');
+      }
+    });
+
     if (locale !== 'ko') {
       it('should not use Korean particle modifiers', () => {
         const withJosa = Object.keys(english).filter(key => /\{\w+\|[^}]+\}/.test(dictionary[key]));

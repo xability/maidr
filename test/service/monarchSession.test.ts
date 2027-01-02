@@ -381,6 +381,7 @@ describe('monarchSession', () => {
   });
 
   afterEach(() => {
+    delete pageScope().window;
     delete pageScope().document;
     if (navigatorDescriptor === undefined) {
       delete pageScope().navigator;
@@ -413,6 +414,30 @@ describe('monarchSession', () => {
       const session = await loadSession();
 
       expect(session.isSupported).toBe(false);
+    });
+
+    it('should ask for HTTPS on a page opened over plain HTTP', async () => {
+      // Browsers leave the device APIs out of a page that is not secure.
+      setNavigator({ userAgent: 'test' });
+      pageScope().window = { isSecureContext: false };
+
+      const session = await loadSession();
+      const state = await session.connect('hid');
+
+      expect(state.status).toBe('unavailable');
+      expect(state.message).toContain('was not opened over HTTPS');
+    });
+
+    it('should not ask for HTTPS where the page is secure', async () => {
+      setNavigator({ userAgent: 'test' });
+      pageScope().window = { isSecureContext: true };
+
+      const session = await loadSession();
+      const state = await session.connect('hid');
+
+      expect(state.status).toBe('unavailable');
+      expect(state.message).toContain('needs a Chromium browser');
+      expect(state.message).not.toContain('HTTPS');
     });
 
     it('should report no support where the page is not allowed WebHID', async () => {
@@ -537,7 +562,8 @@ describe('monarchSession', () => {
       const state = await session.connect('hid');
 
       expect(state.status).toBe('unavailable');
-      expect(state.message).toContain('not permitted');
+      expect(state.message).toContain('did not let this page reach a Monarch');
+      expect(state.message).not.toContain('HTTPS');
     });
 
     it('should not open a second picker while one is open', async () => {

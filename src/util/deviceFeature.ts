@@ -54,3 +54,13 @@ export function allowsDeviceFeature(feature: DeviceFeature): boolean {
 
   return true;
 }
+
+/**
+ * Reports whether the browser withholds its device APIs because the page was
+ * opened over plain HTTP. Localhost and local files are not withheld them.
+ *
+ * @returns True only when the browser says the page is not a secure context
+ */
+export function needsHttpsForDevices(): boolean {
+  return typeof window !== 'undefined' && window.isSecureContext === false;
+}

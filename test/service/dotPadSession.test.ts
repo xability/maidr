@@ -500,6 +500,30 @@ describe('dotPadSession', () => {
       expect(session.isSupported).toBe(false);
     });
 
+    it('should ask for HTTPS on a page opened over plain HTTP', async () => {
+      // Browsers leave the device APIs out of a page that is not secure.
+      setNavigator({ userAgent: 'test' });
+      pageScope().window = { isSecureContext: false };
+
+      const session = await loadSession();
+      const state = await session.connect('bluetooth');
+
+      expect(state.status).toBe('unavailable');
+      expect(state.message).toContain('was not opened over HTTPS');
+    });
+
+    it('should not ask for HTTPS where the page is secure', async () => {
+      setNavigator({ userAgent: 'test' });
+      pageScope().window = { isSecureContext: true };
+
+      const session = await loadSession();
+      const state = await session.connect('bluetooth');
+
+      expect(state.status).toBe('unavailable');
+      expect(state.message).toContain('needs a Chromium browser');
+      expect(state.message).not.toContain('HTTPS');
+    });
+
     it('should report support when the browser exposes Bluetooth', async () => {
       setNavigator({ bluetooth: {} });
 
@@ -1275,6 +1299,23 @@ describe('dotPadSession', () => {
 
       expect(state.status).toBe('failed');
       expect(state.message).toBe('scan blew up');
+      expect(session.isConnected).toBe(false);
+    });
+
+    it('should say the browser refused the page, not ask for HTTPS', async () => {
+      // What Chromium throws when the click expired while the SDK loaded.
+      const vendor = createVendor();
+      vendor.hooks.scan = (): Promise<unknown> => Promise.reject(Object.assign(
+        new Error('Must be handling a user gesture to show a permission request.'),
+        { name: 'SecurityError' },
+      ));
+
+      const { session, state } = await connectSession(vendor);
+
+      expect(state.status).toBe('unavailable');
+      expect(state.message).toContain('did not let this page reach a DotPad');
+      expect(state.message).toContain('Try connecting again');
+      expect(state.message).not.toContain('HTTPS');
       expect(session.isConnected).toBe(false);
     });
 

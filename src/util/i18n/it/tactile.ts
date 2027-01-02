@@ -23,19 +23,20 @@ export const tactile = {
   'tactile.lineUncontracted': 'Il braille contratto non è disponibile, quindi la riga di testo del display tattile è in braille integrale',
 
   'tactile.deviceDisconnected': 'DotPad disconnesso',
+  'tactile.needsHttps': 'Questa pagina non può raggiungere un display tattile perché non è stata aperta tramite HTTPS. Aprirla tramite HTTPS in un browser Chromium.',
   'tactile.deviceNoBluetooth': 'Questa pagina non può raggiungere un DotPad via Bluetooth. Web Bluetooth richiede un browser Chromium e una pagina, o un iframe, autorizzata a usarlo.',
   'tactile.deviceNoUsb': 'Questa pagina non può raggiungere un DotPad via USB. Web Serial richiede un browser Chromium su desktop e una pagina, o un iframe, autorizzata a usarlo.',
   'tactile.deviceNoSdk': 'L\'SDK DotPad non è stato trovato in questa pagina.',
   'tactile.deviceNoneSelected': 'Nessun DotPad selezionato.',
   'tactile.deviceConnectFailed': 'Impossibile connettersi al DotPad.',
-  'tactile.deviceNotPermitted': 'Questa pagina non è autorizzata a raggiungere un DotPad. Deve essere servita tramite HTTPS e un iframe deve avere l\'attributo allow corrispondente.',
+  'tactile.deviceNotPermitted': 'Il browser non ha consentito a questa pagina di raggiungere un DotPad. Provare a connettersi di nuovo. Se il grafico è in un iframe, l\'attributo allow dell\'iframe deve consentire il dispositivo.',
 
   'tactile.monarchDisconnected': 'Monarch disconnesso',
   'tactile.monarchNoHid': 'Questa pagina non può raggiungere un Monarch. WebHID richiede un browser Chromium su desktop e una pagina, o un iframe, autorizzata a usarlo.',
   'tactile.monarchNoneSelected': 'Nessun Monarch selezionato.',
   'tactile.monarchConnectFailed': 'Impossibile aprire il Monarch. Verificare che Braille Terminal sia in esecuzione e che nessuno screen reader lo stia usando come display braille.',
   'tactile.monarchUnrecognised': 'Questo display non è organizzato come un Monarch. Scegliere il Monarch, con Braille Terminal in esecuzione.',
-  'tactile.monarchNotPermitted': 'Questa pagina non è autorizzata a raggiungere un Monarch. Deve essere servita tramite HTTPS e un iframe deve avere l\'attributo allow corrispondente.',
+  'tactile.monarchNotPermitted': 'Il browser non ha consentito a questa pagina di raggiungere un Monarch. Provare a connettersi di nuovo. Se il grafico è in un iframe, l\'attributo allow dell\'iframe deve consentire il dispositivo.',
 
   // Ctrl+D asks before it disconnects a connected display.
   'tactile.disconnectTitle': 'Disconnettere il display tattile?',
