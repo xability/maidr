@@ -124,6 +124,19 @@ afterAll(() => {
 });
 
 describe('a google scatter whose circles pair with its points', () => {
+  it.each(['date', 'datetime'] as const)('reads a %s domain in local time', (type) => {
+    const dates = SPREAD.map((_, i) => new Date(2024, 0, type === 'date' ? 15 + i : 15, type === 'datetime' ? i : 0));
+    const table = makeDataTable(SPREAD);
+    table.getColumnType = c => c === 0 ? type : 'number';
+    table.getValue = (r, c) => c === 0 ? dates[r] : SPREAD[r][c];
+    const figure = createMaidrFromGoogleChart(makeChart(4), table, makeContainer([0, 1, 2, 3]), { chartType: 'ScatterChart' });
+    const layer = figure.subplots[0][0].layers[0];
+    expect(layer.axes?.x?.format?.type).toBe('date');
+    expect(layer.axes?.x?.format?.dateOptions?.hour).toBe(type === 'datetime' ? 'numeric' : undefined);
+    expect(layer.axes?.y?.format).toBeUndefined();
+    expect(layer.data).toEqual(dates.map((date, i) => ({ x: date.getTime(), y: SPREAD[i][1] })));
+  });
+
   it('names them when every point found its own circle, in order', () => {
     const { layer, container } = build([0, 1, 2, 3]);
 
