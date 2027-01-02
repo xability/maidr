@@ -173,6 +173,7 @@
     "check:dotpad": "node scripts/repin-dotpad-sdk.mjs --check",
     "repin:dotpad": "node scripts/repin-dotpad-sdk.mjs",
     "check:conflicts": "node scripts/conflictMarkers.js",
+    "check:malware": "node scripts/malwareCheck.js",
     "sync:copilot": "node scripts/sync-copilot-instructions.mjs",
     "sync:copilot:check": "node scripts/sync-copilot-instructions.mjs --check",
     "semantic-release": "semantic-release",

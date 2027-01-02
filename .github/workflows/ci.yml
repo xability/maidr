@@ -67,6 +67,29 @@ jobs:
       - name: Check tracked files for conflict markers
         run: npm run check:conflicts
 
+  # A dependency published by an attacker passes every other check here: CodeQL
+  # reads this repository's code, not its packages' (#1880). Reads the lockfile
+  # and installs nothing, so it skips npm ci, and it gates nothing for the same
+  # reason commitlint below does not.
+  malware:
+    name: No Known Malware
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+
+      - name: Check locked packages against npm's malware advisories
+        run: npm run check:malware
+
   # Gates nothing, and must not: `needs` does not just order jobs, it *skips*
   # them when the dependency fails, so a commit subject that does not parse
   # used to take the build, the type check, the whole unit suite and every e2e
