@@ -134,6 +134,46 @@ describe('a google scatter with a series per category', () => {
     expect(layers[0].axes?.z).toBeUndefined();
   });
 
+  it.each(['date', 'datetime'] as const)('reads a %s domain in dates, across every series', (type) => {
+    const dates = SURVEYS.map((_, i) => new Date(2024, 0, type === 'date' ? 15 + i : 15, type === 'datetime' ? i : 0));
+    const dt = table(SURVEYS, ['When', 'Bay', 'Cape']);
+    dt.getColumnType = c => c === 0 ? type : 'number';
+    dt.getValue = (r, c) => c === 0 ? dates[r] : SURVEYS[r][c];
+    const { layers } = build(dt);
+
+    expect(layers[0].axes?.x?.label).toBe('When');
+    expect(layers[0].axes?.x?.format?.type).toBe('date');
+    expect(layers[0].axes?.x?.format?.dateOptions?.hour).toBe(type === 'datetime' ? 'numeric' : undefined);
+    expect(layers[0].axes?.y?.format).toBeUndefined();
+    expect(layers[0].data).toEqual([
+      { x: dates[0].getTime(), y: 16, zGroup: 'Bay' },
+      { x: dates[1].getTime(), y: 14, zGroup: 'Bay' },
+      { x: dates[0].getTime(), y: 15, zGroup: 'Cape' },
+      { x: dates[2].getTime(), y: 11, zGroup: 'Cape' },
+    ]);
+  });
+
+  it('reads the values in dates when the series hold them, naming y after none', () => {
+    const rows = [[1, new Date(2024, 0, 15), new Date(2024, 0, 16)]];
+    const dt = table([[1, null, null]], ['Station', 'Bay', 'Cape']);
+    dt.getColumnType = c => c === 0 ? 'number' : 'date';
+    dt.getValue = (r, c) => rows[r][c];
+    const { layers } = build(dt, [[0, 0], [1, 0]]);
+
+    expect(layers[0].axes?.x).toEqual({ label: 'Station' });
+    expect(layers[0].axes?.y?.format).toEqual({ type: 'date' });
+    expect(layers[0].axes?.y?.label).toBeUndefined();
+  });
+
+  it('leaves y without a date format when only some of the series hold dates', () => {
+    const dt = table([[1, null, 5]], ['Station', 'Bay', 'Cape']);
+    dt.getColumnType = c => c === 1 ? 'date' : 'number';
+    dt.getValue = (r, c) => [1, new Date(2024, 0, 15), 5][c];
+    const { layers } = build(dt, [[0, 0], [1, 0]]);
+
+    expect(layers[0].axes?.y?.format).toBeUndefined();
+  });
+
   it('pairs the n-th point with the n-th circle its selector matches', () => {
     const { layers, container } = build(table(SURVEYS, ['Station', 'Bay', 'Cape']));
 
